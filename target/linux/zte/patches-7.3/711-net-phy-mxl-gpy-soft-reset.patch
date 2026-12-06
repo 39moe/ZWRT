@@ -1,0 +1,19 @@
+Subject: [PATCH] net: phy: mxl-gpy: soft-reset GPY211C before phylib configures it
+
+---
+--- a/drivers/net/phy/mxl-gpy.c
++++ b/drivers/net/phy/mxl-gpy.c
+@@ -1239,6 +1239,13 @@
+ 		.get_features	= genphy_c45_pma_read_abilities,
+ 		.config_init	= gpy21x_config_init,
+ 		.probe		= gpy_probe,
++		/* ZX279133 (STAR SG350H): the bootloader may hand this PHY
++		 * over already configured (SGMII/2500BASE-X host state from
++		 * a RAM recovery image).  Reset it before phylib programs
++		 * it, otherwise the first 1G link comes up on the wire while
++		 * the MAC side never sees in-band status or frames.
++		 */
++		.soft_reset	= genphy_soft_reset,
+ 		.inband_caps	= gpy_inband_caps,
+ 		.config_inband	= gpy_config_inband,
+ 		.suspend	= genphy_suspend,
