@@ -1,0 +1,106 @@
+From: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
+Subject: [PATCH] net: zte: account NPU offload traffic to the real egress queue
+
+An SQM split-mode flow that no OAF rule classifies is not queued by software:
+nf_flow_sqm_rule_actions() omits FLOW_ACTION_PRIORITY for it on purpose so the
+NPU hashes the 5-tuple across the isoweight default qmask (Q3..Q5 with the
+shipped weights) in zx279133_sqm_queue().
+
+nf_flow_sqm_pack_scope() runs before that decision and can only guess, so it
+tags the statistics scope with queue 4 (nf_sqm_flow_queue() in split mode).
+zx279133_stat_group_get() then stores that tag and every ZCAM counter batch is
+reported through nf_flow_sqm_account_scope() against Q4 - including flows the
+NPU actually schedules on Q3 or Q5.  Userspace shows the hardware queue in
+"sqm-npu-ctl connections" while "sqm-npu-ctl status" keeps queues[4] growing
+and queues[3]/queues[5] flat.
+
+Let the driver that resolves the queue re-tag the scope it hands to its
+counter groups, through a small helper that owns the tag encoding.  The queue
+is part of the scope key, so a client's flows that land on different queues
+keep separate accounting groups, exactly as uniform mode already does, and
+qstats, the per-MAC pie charts and the queue contention detector all follow
+the queue that is really used.  The tag is only rewritten when one is present,
+so a flow whose SQM accounting is disabled stays untagged.
+
+Signed-off-by: Fall Fall <fallfx@outlook.com>
+
+--- a/net/netfilter/nf_flow_table_sqm.c
++++ b/net/netfilter/nf_flow_table_sqm.c
+@@ -3994,6 +3994,13 @@ static u8 nf_sqm_flow_queue(const struct nf_sqm_net *sqm,
+ 			if (nf_sqm_split_active(sqm) &&
+ 			    nf_sqm_mark_is_explicit(raw_mark, flags))
+ 				return q & 7U;
++			/*
++			 * Pre-offload hint only.  Unclassified flows are spread by
++			 * the NPU over the isoweight default qmask and the offload
++			 * driver re-tags their stats scope with the queue it picked
++			 * (nf_flow_sqm_scope_set_queue), so this value must not be
++			 * treated as the hardware queue.
++			 */
+ 			return nf_sqm_split_active(sqm) ? 4U : nf_sqm_ct_hash_q8(flow->ct);
+ 		}
+ 	}
+@@ -4615,6 +4622,25 @@ void nf_flow_sqm_pack_scope(struct net *net, const struct flow_offload *flow,
+ 		  ((u32)scope_app << 16);
+ }
+ 
++/*
++ * Re-tag a packed stats scope with the egress queue the datapath really uses.
++ * nf_flow_sqm_pack_scope() runs before the offload driver resolves a flow: in
++ * split mode the NPU hashes unclassified flows across the isoweight default
++ * qmask, so the scope would otherwise book every default flow into the Q4
++ * bucket.  Drivers that know the final queue call this before handing the
++ * scope to their counter groups.  The queue stays part of the scope key, so a
++ * client's flows on different queues keep separate accounting groups.  A zero
++ * tag means SQM accounting is disabled for this flow and is left untouched.
++ */
++void nf_flow_sqm_scope_set_queue(struct flow_stats_scope *scope, u8 queue)
++{
++	if (!scope || !((scope->path[0] >> 24) & 0x0fU))
++		return;
++	scope->path[0] = (scope->path[0] & ~(0x0fU << 24)) |
++			 ((u32)((queue & 7U) + 1U) << 24);
++}
++EXPORT_SYMBOL_GPL(nf_flow_sqm_scope_set_queue);
++
+ void nf_flow_sqm_account_scope(struct net *net, const u32 path[4],
+ 			       u64 pkts, u64 bytes)
+ {
+--- a/include/net/netfilter/nf_flow_table.h
++++ b/include/net/netfilter/nf_flow_table.h
+@@ -604,6 +604,7 @@ void nf_flow_sqm_pack_scope(struct net *net, const struct flow_offload *flow,
+ 			    enum flow_offload_tuple_dir dir, u32 path[4]);
+ void nf_flow_sqm_account_scope(struct net *net, const u32 path[4],
+ 			       u64 pkts, u64 bytes);
++void nf_flow_sqm_scope_set_queue(struct flow_stats_scope *scope, u8 queue);
+ u8 nf_flow_sqm_stats_tag(struct net *net, const struct flow_offload *flow);
+ u32 nf_flow_sqm_qos_token(struct net *net, const struct flow_offload *flow);
+ bool nf_flow_sqm_should_teardown(struct net *net, struct flow_offload *flow);
+@@ -878,6 +879,8 @@ static inline void nf_flow_sqm_pack_scope(struct net *n,
+ 					  u32 path[4]) {}
+ static inline void nf_flow_sqm_account_scope(struct net *n, const u32 path[4],
+ 					     u64 p, u64 b) {}
++static inline void nf_flow_sqm_scope_set_queue(struct flow_stats_scope *s,
++					       u8 q) {}
+ static inline u8 nf_flow_sqm_stats_tag(struct net *n,
+ 				       const struct flow_offload *f)
+ {
+--- a/drivers/net/ethernet/zte/zx279133-offload.c
++++ b/drivers/net/ethernet/zte/zx279133-offload.c
+@@ -2178,7 +2178,15 @@ static int zx279133_flow_replace(struct zx279133_flow_offload *offload,
+ 	}
+ 	if (f->stats_scope.owner && f->stats_scope.get &&
+ 	    f->stats_scope.put && f->stats_scope.account) {
+-		ret = zx279133_stat_group_get(offload, entry, &f->stats_scope);
++		struct flow_stats_scope scope = f->stats_scope;
++
++		/* Counters must follow the queue this rule really uses: the
++		 * pre-offload tag is a guess and, for hashed default flows, is
++		 * always Q4 while the NPU spreads them over the isoweight
++		 * default qmask.
++		 */
++		nf_flow_sqm_scope_set_queue(&scope, spec.data.egress_queue);
++		ret = zx279133_stat_group_get(offload, entry, &scope);
+ 		if (ret) {
+ 			NL_SET_ERR_MSG_MOD(f->common.extack,
+ 				"NPPT endpoint accounting groups exhausted or unreadable");
