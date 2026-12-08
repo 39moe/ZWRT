@@ -75,6 +75,7 @@ ppp_generic_init_config() {
 	proto_config_add_string 'connect:file'
 	proto_config_add_string 'disconnect:file'
 	[ -e /proc/sys/net/ipv6 ] && proto_config_add_string ipv6
+	[ -e /proc/sys/net/ipv6 ] && proto_config_add_boolean dynamic
 	proto_config_add_boolean authfail
 	proto_config_add_int mtu
 	proto_config_add_string pppname
@@ -92,7 +93,7 @@ ppp_generic_setup() {
 	local config="$1"; shift
 	local localip
 
-	json_get_vars ip6table demand keepalive keepalive_adaptive username password pppd_options pppname unnumbered reqprefix persist maxfail holdoff peerdns sourcefilter delegate norelease
+	json_get_vars ip6table demand keepalive keepalive_adaptive username password pppd_options pppname unnumbered reqprefix persist maxfail holdoff peerdns sourcefilter delegate norelease dynamic
 
 	[ ! -e /proc/sys/net/ipv6 ] && ipv6=0 || json_get_var ipv6 ipv6
 
@@ -153,6 +154,7 @@ ppp_generic_setup() {
 		${lcp_failure:+lcp-echo-interval $lcp_interval lcp-echo-failure $lcp_failure $lcp_adaptive} \
 		${ipv6:++ipv6} \
 		${autoipv6:+set AUTOIPV6=1} \
+		${dynamic:+set DYNAMIC=$dynamic} \
 		${reqprefix:+set REQPREFIX=$reqprefix} \
 		${norelease:+set NORELEASE=1} \
 		${ip6table:+set IP6TABLE=$ip6table} \

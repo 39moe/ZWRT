@@ -66,6 +66,7 @@ if [ -n "$AUTOIPV6" ]; then
 		[ "$NOSOURCEFILTER" = "1" ] && json_add_boolean sourcefilter "0"
 		[ "$DELEGATE" = "0" ] && json_add_boolean delegate "0"
 		[ -n "$NORELEASE" ] && json_add_boolean norelease "1"
+		[ -n "$DYNAMIC" ] && json_add_boolean dynamic "$DYNAMIC"
 		json_close_object
 		ubus call network add_dynamic "$(json_dump)"
 	fi
