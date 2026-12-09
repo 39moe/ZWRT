@@ -1060,6 +1060,7 @@ int main(int argc, char **argv)
 	uint64_t last_plcr_ns = 0ULL;
 	uint32_t refl_base_rtt_us[MAX_REFLECTORS] = { 0 };
 	uint32_t consec_timeouts = 0;
+	uint32_t alarm_streak = 0;
 	uint64_t last_idle_probe_ns = 0;
 	uint16_t icmp_ident = (uint16_t)(getpid() & 0xffff);
 	uint16_t icmp_seq = 1;
@@ -1182,6 +1183,7 @@ int main(int argc, char **argv)
 		refl_idx = (refl_idx + 1) % refl_cnt;
 
 		const char *zone = "hold";
+		uint32_t climb_ms = inc_ms < dec_ms ? inc_ms : dec_ms;
 		uint32_t delta_us = 0;
 		uint32_t cur_base = refl_base_rtt_us[cur_idx];
 		bool trigger_alarm = false;
@@ -1195,11 +1197,14 @@ int main(int argc, char **argv)
 				delta_us = 0;
 			} else {
 				delta_us = (rtt_us > cur_base) ? (rtt_us - cur_base) : 0;
-				if (rtt_us < cur_base) {
-					cur_base = (cur_base * 90U + rtt_us * 10U) / 100U;
-					refl_base_rtt_us[cur_idx] = cur_base;
-				} else if (delta_us <= dec_ms * 1000U) {
-					/* Only drift upward when NOT in congestion alarm. */
+				/*
+				 * The baseline is only lowered by the idle probe
+				 * (autorate_idle_recover_step) and only raised when the
+				 * path is clean.  Letting a single fast sample under load
+				 * pull it down would keep delta_us permanently above the
+				 * alarm threshold and latch the cap at its floor.
+				 */
+				if (delta_us <= dec_ms * 1000U) {
 					cur_base = (cur_base * 998U + rtt_us * 2U) / 1000U;
 					refl_base_rtt_us[cur_idx] = cur_base;
 				}
@@ -1225,7 +1230,8 @@ int main(int argc, char **argv)
 			}
 		}
 
-		if (trigger_alarm) {
+		alarm_streak = trigger_alarm ? alarm_streak + 1U : 0U;
+		if (trigger_alarm && alarm_streak >= 3U) {
 			bool ul_busy = (base_up > 0) &&
 				       (ul_load_pct >= 55U || ul_qlen >= 4U);
 			bool dl_busy = (base_down > 0) &&
@@ -1268,9 +1274,10 @@ int main(int argc, char **argv)
 						applied_down = next_down;
 				}
 			}
-		} else if (rtt_us > 0 && delta_us < inc_ms * 1000U) {
-			if (base_up > 0 && ul_load_pct >= 65U) {
-				uint32_t next_up = (uint32_t)(((uint64_t)cur_up * 103ULL) / 100ULL);
+		} else if (rtt_us > 0 && delta_us <= climb_ms * 1000U) {
+			if (base_up > 0 &&
+			    (ul_load_pct >= 65U || applied_up < base_up)) {
+				uint32_t next_up = (uint32_t)(((uint64_t)cur_up * 106ULL) / 100ULL);
 				zone = "safe";
 				if (next_up > max_up)
 					next_up = max_up;
@@ -1283,8 +1290,9 @@ int main(int argc, char **argv)
 						applied_up = next_up;
 				}
 			}
-			if (base_down > 0 && dl_load_pct >= 65U) {
-				uint32_t next_down = (uint32_t)(((uint64_t)cur_down * 103ULL) / 100ULL);
+			if (base_down > 0 &&
+			    (dl_load_pct >= 65U || applied_down < base_down)) {
+				uint32_t next_down = (uint32_t)(((uint64_t)cur_down * 106ULL) / 100ULL);
 				zone = "safe";
 				if (next_down > max_down)
 					next_down = max_down;
