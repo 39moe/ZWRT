@@ -18,6 +18,14 @@
 #define ZTE_OAF_MAX_SIGS	512U
 #define ZTE_OAF_MAX_DICT_BYTES	95U
 #define ZTE_OAF_MAX_SIG_PREDS	4U
+/* ZOAF v3 icon pack: payload cap raised 256 KiB -> 512 KiB so an optional
+ * user-supplied icon sprite (sprite.webp + apps.json) rides inside oaf.db. */
+#define ZTE_OAF_DB_MAX_PAYLOAD		524288U
+#define ZTE_OAF_MAX_ICON_FILE_BYTES	262144U
+#define ZTE_OAF_ICON_META_SIZE		20U
+#define ZTE_OAF_ICON_CHUNK_HDR		6U
+#define ZTE_OAF_ICON_FILE_SPRITE	0U
+#define ZTE_OAF_ICON_FILE_APPS		1U
 
 static const char * const g_cat_names[13] = {
 	"其他流量",	/* 0 */
@@ -830,7 +838,7 @@ static int load_binary_oaf_db(const char *db_path, bool emit_rules,
 	uint16_t ver = rd_le16(hdr + 4);
 	uint16_t flags = rd_le16(hdr + 6);
 	if (memcmp(hdr, ZTE_OAF_DB_MAGIC, 4) != 0 ||
-	    (ver != 1U && ver != 2U) ||
+	    ver < 1U || ver > 3U ||
 	    flags != 0U) {
 		fclose(fp);
 		if (info_out)
@@ -843,8 +851,10 @@ static int load_binary_oaf_db(const char *db_path, bool emit_rules,
 	uint32_t rec_cnt = rd_le32(hdr + 16);
 	uint32_t plen = rd_le32(hdr + 20);
 	uint32_t expected_crc = rd_le32(hdr + 24);
+	if (info_out)
+		info_out->crc = expected_crc;
 
-	if (plen > 262144U || rec_cnt > 16384U) {
+	if (plen > ZTE_OAF_DB_MAX_PAYLOAD || rec_cnt > 16384U) {
 		fclose(fp);
 		if (info_out)
 			info_out->err_code = -E2BIG;
@@ -899,6 +909,11 @@ static int load_binary_oaf_db(const char *db_path, bool emit_rules,
 
 	size_t off = 0;
 	int rc = 0;
+	/* ZOAF v3 icon pack state (validated while walking the payload) */
+	bool icon_meta_seen = false;
+	uint32_t icon_sprite_len = 0, icon_apps_len = 0;
+	size_t icon_sprite_got = 0, icon_apps_got = 0;
+	uint16_t icon_sprite_seq = 0, icon_apps_seq = 0;
 	for (uint32_t i = 0; i < rec_cnt; i++) {
 		if (off >= (size_t)plen) {
 			rc = -EINVAL;
@@ -1100,6 +1115,63 @@ static int load_binary_oaf_db(const char *db_path, bool emit_rules,
 				if (info_out)
 					info_out->sigs++;
 				off += tot;
+			} else if (ver == 3U && kind == 4U) {
+				/* ZOAF v3 icon chunk: [4][fid][u16 seq][u16 len][data] */
+				if (off + ZTE_OAF_ICON_CHUNK_HDR > plen) { rc = -EINVAL; break; }
+				uint8_t fid = payload[off + 1U];
+				uint16_t seq = rd_le16(payload + off + 2U);
+				uint16_t clen = rd_le16(payload + off + 4U);
+				if (!icon_meta_seen || fid > 1U || clen == 0U ||
+				    off + ZTE_OAF_ICON_CHUNK_HDR + clen > plen) {
+					rc = -EINVAL;
+					break;
+				}
+				if (fid == ZTE_OAF_ICON_FILE_SPRITE) {
+					if (seq != icon_sprite_seq ||
+					    icon_sprite_got + clen > icon_sprite_len) {
+						rc = -EINVAL;
+						break;
+					}
+					icon_sprite_got += clen;
+					icon_sprite_seq++;
+				} else {
+					if (seq != icon_apps_seq ||
+					    icon_apps_got + clen > icon_apps_len) {
+						rc = -EINVAL;
+						break;
+					}
+					icon_apps_got += clen;
+					icon_apps_seq++;
+				}
+				off += ZTE_OAF_ICON_CHUNK_HDR + clen;
+			} else if (ver == 3U && kind == 5U) {
+				/* ZOAF v3 icon meta: [5][mver=1][u16 rsv][u32 sprite_len]
+				 * [u32 apps_len][u32 sprite_crc][u32 apps_crc] */
+				if (icon_meta_seen || off + ZTE_OAF_ICON_META_SIZE > plen) {
+					rc = -EINVAL;
+					break;
+				}
+				uint8_t mver = payload[off + 1U];
+				uint16_t mrsv = rd_le16(payload + off + 2U);
+				uint32_t slen = rd_le32(payload + off + 4U);
+				uint32_t alen = rd_le32(payload + off + 8U);
+				uint32_t scrc = rd_le32(payload + off + 12U);
+				uint32_t acrc = rd_le32(payload + off + 16U);
+				if (mver != 1U || mrsv != 0U || slen == 0U || alen == 0U ||
+				    slen > ZTE_OAF_MAX_ICON_FILE_BYTES ||
+				    alen > ZTE_OAF_MAX_ICON_FILE_BYTES ||
+				    scrc == 0U || acrc == 0U) {
+					rc = -EINVAL;
+					break;
+				}
+				icon_meta_seen = true;
+				icon_sprite_len = slen;
+				icon_apps_len = alen;
+				if (info_out) {
+					info_out->has_icons = true;
+					info_out->icon_bytes = slen + alen;
+				}
+				off += ZTE_OAF_ICON_META_SIZE;
 			} else {
 				rc = -EINVAL;
 				break;
@@ -1107,12 +1179,21 @@ static int load_binary_oaf_db(const char *db_path, bool emit_rules,
 		}
 	}
 
+	if (rc == 0 && ver == 3U && icon_meta_seen &&
+	    (icon_sprite_got != icon_sprite_len || icon_apps_got != icon_apps_len))
+		rc = -EINVAL;
+
 	if (rc == 0 && off != (size_t)plen)
 		rc = -EINVAL;
 
 	if (info_out) {
 		info_out->err_code = rc;
 		info_out->valid = (rc == 0);
+		if (rc != 0) {
+			/* An invalid payload must never advertise a loadable icon pack. */
+			info_out->has_icons = false;
+			info_out->icon_bytes = 0;
+		}
 	}
 
 	zc_secure_zero(payload, plen);
@@ -1976,5 +2057,296 @@ out_fail:
 	zc_oaf_catalog_free(&cat);
 	if (stats_out)
 		*stats_out = st;
+	return rc;
+}
+
+/* --------------------------------------------------------------------------
+ * ZOAF v3 optional icon pack
+ *
+ * Zero-builtin: sprite.webp + apps.json are generated externally by
+ * package/zte/luci-app-zte-sqm/tools/gen-app-icons.py and embedded into the
+ * *user-supplied* oaf.db (compile-oaf-db.py --icons-dir).  Neither the repo
+ * nor the firmware image carries third-party icon assets.  At runtime the pack
+ * is extracted into tmpfs and LuCI reads it through the luci-static symlink
+ * /www/luci-static/resources/zte-sqm-icons -> /tmp/run/sqm-npu-icons.
+ * When the db has no icon pack (ZOAF v1/v2) any stale tmpfs copy is removed so
+ * the frontend gracefully falls back to text-only chips.
+ * -------------------------------------------------------------------------- */
+
+static int oaf_icon_read_file(const char *path, uint8_t **out, size_t *out_len)
+{
+	FILE *fp;
+	uint8_t *buf;
+	size_t len;
+	long sz;
+
+	if (!path || !out || !out_len)
+		return -EINVAL;
+	*out = NULL;
+	*out_len = 0;
+	fp = fopen(path, "rb");
+	if (!fp)
+		return -errno;
+	if (fseek(fp, 0, SEEK_END) != 0) {
+		int e = errno ? -errno : -EIO;
+		fclose(fp);
+		return e;
+	}
+	sz = ftell(fp);
+	if (sz < 0 || fseek(fp, 0, SEEK_SET) != 0) {
+		int e = errno ? -errno : -EIO;
+		fclose(fp);
+		return e;
+	}
+	len = (size_t)sz;
+	buf = malloc(len ? len : 1U);
+	if (!buf) {
+		fclose(fp);
+		return -ENOMEM;
+	}
+	if (len > 0 && fread(buf, 1, len, fp) != len) {
+		fclose(fp);
+		free(buf);
+		return -EIO;
+	}
+	fclose(fp);
+	*out = buf;
+	*out_len = len;
+	return 0;
+}
+
+static void oaf_icon_build_path(const char *dir, const char *name,
+				char *out, size_t out_sz)
+{
+	snprintf(out, out_sz, "%s/%s", dir, name);
+}
+
+static bool oaf_icon_file_matches(const char *path, const uint8_t *data, size_t len)
+{
+	uint8_t *have = NULL;
+	size_t have_len = 0;
+	bool ok;
+
+	if (oaf_icon_read_file(path, &have, &have_len) != 0)
+		return false;
+	ok = have_len == len &&
+	     zc_crc32_ieee(have, have_len) == zc_crc32_ieee(data, len);
+	free(have);
+	return ok;
+}
+
+/* 1 = written, 0 = already up to date, negative errno = failure */
+static int oaf_icon_write_file(const char *dir, const char *name,
+			       const uint8_t *data, size_t len)
+{
+	char path[640], tmp[704];
+	FILE *fp;
+	int rc;
+
+	oaf_icon_build_path(dir, name, path, sizeof(path));
+	if (oaf_icon_file_matches(path, data, len))
+		return 0;
+	snprintf(tmp, sizeof(tmp), "%s.tmp.%d", path, (int)getpid());
+	fp = fopen(tmp, "wb");
+	if (!fp)
+		return -errno;
+	if (fwrite(data, 1, len, fp) != len) {
+		rc = errno ? -errno : -EIO;
+		fclose(fp);
+		(void)unlink(tmp);
+		return rc;
+	}
+	(void)fsync(fileno(fp));
+	if (fclose(fp) != 0) {
+		(void)unlink(tmp);
+		return -EIO;
+	}
+	if (rename(tmp, path) != 0) {
+		rc = -errno;
+		(void)unlink(tmp);
+		return rc;
+	}
+	return 1;
+}
+
+void zc_oaf_remove_icons(const char *dir_path)
+{
+	char dir_rel[384], sprite_path[640], apps_path[640];
+	const char *dir;
+
+	dir = zc_rel_path((dir_path && *dir_path) ? dir_path : ZTE_OAF_ICON_DIR_PATH,
+			  dir_rel, sizeof(dir_rel));
+	oaf_icon_build_path(dir, ZTE_OAF_ICON_SPRITE_NAME, sprite_path, sizeof(sprite_path));
+	oaf_icon_build_path(dir, ZTE_OAF_ICON_APPS_NAME, apps_path, sizeof(apps_path));
+	(void)unlink(sprite_path);
+	(void)unlink(apps_path);
+}
+
+int zc_oaf_export_icons(const char *db_path, const char *dir_path)
+{
+	const char *db = (db_path && *db_path) ? db_path : ZTE_OAF_DB_DEFAULT_PATH;
+	char db_rel[384], dir_rel[384], tmp_rel[384], run_rel[384];
+	uint8_t *raw = NULL, *sprite = NULL, *apps = NULL;
+	const uint8_t *payload;
+	size_t raw_len = 0, plen, off = 0;
+	uint32_t rec_cnt, expected_crc, slen = 0, alen = 0;
+	uint32_t scrc = 0, acrc = 0, i;
+	size_t sgot = 0, agot = 0;
+	uint16_t sseq = 0, aseq = 0;
+	bool meta_seen = false;
+	const char *dir;
+	int rc;
+
+	dir = zc_rel_path((dir_path && *dir_path) ? dir_path : ZTE_OAF_ICON_DIR_PATH,
+			  dir_rel, sizeof(dir_rel));
+	rc = oaf_icon_read_file(zc_rel_path(db, db_rel, sizeof(db_rel)), &raw, &raw_len);
+	if (rc != 0) {
+		zc_oaf_remove_icons(dir_path);
+		return rc;
+	}
+	if (raw_len < 28U || memcmp(raw, ZTE_OAF_DB_MAGIC, 4) != 0) {
+		rc = -EINVAL;
+		goto out_clean;
+	}
+	uint16_t ver = rd_le16(raw + 4);
+	uint16_t flags = rd_le16(raw + 6);
+	rec_cnt = rd_le32(raw + 16);
+	plen = rd_le32(raw + 20);
+	expected_crc = rd_le32(raw + 24);
+	if (ver < 1U || ver > 3U || flags != 0U ||
+	    plen > ZTE_OAF_DB_MAX_PAYLOAD || rec_cnt > 16384U ||
+	    raw_len != 28U + plen) {
+		rc = -EINVAL;
+		goto out_clean;
+	}
+	if (zc_crc32_ieee(raw + 28, plen) != expected_crc) {
+		rc = -EBADMSG;
+		goto out_clean;
+	}
+	if (ver < 3U) {
+		/* ZOAF v1/v2: no icon pack; drop any stale tmpfs copy. */
+		zc_oaf_remove_icons(dir_path);
+		rc = 0;
+		goto out;
+	}
+	payload = raw + 28;
+	for (i = 0; i < rec_cnt; i++) {
+		if (off >= plen) {
+			rc = -EINVAL;
+			goto out_clean;
+		}
+		uint8_t kind = payload[off];
+		if (kind == 3U) {
+			if (off + 5U > plen) {
+				rc = -EINVAL;
+				goto out_clean;
+			}
+			off += 5U + payload[off + 4U];
+		} else if (kind == 1U) {
+			if (off + 6U > plen) {
+				rc = -EINVAL;
+				goto out_clean;
+			}
+			off += 6U + payload[off + 5U];
+		} else if (kind == 2U) {
+			if (off + 18U > plen) {
+				rc = -EINVAL;
+				goto out_clean;
+			}
+			off += 18U + payload[off + 14U] + payload[off + 15U] +
+			       payload[off + 16U] + payload[off + 17U];
+		} else if (kind == 4U) {
+			if (off + ZTE_OAF_ICON_CHUNK_HDR > plen || !meta_seen) {
+				rc = -EINVAL;
+				goto out_clean;
+			}
+			uint8_t fid = payload[off + 1U];
+			uint16_t seq = rd_le16(payload + off + 2U);
+			uint16_t clen = rd_le16(payload + off + 4U);
+			if (fid > 1U || clen == 0U ||
+			    off + ZTE_OAF_ICON_CHUNK_HDR + clen > plen) {
+				rc = -EINVAL;
+				goto out_clean;
+			}
+			if (fid == ZTE_OAF_ICON_FILE_SPRITE) {
+				if (seq != sseq || sgot + clen > slen) {
+					rc = -EINVAL;
+					goto out_clean;
+				}
+				memcpy(sprite + sgot, payload + off + ZTE_OAF_ICON_CHUNK_HDR, clen);
+				sgot += clen;
+				sseq++;
+			} else {
+				if (seq != aseq || agot + clen > alen) {
+					rc = -EINVAL;
+					goto out_clean;
+				}
+				memcpy(apps + agot, payload + off + ZTE_OAF_ICON_CHUNK_HDR, clen);
+				agot += clen;
+				aseq++;
+			}
+			off += ZTE_OAF_ICON_CHUNK_HDR + clen;
+		} else if (kind == 5U) {
+			if (meta_seen || off + ZTE_OAF_ICON_META_SIZE > plen) {
+				rc = -EINVAL;
+				goto out_clean;
+			}
+			uint8_t mver = payload[off + 1U];
+			uint16_t mrsv = rd_le16(payload + off + 2U);
+			slen = rd_le32(payload + off + 4U);
+			alen = rd_le32(payload + off + 8U);
+			scrc = rd_le32(payload + off + 12U);
+			acrc = rd_le32(payload + off + 16U);
+			if (mver != 1U || mrsv != 0U || slen == 0U || alen == 0U ||
+			    slen > ZTE_OAF_MAX_ICON_FILE_BYTES ||
+			    alen > ZTE_OAF_MAX_ICON_FILE_BYTES ||
+			    scrc == 0U || acrc == 0U) {
+				rc = -EINVAL;
+				goto out_clean;
+			}
+			sprite = malloc(slen);
+			apps = malloc(alen);
+			if (!sprite || !apps) {
+				rc = -ENOMEM;
+				goto out_clean;
+			}
+			meta_seen = true;
+			off += ZTE_OAF_ICON_META_SIZE;
+		} else {
+			rc = -EINVAL;
+			goto out_clean;
+		}
+	}
+	if (!meta_seen || off != plen) {
+		rc = -EINVAL;
+		goto out_clean;
+	}
+	if (sgot != slen || agot != alen ||
+	    zc_crc32_ieee(sprite, slen) != scrc ||
+	    zc_crc32_ieee(apps, alen) != acrc) {
+		rc = -EBADMSG;
+		goto out_clean;
+	}
+	(void)mkdir(zc_rel_path("/tmp", tmp_rel, sizeof(tmp_rel)), 0755);
+	(void)mkdir(zc_rel_path("/tmp/run", run_rel, sizeof(run_rel)), 0755);
+	(void)mkdir(dir, 0755);
+	rc = oaf_icon_write_file(dir, ZTE_OAF_ICON_SPRITE_NAME, sprite, slen);
+	if (rc < 0)
+		goto out_clean;
+	rc = oaf_icon_write_file(dir, ZTE_OAF_ICON_APPS_NAME, apps, alen);
+	if (rc < 0)
+		goto out_clean;
+	rc = 0;
+	goto out;
+
+out_clean:
+	zc_oaf_remove_icons(dir_path);
+out:
+	if (raw)
+		free(raw);
+	if (sprite)
+		free(sprite);
+	if (apps)
+		free(apps);
 	return rc;
 }

@@ -401,6 +401,11 @@ struct zte_npu_sqm_mac_snap_req {
 #define ZTE_CUSTOM_OAF_DEFAULT_PATH	"/etc/sqm-npu/custom_oaf.cfg"
 #define ZTE_SQM_APPS_MAP_PATH		"/tmp/run/sqm-npu-apps.map"
 #define ZTE_SQM_APPS_JSON_PATH		"/tmp/run/sqm-npu-apps.json"
+/* ZOAF v3 optional icon pack: extracted from the user's oaf.db into tmpfs,
+ * served to LuCI through /www/luci-static/resources/zte-sqm-icons symlink. */
+#define ZTE_OAF_ICON_DIR_PATH		"/tmp/run/sqm-npu-icons"
+#define ZTE_OAF_ICON_SPRITE_NAME	"sprite.webp"
+#define ZTE_OAF_ICON_APPS_NAME		"apps.json"
 
 /* Dynamic bounds-checked string/JSON builder */
 struct zc_buf {
@@ -501,11 +506,18 @@ struct zc_oaf_db_info {
 	uint32_t app_count;
 	uint32_t domains;
 	uint32_t sigs;
+	uint32_t crc;		/* payload CRC32, also used as icon-pack cache token */
+	bool     has_icons;	/* ZOAF v3 icon pack present */
+	uint32_t icon_bytes;	/* sprite.webp + apps.json raw bytes */
 	int      err_code;
 };
 
 const char *zc_oaf_cat_name(uint8_t cat_id);
 int zc_oaf_inspect_db(const char *db_path, struct zc_oaf_db_info *info_out);
+/* Extract the optional ZOAF v3 icon pack from oaf.db into dir_path (tmpfs).
+ * Returns 0 on success (no icon pack => stale files removed), negative errno on failure. */
+int zc_oaf_export_icons(const char *db_path, const char *dir_path);
+void zc_oaf_remove_icons(const char *dir_path);
 int zc_oaf_catalog_load_tmpfs(struct zc_oaf_catalog *cat);
 void zc_oaf_catalog_save_tmpfs(const struct zc_oaf_catalog *cat);
 void zc_oaf_catalog_free(struct zc_oaf_catalog *cat);

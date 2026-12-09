@@ -2552,7 +2552,8 @@ static int cmd_status_json(void)
 		      "\"queue_split\":%s,\"profile\":\"%s\","
 		      "\"ds_bt_percent\":%u,\"ds_bulk_percent\":%u,"
 		      "\"oaf_db_present\":%s,\"oaf_db_valid\":%s,"
-		      "\"oaf_db_ver\":%u,\"oaf_db_size\":%llu,"
+		      "\"oaf_db_ver\":%u,\"oaf_db_size\":%llu,\"oaf_db_crc\":%u,"
+		      "\"oaf_db_icons\":%s,\"oaf_db_icon_bytes\":%u,"
 		      "\"oaf_db_apps\":%u,\"oaf_db_domains\":%u,\"oaf_db_sigs\":%u,"
 		      "\"oaf_db_enabled\":%s,\"custom_oaf_enabled\":%s,"
 		      "\"uci_weights\":[%u,%u,%u,%u,%u,%u,%u,%u]},",
@@ -2576,6 +2577,9 @@ static int cmd_status_json(void)
 		      dbi.valid ? "true" : "false",
 		      (unsigned int)dbi.ver,
 		      (unsigned long long)dbi.size,
+		      (unsigned int)dbi.crc,
+		      dbi.has_icons ? "true" : "false",
+		      (unsigned int)dbi.icon_bytes,
 		      (unsigned int)dbi.app_count,
 		      (unsigned int)dbi.domains,
 		      (unsigned int)dbi.sigs,
@@ -4296,6 +4300,8 @@ static int cmd_oaf_reload(void)
 	struct zc_uci_doc doc;
 	bool sq_enabled = false;
 
+	(void)zc_oaf_export_icons(NULL, NULL);
+
 	int uci_rc = zc_uci_load(SQM_UCI_PATH, &doc);
 	if (uci_rc < 0) {
 		fprintf(stderr, "sqm-npu-ctl: failed to load %s: %s\n",
@@ -4344,10 +4350,10 @@ static int cmd_oaf_install(const char *src_path)
 		if (rc == -EBADMSG)
 			fprintf(stderr, "无效的 oaf.db：CRC32 校验失败（文件已损坏）\n");
 		else if (rc == -E2BIG)
-			fprintf(stderr, "无效的 oaf.db：体积超过 256 KiB 或记录数超过 16384 上限\n");
+			fprintf(stderr, "无效的 oaf.db：体积超过 512 KiB 或记录数超过 16384 上限\n");
 		else
 			fprintf(stderr,
-				"无效的 oaf.db：需为 ZOAF v1/v2 编译格式（请勿直接上传原始 feature3.0 .bin 或 .cfg 文本）\n");
+				"无效的 oaf.db：需为 ZOAF v1/v2/v3 编译格式（请勿直接上传原始 feature3.0 .bin 或 .cfg 文本）\n");
 		return 1;
 	}
 
@@ -4970,6 +4976,11 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 	struct zc_uci_doc doc;
 	int err = 0;
 	char fp_str[128] = "";
+
+	/* Zero-builtin icon pack lives inside the user's oaf.db: (re)extract it to
+	 * tmpfs before the apply-stamp dedup, otherwise a reboot could keep the
+	 * dedup and leave /tmp/run/sqm-npu-icons empty. */
+	(void)zc_oaf_export_icons(NULL, NULL);
 
 	if (write_stamp || allow_dedup)
 		compute_apply_fingerprint(fp_str, sizeof(fp_str));

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Compile SQM/OAF text signatures into binary oaf.db (ZOAF v2)."""
+"""Compile SQM/OAF text signatures into binary oaf.db (ZOAF v2/v3).
+
+ZOAF v3 adds an optional icon pack (sprite.webp + apps.json) as extra payload
+records, so the zero-builtin firmware can carry user-supplied icons inside the
+user's own oaf.db: no third-party assets in the repo or firmware image.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +18,7 @@ from pathlib import Path
 
 OAF_MAGIC = b"ZOAF"
 OAF_VERSION = 2
+OAF_VERSION_WITH_ICONS = 3
 OAF_FLAG_NONE = 0
 
 MAX_DICT_BYTES = 95
@@ -20,7 +26,20 @@ MAX_SIG_PREDS = 4
 MAX_DOMAINS = 1536
 MAX_SIGS = 512
 MAX_RECORDS = 16384
-MAX_PAYLOAD_BYTES = 262144
+# ZOAF v3: payload cap raised (256 KiB -> 512 KiB) to hold an optional icon pack.
+MAX_PAYLOAD_BYTES = 524288
+
+# --- ZOAF v3 optional icon-pack records -----------------------------------
+# The icon pack rides inside the user-supplied oaf.db, so neither the repo nor
+# the firmware image carries third-party icon assets. Runtime (zte-core)
+# extracts it to tmpfs and LuCI serves it through a luci-static symlink.
+ICON_META_KIND = 5      # [5][meta_ver=1][u16 reserved][u32 sprite_len][u32 apps_len][u32 sprite_crc][u32 apps_crc]
+ICON_CHUNK_KIND = 4     # [4][u8 file_id][u16 seq][u16 chunk_len][data...]
+ICON_FILE_SPRITE = 0    # sprite.webp
+ICON_FILE_APPS = 1      # apps.json
+ICON_META_SIZE = 20
+MAX_ICON_FILE_BYTES = 262144
+ICON_CHUNK_BYTES = 60000
 
 TARGET_MAP = {
     "q0": 0,
@@ -615,7 +634,36 @@ def compile_rules(text: str) -> tuple[list[bytes], int, int, int]:
     return recs, dom_cnt, sig_cnt, app_cnt
 
 
-def build_db(records: list[bytes]) -> bytes:
+def build_icon_records(sprite: bytes, apps_json: bytes) -> list[bytes]:
+    """Build the optional ZOAF v3 icon-pack records (meta + chunked files)."""
+    if not sprite or not apps_json:
+        raise ValueError("icon pack is empty (sprite/apps.json required)")
+    if len(sprite) > MAX_ICON_FILE_BYTES:
+        raise ValueError(f"icon sprite {len(sprite)} bytes exceeds MAX_ICON_FILE_BYTES ({MAX_ICON_FILE_BYTES})")
+    if len(apps_json) > MAX_ICON_FILE_BYTES:
+        raise ValueError(f"apps.json {len(apps_json)} bytes exceeds MAX_ICON_FILE_BYTES ({MAX_ICON_FILE_BYTES})")
+    recs: list[bytes] = [
+        struct.pack(
+            "<BBHIIII",
+            ICON_META_KIND,
+            1,  # meta version
+            0,  # reserved
+            len(sprite),
+            len(apps_json),
+            zlib.crc32(sprite) & 0xFFFFFFFF,
+            zlib.crc32(apps_json) & 0xFFFFFFFF,
+        )
+    ]
+    for fid, blob in ((ICON_FILE_SPRITE, sprite), (ICON_FILE_APPS, apps_json)):
+        seq = 0
+        for off in range(0, len(blob), ICON_CHUNK_BYTES):
+            chunk = blob[off:off + ICON_CHUNK_BYTES]
+            recs.append(struct.pack("<BBHH", ICON_CHUNK_KIND, fid, seq, len(chunk)) + chunk)
+            seq += 1
+    return recs
+
+
+def build_db(records: list[bytes], version: int = OAF_VERSION) -> bytes:
     if len(records) > MAX_RECORDS:
         raise ValueError(f"record count {len(records)} exceeds MAX_RECORDS ({MAX_RECORDS})")
     payload = b"".join(records)
@@ -625,7 +673,7 @@ def build_db(records: list[bytes]) -> bytes:
     header = struct.pack(
         "<4sHHQIII",
         OAF_MAGIC,
-        OAF_VERSION,
+        version,
         OAF_FLAG_NONE,
         0,
         len(records),
@@ -636,14 +684,40 @@ def build_db(records: list[bytes]) -> bytes:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Compile OAF signature source into ZOAF v2 oaf.db")
+    ap = argparse.ArgumentParser(description="Compile OAF signature source into ZOAF v2/v3 oaf.db")
     ap.add_argument("-i", "--input", required=True, type=Path, help="Input signatures.src path")
     ap.add_argument("-o", "--output", required=True, type=Path, help="Output oaf.db path")
+    ap.add_argument(
+        "--icons-dir",
+        type=Path,
+        default=None,
+        help="Optional icon pack dir (sprite.webp + apps.json, e.g. output of gen-app-icons.py); "
+             "embeds them as ZOAF v3 icon records",
+    )
     args = ap.parse_args()
 
     text = args.input.read_text(encoding="utf-8")
     records, dom_cnt, sig_cnt, app_cnt, diag = compile_rules_ex(text)
-    blob = build_db(records)
+    version = OAF_VERSION
+    icon_extra = ""
+    if args.icons_dir is not None:
+        sprite_path = args.icons_dir / "sprite.webp"
+        apps_path = args.icons_dir / "apps.json"
+        for required in (sprite_path, apps_path):
+            if not required.is_file():
+                raise SystemExit(f"[compile-oaf-db] missing icon pack file: {required}")
+        sprite = sprite_path.read_bytes()
+        apps_json = apps_path.read_bytes()
+        if not sprite.startswith(b"RIFF") or sprite[8:12] != b"WEBP":
+            raise SystemExit(f"[compile-oaf-db] not a WebP sprite: {sprite_path}")
+        try:
+            icon_records = build_icon_records(sprite, apps_json)
+        except ValueError as exc:
+            raise SystemExit(f"[compile-oaf-db] {exc}") from None
+        records = records + icon_records
+        version = OAF_VERSION_WITH_ICONS
+        icon_extra = f", icon_pack={len(sprite)}+{len(apps_json)}B"
+    blob = build_db(records, version)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(blob)
     extra = ""
@@ -655,7 +729,7 @@ def main() -> int:
         )
     print(
         f"[compile-oaf-db] wrote {len(blob)} bytes -> {args.output} "
-        f"(v{OAF_VERSION}: apps={app_cnt}, domains={dom_cnt}, sigs={sig_cnt}){extra}"
+        f"(v{version}: apps={app_cnt}, domains={dom_cnt}, sigs={sig_cnt}{icon_extra}){extra}"
     )
     return 0
 
