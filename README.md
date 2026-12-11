@@ -207,23 +207,24 @@ make -j$(nproc)
 # 默认全量自检（推荐提 Issue 时首先执行：覆盖全部 9 大加速域 + 网关流量探测 + zfp-sqm 无损热切换测试）
 zwrt-ppu-selftest --all
 
-# 导出单行结构化 JSON 汇总报告（提 Issue 必贴！）
-zwrt-ppu-selftest --json
+# 导出单行结构化 JSON 汇总报告（提 Issue 必贴！与 --all 组合可拿到全量探测结果）
+zwrt-ppu-selftest --all --json
 
 # 其他可选参数：
 zwrt-ppu-selftest --quick         # 纯只读毫秒级快速巡检（不发探测包、不触发动态热切换，适合业务高峰期采样）
+zwrt-ppu-selftest --json          # 单独执行时等同 --quick（只读，不触发探测/热切换），仅改变输出格式
 zwrt-ppu-selftest --live-traffic  # 单独执行 ZCAM 硬件流表命中与 BMU 缓冲池（bppe_cnt + bppi_cnt）零泄漏审计
 zwrt-ppu-selftest --toggle-test   # 单独执行 NPU-SQM (zfp-sqm) 运行期动态挂载/卸载与无损恢复测试
 ```
 
 `zwrt-ppu-selftest` 覆盖的 9 大测试域说明：
 1. **`1.zfp-rss-esp-tnlrss`**：`npu.ko` 微码版本、Zone E1 `zfp-rss`、Zone G `zfp-esp`、隧道内层对称散列 `zfp-tnl-rss`、Zone E2 `zfp-frag`（`ZX279132` 额外校验 `PC 8972..9063` 冷启动 SPR 清零序言与 0 黄金槽占用）；
-2. **`2.zfp-wifi-woe-overlay`**：无无线机型 `0-WOE` 槽位 `100% IDLE` 零占用核验，或 `mt76`（`zfp-woe-mtk` + `zfp-wmm`）与 `ath12k`（`zfp-woe-qca` + `zfp-wmm`）双层互斥覆盖区状态；
-3. **`3.zfp-pppoe-tnl-acl`**：WAN 双栈 PPPoE/IPoE、`zfp-tnl` 单/双趟 `4in6` & `PPPoE+4in6`（`tun_4in6_pppoe`）及 `zfp-acl` 源 MAC 限速门控；
-4. **`4.fnoffload-ZCAM-BMU`**：`fnoffload.ko` ZCAM 硬件流表、IPv6 地址变更流表驱逐与 `zx279133-tm` BMU 页池（漂移 `<= 128`）零泄漏审计；
-5. **`5.zfp-omci-PON-SerDes`**：PON SerDes 声明式 HAL、Zone E1 `PC 8944` `zfp-omci` IDM 队列零阻塞及光模块健康检查；
-6. **`6.zfp-l2b-x2g5-mesh`**：去型号化 `zx279133-ge`、`zfp-l2b` / `zfp-l2b-epon` / `zfp-l2b-wifi` 二层桥接（纯 L3 态自动洗白为 `IDLE`）与 `ZX279201` `zfp-x2g5` / `zfp-mesh` 通路；
-7. **`7.zfp-sqm-split-ELFs`**：`zfp-sqm`（`PC 10800`）无损热重载、USCH 硬件队列遥测与 `v3.0` 7 包独立原生 ELF 完整性核验；
+2. **`2.zfp-wifi-woe-overlay`**：`zx279133_wifi` 状态核验——`zfp-wifi`（D-15）无线快转槽位为全机型常驻；`0-WOE` 机型要求导出字段 `d16/d17/d21` 为 0 且 `woe_present=0`，`mt76` / `ath12k` 机型校验各自 WOE 覆盖区；
+3. **`3.zfp-pppoe-tnl-acl`**：WAN 双栈 PPPoE/IPoE、`zfp-tnl` 单/双趟 `4in6` & `PPPoE+4in6`（`tun_4in6_pppoe`）及 `zfp-acl` 源 MAC 限速门控（读取 `zx279133-wanid` 记录并统计 `pppoe`/`4in6` 条数）；
+4. **`4.fnoffload-ZCAM-BMU`**：`fnoffload.ko` ZCAM 硬件流表、IPv6 地址变更流表驱逐与 `zx279133-tm` BMU 页池（`bppe_cnt + bppi_cnt`，漂移 `<= 128`）零泄漏审计；
+5. **`5.zfp-omci-PON-SerDes`**：PON SerDes 声明式 HAL、Zone E1 `PC 8944` `zfp-omci` IDM 队列零阻塞及光模块健康检查（读取 `zx279133_pon/status` 的 `mode/init_stage/onu_state/pll_locked/rx_los` 等）；
+6. **`6.zfp-l2b-x2g5-mesh`**：去型号化 `zx279133-ge`、`zfp-l2b` / `zfp-l2b-epon` / `zfp-l2b-wifi` 二层桥接状态（读取 `zx279133-l2br` 的 `ppu_armed` 等）与 `ZX279201` `zfp-x2g5` / `zfp-mesh` 通路；
+7. **`7.zfp-sqm-split-ELFs`**：`zfp-sqm`（`PC 10800`）无损热重载、USCH 硬件队列遥测与 `v3.0` 解耦套件核心 ELF（`sqm-npu-ctl`/`sqm-npu-autorate`/`npu-qos`/`zte-client-limits`/`zte-wan-ports`/`zte-core`）完整性核验；
 8. **`8.zfp-tun-Prism`**：Zone E2 `PC 11800` `zfp-tun` 双栈 Fake-IP 位树钩子与 Prism / Mihomo / Sing-box XDP 直通协同状态；
 9. **`9.zfp-usb-BTTL-SEC`**：DT `xHCI` 门控 `zfp-usb`（`PC 11136..11163`）与 `/dev/zx279133-sec`、`/proc/crypto` 硬件加解密引擎健康检查。
 
@@ -231,13 +232,13 @@ zwrt-ppu-selftest --toggle-test   # 单独执行 NPU-SQM (zfp-sqm) 运行期动�
 
 | 故障类别 | 专用 CLI 测试命令（v3.0 独立工具） | 内核 DebugFS / 状态节点 |
 | :--- | :--- | :--- |
-| **PON 光口注册 / O5 状态 / 光衰校准** | `zte-ponctl status`、`zte-ponctl status --json`<br>`zte-ponctl ddm`（光功率/温度/偏置电流）<br>`zte-ponctl datapath`、`zte-ponctl omci-dump`<br>`zte-pon-calibrate`（独立 BOSA 校准器）<br>**`zte-onu-diag`**（一键导出**自动脱敏** `.tar.gz` 诊断包） | `/sys/kernel/debug/zx279133-pon/*`<br>`/tmp/run/zte-pon-calib.state` |
-| **纯二层光猫桥 / IPTV 桥 / 2.5G 伴随口** | `zte-ponctl l2br --json`<br>`zte-onu-bridge-test`<br>`zte-miniolt-ctl`（`ZX279201` 伴随桥状态） | `/sys/kernel/debug/zx279133-l2br/*`<br>`/sys/bus/spi/drivers/zx279201/*` |
-| **WAN/LAN 端口映射 / 硬件流表 / 4in6 隧道** | `/usr/libexec/zx279133-wan-ports` | `/sys/kernel/debug/zx279133-wanid/*`<br>`/sys/kernel/debug/zx279133-flows*`<br>`/sys/kernel/debug/zx279133-tm/*`<br>`/sys/module/fnoffload/parameters/tun_4in6_pppoe` |
-| **Wi-Fi 6 (`mt76`) / Wi-Fi 7 (`ath12k`) 硬件卸载** | `iw dev`、`lspci` | `/sys/kernel/debug/zx279133-wifi/status`<br>`/sys/kernel/debug/zx279133-woe`（MT7916）<br>`/sys/kernel/debug/zx279133-qca-woe/status`（QCN9224） |
-| **NPU Smart SQM v5 / USCH 整形 / 单机限速** | `sqm-npu-ctl status`<br>`npu-qos status`<br>`zte-client-limits list` | `/sys/kernel/debug/zx279133-qos/*` |
-| **TUN 透明代理直通（Prism / Mihomo / Sing-box）** | `zwrt-ppu-selftest --quick` | `/sys/kernel/debug/zx279133-tun/*` |
-| **USB WAN 硬件卸载 & BTTL SEC 硬件加密** | `zx-sec-ctl`（如已安装） | `/sys/kernel/debug/zx279133-usb/status`<br>`grep zx279133 /proc/crypto` |
+| **PON 光口注册 / O5 状态 / 光衰校准** | `zte-ponctl status`、`zte-ponctl status --json`<br>`zte-ponctl ddm`（光功率/温度/偏置电流）<br>`zte-ponctl datapath`、`zte-ponctl omci-dump`<br>`zte-pon-calibrate`（独立 BOSA 校准器）<br>**`zte-onu-diag snapshot`**（打印现场文本快照，公开前需自行脱敏） | `/sys/kernel/debug/zx279133_pon/status`、`/sys/kernel/debug/zx279133_pon/hw_regs`<br>`/tmp/run/zte-pon-calib.state` |
+| **纯二层光猫桥 / IPTV 桥 / 2.5G 伴随口** | `zte-ponctl l2br --json`<br>`zte-onu-bridge-test`<br>`zte-miniolt-ctl`（`ZX279201` 伴随桥状态） | `/sys/kernel/debug/zx279133-l2br`（单文件，含 `ppu_armed` 等）<br>`/sys/bus/spi/drivers/zx279201/*` |
+| **WAN/LAN 端口映射 / 硬件流表 / 4in6 隧道** | `/usr/libexec/zx279133-wan-ports` | `/sys/kernel/debug/zx279133-wanid`（单文件，每行一个 WANID）<br>`/sys/kernel/debug/zx279133-flows*`<br>`/sys/kernel/debug/zx279133-tm`（单文件，含 `bppe_cnt/bppi_cnt`）<br>`/sys/module/fnoffload/parameters/tun_4in6_pppoe`<br>`cat /proc/net/nf_flowtable_summary`、`cat /proc/net/nf_flowtable_clients` |
+| **Wi-Fi 6 (`mt76`) / Wi-Fi 7 (`ath12k`) 硬件卸载** | `iw dev`、`lspci` | `/sys/kernel/debug/zx279133_wifi`（单文件，含 `d15/d16/d17/d21/woe_present`）<br>`/sys/kernel/debug/zx279133-woe`（MT7916 机型）<br>`/sys/kernel/debug/zx279133-qca-woe`（QCN9224 机型） |
+| **NPU Smart SQM v5 / USCH 整形 / 单机限速** | `sqm-npu-ctl status`<br>`npu-qos status`<br>`zte-client-limits list` | `sqm-npu-ctl status` JSON（队列/计数器/`policy_gen`）；`zx279133-tm` 中的排队/BMU 计数 |
+| **TUN 透明代理直通（Prism / Mihomo / Sing-box）** | `zwrt-ppu-selftest --quick`、`zx-sec-ctl` | `/sys/module/tun`（`kmod-npu-tun` 加载状态） |
+| **USB WAN 硬件卸载 & BTTL SEC 硬件加密** | `zx-sec-ctl`（如已安装） | `/sys/kernel/debug/zx279133_usb`（USB 机型单文件）<br>`grep zx279133 /proc/crypto` |
 | **SR1010 双分区槽位查询与切换** | `zte-fwslot status` | `/proc/mtd` |
 
 ### 3. 提交 Issue 必填信息与一键采集命令
@@ -252,14 +253,14 @@ uname -a
 
 echo "=== 2. ZFP 4-Zone Self-Test ==="
 zwrt-ppu-selftest --all
-zwrt-ppu-selftest --json
+zwrt-ppu-selftest --all --json
 
 echo "=== 3. Kernel Alerts ==="
 dmesg | grep -Ei 'zx27913|npu|ppu|pon|woe|fnoffload|warn|bug|oops|panic' | tail -n 80
 ```
 
 > [!CAUTION]
-> **隐私脱敏提醒**：公开发帖前请务必检查并打码您的 **光猫 SN、LOID / Password、PPPoE 宽带账号密码、公网 IPv4/IPv6 地址及设备真实 MAC 后三段**。反馈 PON 注册/OMCI 问题时，优先使用内置自动脱敏的 `zte-onu-diag` 工具导出诊断包，切勿在公开 Issue 中直接上传未脱敏的 `parameter tags` 或整机编程器固件备份。
+> **隐私脱敏提醒**：公开发帖前请务必检查并打码您的 **光猫 SN、LOID / Password、PPPoE 宽带账号密码、公网 IPv4/IPv6 地址及设备真实 MAC 后三段**。`zte-onu-diag snapshot` 只打印现场文本快照（**不自动脱敏、不生成压缩包**），请先自行脱敏再粘贴；切勿在公开 Issue 中直接上传未脱敏的 `parameter tags` 或整机编程器固件备份。
 
 ---
 
@@ -273,7 +274,7 @@ dmesg | grep -Ei 'zx27913|npu|ppu|pon|woe|fnoffload|warn|bug|oops|panic' | tail 
 1. **对准 `next` 分支并采用通配准入与通用解耦范式**：构建系统已支持自动通配加载，新增社区机型允许直接增加纯源码设备树 `target/linux/zte/files/arch/arm64/boot/dts/zte/<soc>-<vendor>-<model>.dts` 与独立镜像文件 `target/linux/zte/image/boards/community/<vendor>_<model>.mk`；若同时需补充新外设支持或通用功能（如新 BOSA 校准、PHY / SerDes 参数、通用驱动或工具特性等），允许按通用抽象原则一并新增或扩展公共模块并建议分拆为独立 commit（**严禁把 `.dts` 写入内核补丁，严禁在 `02_network` / `01_leds` / C 驱动中硬编码单板特判，严禁继续使用已废弃的 `sg351-ge` 共用命名**）。
 2. **严守原厂只读分区与首版安全引导红线**：必须基于真机 `cat /proc/mtd` 逐一核对并保护全部原厂引导与光/无线校准只读分区；尚未在真机完成闪存持久化与回退验证的机型，首版 PR 必须设置 `IMAGES :=` 仅生成 `initramfs.itb` 内存引导包。
 3. **补丁 `100% 0-offset`、7 包解耦边界与 `ZFP` 微码门禁**：修改 `patches-7.3/` 必须保证 `make target/linux/{clean,prepare} QUILT=` 零 offset / 零 fuzz；用户态修改保持 7 个独立包职责分离；PPU 微码改动严守四分区 `ZFP` 架构（非 13-bit `CBR` 直接目标严禁占用 `< 8192` 黄金槽）。
-4. **随 PR 附上编译验证与实机 `zwrt-ppu-selftest` 报告**：按 [`docs/new-device-and-pr-guide.md`](docs/new-device-and-pr-guide.md) 第六节模板勾选核对清单并粘贴实机 `zwrt-ppu-selftest --all` / `--json` 输出。
+4. **随 PR 附上编译验证与实机 `zwrt-ppu-selftest` 报告**：按 [`docs/new-device-and-pr-guide.md`](docs/new-device-and-pr-guide.md) 第六节模板勾选核对清单并粘贴实机 `zwrt-ppu-selftest --all` / `--all --json` 输出。
 
 ---
 

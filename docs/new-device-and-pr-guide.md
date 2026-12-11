@@ -303,8 +303,8 @@ git status
 # 完整执行 9 大 ZFP 加速域自检（含流表/BMU 零泄漏探测与 zfp-sqm 无损热切换自检）
 zwrt-ppu-selftest --all
 
-# 导出结构化单行 JSON 汇总（贴入 PR 描述）
-zwrt-ppu-selftest --json
+# 导出结构化单行 JSON 汇总（贴入 PR 描述；与 --all 组合获取全量探测结果）
+zwrt-ppu-selftest --all --json
 ```
 
 确认输出中 **`FAIL=0`**（本机不存在的硬件如非 PON 机型的 `zfp-omci`、无 Wi-Fi 机型的 `0-WOE` 会自动校验 0 槽占用或标记 `SKIP`）。
@@ -338,6 +338,6 @@ Commit 标题建议采用清晰模块前缀，例如：
 
 ### 实机验证输出（请粘贴代码块）
 1. `cat /etc/os-release` 与 `cat /proc/mtd`：
-2. `zwrt-ppu-selftest --all` 与 `zwrt-ppu-selftest --json` 输出：
+2. `zwrt-ppu-selftest --all` 与 `zwrt-ppu-selftest --all --json` 输出：
 3. （PON / Wi-Fi 机型选附）`zte-ponctl status`、`zte-ponctl ddm` 或 `/sys/kernel/debug/zx279133-wifi/status`：
 ```
