@@ -13,27 +13,27 @@ body:
   - type: input
     id: version
     attributes:
-      label: ImmortalWrt version
+      label: ZWRT version
       description: |
-        The ImmortalWrt release or commit hash where this bug occurs (use command below).
+        The ZWRT release or commit hash where this bug occurs (use command below).
         ```. /etc/openwrt_release && echo $DISTRIB_REVISION```
     validations:
       required: true
   - type: input
     id: release
     attributes:
-      label: ImmortalWrt release
+      label: ZWRT release
       description: |
-        The ImmortalWrt release or commit hash where this bug occurs (use command below).
+        The ZWRT release where this bug occurs (use command below).
         ```. /etc/openwrt_release && echo $DISTRIB_RELEASE```
     validations:
       required: true
   - type: input
     id: target
     attributes:
-      label: ImmortalWrt target/subtarget
+      label: ZWRT target/subtarget
       description: |
-        The ImmortalWrt target and subtarget where this bug is observed (use command below).
+        The ZWRT target and subtarget where this bug is observed (use command below).
         ```. /etc/openwrt_release && echo $DISTRIB_TARGET```
     validations:
       required: true
@@ -71,6 +71,17 @@ body:
       label: Expected behaviour
       description: A clear and concise description of what you expected to happen.
   - type: textarea
+    id: selftest
+    attributes:
+      label: zwrt-ppu-selftest output
+      description: |
+        Paste the output of the onboard ZFP self-test (required by the Issue guide in README.md):
+        ```zwrt-ppu-selftest --all``` and ```zwrt-ppu-selftest --all --json```
+        Use ```zwrt-ppu-selftest --quick --json``` for a read-only collection (no traffic / no toggle).
+      render: text
+    validations:
+      required: true
+  - type: textarea
     id: additional
     attributes:
       label: Additional info
@@ -89,5 +100,5 @@ body:
       label: Terms
       description: By submitting this issue, you agree to the terms below.
       options:
-        - label: I am reporting an issue for ImmortalWrt, not an unsupported fork.
+        - label: I am reporting an issue for the ZWRT `next` branch (ZWRT Next v3.0), not an unsupported downstream fork.
           required: true
