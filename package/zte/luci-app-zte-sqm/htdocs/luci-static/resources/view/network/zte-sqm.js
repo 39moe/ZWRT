@@ -277,6 +277,271 @@ function fmtDuration(sec) {
 	return h + '小时' + (rm > 0 ? (rm + '分') : '');
 }
 
+/* =====================================================================
+ * 实时 OAF 应用命中排行：按应用合并 + 点击展开每终端用量明细
+ *
+ * 数据源（sqm-npu-ctl mac-snap）：
+ *   clients[].apps[] = { app_id, cat_id, cat_name, app_name, label,
+ *                        custom, queue, hits, active_sec, bytes }
+ * 降级数据源（sqm-npu-ctl status）：
+ *   app_hits[] = { kind, app_id, cat_id, custom, name, queue, hits }
+ *   —— 仅全局命中、无终端维度，按应用合并后展示但无法给出每终端明细。
+ *
+ * 以下聚合/排序函数均为纯数据函数（不触碰 DOM），便于
+ * _review/sqm-merge 离线 fixture 直接加载本文件调用验证。
+ * ===================================================================== */
+
+/* 合并键：有 app_id 时按 app_id 合并（同一应用跨终端/跨队列只保留一条）；
+ * app_id=0 的未归类/扩展流量按 cat_id + label 合并，避免误合不同应用。 */
+function appRankKey(ap) {
+	var aid = Number(ap && ap.app_id) || 0;
+	if (aid > 0)
+		return 'app:' + aid;
+	return 'cat:' + (Number(ap && ap.cat_id) || 0) + '|' +
+		String((ap && (ap.label || ap.app_name)) || '');
+}
+
+function appRankCatName(catId, catName) {
+	var nm = String(catName == null ? '' : catName).trim();
+	if (nm)
+		return nm;
+	var cid = Number(catId) || 0;
+	for (var i = 0; i < ALL_CAT_DEFS.length; i++) {
+		if (ALL_CAT_DEFS[i].id === cid)
+			return ALL_CAT_DEFS[i].name;
+	}
+	return cid > 0 ? ('分类 #' + cid) : '其他流量';
+}
+
+function appRankQueueList(queues) {
+	var qs = [];
+	(Array.isArray(queues) ? queues : []).forEach(function(q) {
+		var n = Number(q);
+		if (isFinite(n) && n >= 0 && qs.indexOf(n) < 0)
+			qs.push(n);
+	});
+	qs.sort(function(a, b) { return a - b; });
+	return qs;
+}
+
+/* 单队列显示 Q4，多队列显示 Q2/Q4，超过 4 个显示“多队列” */
+function appRankQueueText(queues) {
+	var qs = appRankQueueList(queues);
+	if (!qs.length)
+		return '—';
+	if (qs.length <= 4)
+		return qs.map(function(q) { return 'Q' + q; }).join('/');
+	return '多队列';
+}
+
+/* 后端字符串一律走显式文本节点。
+ * LuCI 24.10/主干 dom.append() 实测：数组子项里的字符串会经
+ * document.createTextNode() 渲染，但“单个字符串标量子项”会走 node.innerHTML；
+ * 因此 hostname/ip/mac/应用名等不可信字符串绝不以标量字符串形式传给 E()。 */
+function appRankTextNode(v) {
+	var s = (v === null || v === undefined) ? '' : String(v);
+	if (typeof document !== 'undefined' && document &&
+	    typeof document.createTextNode === 'function')
+		return document.createTextNode(s);
+	return s;
+}
+
+/* 应用标题：优先使用后端完整 label（形如“影音流媒 · 抖音”） */
+function appRankTitle(item) {
+	var label = String((item && item.label) || '').trim();
+	if (label && label.indexOf('·') >= 0)
+		return label;
+	var cat = String((item && item.catName) || '').trim();
+	var app = String((item && (item.appName || item.label)) || '').trim();
+	if (cat && app && cat !== app)
+		return cat + ' · ' + app;
+	return app || cat || '网络应用';
+}
+
+/* 按 app_id（app_id=0 时按 cat_id+label）合并 mac-snap 各终端 apps[] */
+function aggregateAppRank(clients) {
+	var src = Array.isArray(clients) ? clients : [];
+	var byKey = {};
+	var out = [];
+
+	src.forEach(function(cl) {
+		if (!cl || typeof cl !== 'object')
+			return;
+		var apps = Array.isArray(cl.apps) ? cl.apps : [];
+		var mac = String(cl.mac || '').toLowerCase();
+		var hostname = String(cl.hostname == null ? '' : cl.hostname);
+		var ip = String(cl.ip || '');
+		apps.forEach(function(ap) {
+			if (!ap || typeof ap !== 'object')
+				return;
+			var hits = Number(ap.hits) || 0;
+			var bytes = Number(ap.bytes) || 0;
+			var asec = Number(ap.active_sec) || 0;
+			if (hits <= 0 && bytes <= 0)
+				return;
+			var key = appRankKey(ap);
+			var item = byKey[key];
+			if (!item) {
+				item = byKey[key] = {
+					key: key,
+					appId: Number(ap.app_id) || 0,
+					catId: Number(ap.cat_id) || 0,
+					catName: appRankCatName(ap.cat_id, ap.cat_name),
+					label: cleanAppLabel(ap.label || ap.app_name || ''),
+					appName: cleanAppLabel(ap.app_name || ap.label || ''),
+					custom: !!ap.custom,
+					totalHits: 0,
+					totalBytes: 0,
+					totalActiveSec: 0,
+					queues: [],
+					clients: []
+				};
+				out.push(item);
+			}
+			item.totalHits += hits;
+			item.totalBytes += bytes;
+			item.totalActiveSec += asec;
+			if (ap.custom)
+				item.custom = true;
+			var q = Number(ap.queue);
+			if (isFinite(q) && q >= 0 && item.queues.indexOf(q) < 0)
+				item.queues.push(q);
+
+			/* 同一终端可能因多条命中/多队列出现多次，按 mac 合并为一行 */
+			var cr = null;
+			for (var ci = 0; ci < item.clients.length; ci++) {
+				if (item.clients[ci].mac === mac) {
+					cr = item.clients[ci];
+					break;
+				}
+			}
+			if (!cr) {
+				cr = {
+					mac: mac,
+					ip: ip,
+					hostname: hostname,
+					queues: [],
+					hits: 0,
+					bytes: 0,
+					activeSec: 0
+				};
+				item.clients.push(cr);
+			}
+			if (!cr.hostname && hostname)
+				cr.hostname = hostname;
+			if (!cr.ip && ip)
+				cr.ip = ip;
+			cr.hits += hits;
+			cr.bytes += bytes;
+			cr.activeSec += asec;
+			if (isFinite(q) && q >= 0 && cr.queues.indexOf(q) < 0)
+				cr.queues.push(q);
+		});
+	});
+
+	out.forEach(function(item) {
+		item.queues = appRankQueueList(item.queues);
+		item.clients.forEach(function(cr) { cr.queues = appRankQueueList(cr.queues); });
+		item.clientCount = item.clients.length;
+		item.clients.sort(function(a, b) {
+			return (b.bytes - a.bytes) || (b.hits - a.hits) || (b.activeSec - a.activeSec);
+		});
+	});
+
+	/* 主排序：命中流数降序，其次流量降序，最后按名称保证稳定 */
+	out.sort(function(a, b) {
+		return (b.totalHits - a.totalHits) || (b.totalBytes - a.totalBytes) ||
+			(a.label < b.label ? -1 : (a.label > b.label ? 1 : 0));
+	});
+	return out;
+}
+
+/* 降级：仅 status.app_hits（无终端维度）时按同一合并键去掉重复应用条目 */
+function aggregateLegacyAppHits(appHits) {
+	var src = Array.isArray(appHits) ? appHits : [];
+	var byKey = {};
+	var out = [];
+
+	src.forEach(function(ah) {
+		if (!ah || typeof ah !== 'object')
+			return;
+		var hits = Number(ah.hits) || 0;
+		if (hits <= 0)
+			return;
+		var aid = Number(ah.app_id) || 0;
+		var cid = Number(ah.cat_id) || 0;
+		var label = cleanAppLabel(ah.name || '其他流量 · 未归类流量');
+		var key = aid > 0 ? ('app:' + aid) : ('cat:' + cid + '|' + label);
+		var item = byKey[key];
+		if (!item) {
+			var shortName = label.indexOf('·') >= 0
+				? label.split('·').pop().trim()
+				: label;
+			item = byKey[key] = {
+				key: key,
+				appId: aid,
+				catId: cid,
+				catName: appRankCatName(cid, ''),
+				label: label,
+				appName: shortName || label,
+				custom: !!ah.custom,
+				totalHits: 0,
+				totalBytes: 0,
+				totalActiveSec: 0,
+				queues: [],
+				clients: [],
+				clientCount: 0,
+				legacy: true
+			};
+			out.push(item);
+		}
+		item.totalHits += hits;
+		var q = Number(ah.queue);
+		if (isFinite(q) && q >= 0 && item.queues.indexOf(q) < 0)
+			item.queues.push(q);
+	});
+
+	out.forEach(function(item) { item.queues = appRankQueueList(item.queues); });
+	out.sort(function(a, b) {
+		return (b.totalHits - a.totalHits) ||
+			(a.label < b.label ? -1 : (a.label > b.label ? 1 : 0));
+	});
+	return out;
+}
+
+function appRankClientCount(clients) {
+	var seen = {};
+	var n = 0;
+	(Array.isArray(clients) ? clients : []).forEach(function(cl) {
+		var m = String((cl && cl.mac) || '').toLowerCase();
+		if (m && !seen[m]) {
+			seen[m] = 1;
+			n++;
+		}
+	});
+	return n;
+}
+
+/* 弹窗明细行：按 bytes 降序，其次 hits */
+function appRankDetailRows(item) {
+	var rows = (item && Array.isArray(item.clients)) ? item.clients.slice() : [];
+	rows.sort(function(a, b) {
+		return (b.bytes - a.bytes) || (b.hits - a.hits) || (b.activeSec - a.activeSec);
+	});
+	return rows;
+}
+
+/* 统一入口：merge = mac-snap 每终端数据可用；legacy = 仅 status.app_hits；empty = 无数据 */
+function buildAppRankPlan(appHits, clients) {
+	var merged = aggregateAppRank(clients);
+	if (merged.length)
+		return { mode: 'merge', items: merged, clientCount: appRankClientCount(clients) };
+	var legacy = aggregateLegacyAppHits(appHits);
+	if (legacy.length)
+		return { mode: 'legacy', items: legacy, clientCount: 0 };
+	return { mode: 'empty', items: [], clientCount: 0 };
+}
+
 var ALL_CAT_DEFS = [
 	{ id: 1, name: '游戏对战', color: '#ef4444' },
 	{ id: 2, name: '实时通话', color: '#f97316' },
@@ -1138,6 +1403,8 @@ return view.extend({
 		var activePresetId = matchWeightPreset(presetBasis, Boolean(cfg.strict_q0));
 
 		var appHits = Array.isArray(st.app_hits) ? st.app_hits : [];
+		/* 优先用 mac-snap 每终端 apps[] 按应用合并；无客户端数据时回退 status.app_hits */
+		var appRank = buildAppRankPlan(appHits, (ms && Array.isArray(ms.clients)) ? ms.clients : []);
 		var dbInfo = describeOafDb(cfg);
 		var isBalanced = String(cfg.profile || uci.get('sqm-npu', 'wan', 'profile') || 'smart') === 'balanced';
 		var dsBtText = describeDsBtStatus(cfg, queueSplit);
@@ -1244,22 +1511,31 @@ return view.extend({
 				E('div', { 'class': 'zsqm-sec-hd' }, [
 					E('div', { 'class': 'zsqm-sec-title' }, '实时 OAF 规则识别命中排行（分类 · 中文应用名称）'),
 					E('span', { 'class': 'zsqm-muted' },
-						'域名匹配 ' + (cnt.dpi_sni || 0) + ' · 七层特征匹配 ' + (cnt.dpi_sig || 0))
+						'域名匹配 ' + (cnt.dpi_sni || 0) + ' · 七层特征匹配 ' + (cnt.dpi_sig || 0) +
+						(appRank.mode === 'merge'
+							? (' · 已合并 ' + appRank.items.length + ' 个应用 / ' + appRank.clientCount + ' 台终端')
+							: (appRank.mode === 'legacy' ? ' · 设备侧全局聚合（无终端明细）' : '')))
 				]),
-				appHits.length ? E('div', { 'class': 'zsqm-chips' }, appHits.slice(0, 24).map(function(ah) {
-					var cleanNm = cleanAppLabel(ah.name || '其他流量 · 未归类流量');
+				appRank.items.length ? E('div', { 'class': 'zsqm-chips' }, appRank.items.slice(0, 24).map(function(item) {
+					var cardTitle = appRankTitle(item);
+					var queueTxt = appRankQueueText(item.queues);
+					var termText = item.clientCount > 0 ? (item.clientCount + ' 终端') : '';
 					return E('span', {
 						'class': 'zsqm-chip',
-						'style': ah.app_id > 0 ? 'cursor:pointer;' : '',
-						'title': ah.app_id > 0 ? '点击对该识别应用设置 NPU PLCR-4K 硬件限速' : '',
-						'click': ah.app_id > 0 ? function() {
-							self.openAppLimitModal({ app_id: ah.app_id, cat_id: ah.cat_id || 0, name: cleanNm, mac: 'any' });
-						} : null
+						'style': 'cursor:pointer;',
+						'title': (appRank.mode === 'merge'
+							? ('点击查看「' + cardTitle + '」在 ' + item.clientCount + ' 台终端上的用量明细（流数 / 活跃时长 / 字节 / 队列），弹窗内可下发 NPU 硬件限速')
+							: '点击查看「' + cardTitle + '」全局命中详情并设置 NPU PLCR-4K 硬件限速'),
+						'click': function() { self.openAppUsageModal(item, appRank.mode); }
 					}, [
-						appIconEl(ah.app_id),
-						E('strong', {}, [cleanNm]),
-						E('span', { 'class': 'zsqm-text-accent', 'style': 'font-weight:600;' }, 'Q' + (ah.queue || 0)),
-						E('span', { 'class': 'zsqm-muted' }, fmtCompactNum(ah.hits || 0) + ' 流')
+						appIconEl(item.appId),
+						E('strong', {}, [appRankTextNode(cardTitle)]),
+						E('span', { 'class': 'zsqm-text-accent', 'style': 'font-weight:600;' }, queueTxt),
+						E('span', { 'class': 'zsqm-muted' }, fmtCompactNum(item.totalHits) + ' 流'),
+						termText ? E('span', { 'class': 'zsqm-muted' }, termText) : null,
+						(appRank.mode === 'merge' && item.totalBytes > 0)
+							? E('span', { 'class': 'zsqm-muted', 'style': 'font-variant-numeric:tabular-nums;' }, fmtBytes(item.totalBytes))
+							: null
 					].filter(function(x) { return x != null; }));
 				})) : E('div', { 'class': 'zsqm-muted' },
 					queueSplit
@@ -1977,6 +2253,153 @@ return view.extend({
 			]),
 			E('div', { 'class': 'zsqm-modal-foot right' }, footerBtns)
 		], 'zsqm-modal');
+	},
+
+	/* 点击“实时 OAF 规则识别命中排行”中合并后的应用：查看每终端用量明细。
+	 * mode: 'merge'  = mac-snap clients[].apps[]（有终端维度）
+	 *       'legacy' = status.app_hits 降级（仅全局命中，无终端维度）
+	 * 安全：应用名/分类名/主机名/IP/MAC 等后端字符串一律经 appRankTextNode()
+	 * 生成显式文本节点，不拼接 HTML、不依赖 E() 对字符串子节点的渲染方式。 */
+	openAppUsageModal: function(item, mode) {
+		var self = this;
+		if (!item)
+			return;
+
+		var merged = (mode === 'merge');
+		var title = appRankTitle(item);
+		var catName = appRankCatName(item.catId, item.catName);
+		var queueText = appRankQueueText(item.queues);
+		var rows = merged ? appRankDetailRows(item) : [];
+		var totalHits = Number(item.totalHits) || 0;
+		var totalBytes = Number(item.totalBytes) || 0;
+		var totalSec = Number(item.totalActiveSec) || 0;
+		var txt = appRankTextNode;
+
+		var summaryField = function(lbl, val) {
+			return E('div', { 'style': 'display:flex;flex-direction:column;gap:2px;min-width:0;' }, [
+				E('span', { 'class': 'zsqm-muted', 'style': 'font-size:11.5px;' }, txt(lbl)),
+				E('strong', { 'style': 'color:var(--zsqm-text);font-variant-numeric:tabular-nums;word-break:break-word;' }, txt(val))
+			]);
+		};
+
+		var summaryKids = [
+			summaryField('应用', title),
+			summaryField('分类', catName),
+			summaryField('队列', queueText),
+			summaryField('合计命中', fmtCompactNum(totalHits) + ' 流')
+		];
+		if (merged) {
+			summaryKids.push(summaryField('涉及终端', rows.length + ' 台'));
+			summaryKids.push(summaryField('流量合计', fmtBytes(totalBytes)));
+			summaryKids.push(summaryField('活跃时长合计', fmtDuration(totalSec)));
+		}
+
+		var bodyKids = [
+			E('div', {
+				'class': 'zsqm-subpanel',
+				'style': 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px 14px;'
+			}, summaryKids)
+		];
+
+		if (merged && rows.length) {
+			var bodyRows = rows.map(function(cl) {
+				var mainName = String(cl.hostname || '').trim() ||
+					String(cl.ip || '').trim() ||
+					String(cl.mac || '').trim() ||
+					'未知终端';
+				var subBits = [];
+				if (cl.ip && cl.ip !== mainName)
+					subBits.push(String(cl.ip));
+				if (cl.mac)
+					subBits.push(String(cl.mac));
+				var pct = totalBytes > 0
+					? (((Number(cl.bytes) || 0) * 100) / totalBytes).toFixed(1) + '%'
+					: '—';
+				return E('tr', {}, [
+					E('td', { 'style': 'word-break:break-word;' }, [
+						E('div', { 'style': 'font-weight:600;' }, txt(mainName)),
+						subBits.length
+							? E('div', { 'class': 'zsqm-muted', 'style': 'font-size:11.5px;word-break:break-all;' },
+								txt(subBits.join(' · ')))
+							: null
+					].filter(function(x) { return x != null; })),
+					E('td', {}, E('span', { 'class': 'zsqm-tag zsqm-tag-info' },
+						txt(appRankQueueText(cl.queues)))),
+					E('td', { 'style': 'font-variant-numeric:tabular-nums;white-space:nowrap;' },
+						txt(fmtCompactNum(cl.hits) + ' 流')),
+					E('td', { 'class': 'zsqm-text-teal', 'style': 'font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;' },
+						txt(fmtDuration(cl.activeSec))),
+					E('td', { 'style': 'font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;' },
+						txt(fmtBytes(cl.bytes))),
+					E('td', { 'class': 'zsqm-muted', 'style': 'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;' },
+						txt(pct))
+				]);
+			});
+
+			var footRow = E('tr', { 'style': 'font-weight:700;' }, [
+				E('td', {}, txt('合计（' + rows.length + ' 台终端）')),
+				E('td', {}, txt(queueText)),
+				E('td', {}, txt(fmtCompactNum(totalHits) + ' 流')),
+				E('td', { 'class': 'zsqm-text-teal' }, txt(fmtDuration(totalSec))),
+				E('td', {}, txt(fmtBytes(totalBytes))),
+				E('td', { 'style': 'text-align:right;' }, txt('100%'))
+			]);
+
+			bodyKids.push(E('div', { 'class': 'zsqm-table-wrap' }, [
+				E('table', { 'class': 'zsqm-table' }, [
+					E('thead', {}, E('tr', {}, [
+						E('th', {}, '终端（主机名 / IP / MAC）'),
+						E('th', {}, '队列'),
+						E('th', {}, '流数'),
+						E('th', {}, '活跃时长'),
+						E('th', {}, '流量'),
+						E('th', { 'style': 'text-align:right;' }, '占该应用')
+					])),
+					E('tbody', {}, bodyRows),
+					E('tfoot', {}, footRow)
+				])
+			]));
+		} else if (merged) {
+			bodyKids.push(E('div', { 'class': 'zsqm-muted' },
+				txt('该应用暂无可用的每终端明细数据（mac-snap 未返回客户端应用统计），请稍后刷新重试。')));
+		} else {
+			bodyKids.push(E('div', { 'class': 'zsqm-muted', 'style': 'line-height:1.6;' }, [
+				txt('当前展示来自设备侧全局命中统计（sqm-npu-ctl status → app_hits），'),
+				txt('该数据不含每终端维度；待 mac-snap 客户端应用统计可用后将自动切换为按终端明细。')
+			]));
+		}
+
+		bodyKids.push(E('div', { 'class': 'zsqm-muted', 'style': 'font-size:11.5px;line-height:1.6;' },
+			txt(merged
+				? '明细口径：mac-snap clients[].apps[] 按应用跨终端合并；流数 = hits，活跃时长为各终端该应用活跃时长之和，流量为字节之和，按流量降序排列。'
+				: '设备侧全局命中按应用合并显示（同一应用的多条规则命中已累加）。')));
+
+		var footerBtns = [
+			E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, '关闭')
+		];
+		if (Number(item.appId) > 0) {
+			footerBtns.unshift(E('button', {
+				'class': 'cbi-button cbi-button-action',
+				'click': function() {
+					ui.hideModal();
+					self.openAppLimitModal({
+						app_id: Number(item.appId),
+						cat_id: Number(item.catId) || 0,
+						name: item.appName || title,
+						mac: 'any'
+					});
+				}
+			}, '对该应用设置 NPU 硬件限速'));
+		}
+
+		ui.showModal(
+			[txt(title), txt(' — 各终端用量明细')],
+			[
+				E('div', { 'class': 'zsqm-modal-body' }, bodyKids),
+				E('div', { 'class': 'zsqm-modal-foot right' }, footerBtns)
+			],
+			'zsqm-modal', 'zsqm-modal-wide'
+		);
 	},
 
 	openCategoryAppsModal: function(catId, catName, activeClient) {
