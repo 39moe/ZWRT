@@ -43,6 +43,8 @@
 #define STATE_TMP_PATH			"/var/run/sqm-npu-autorate.state.tmp"
 #define GUARD_FLAG_PATH			"/var/run/sqm-npu-mac-guard.enable"
 #define HIST_FLAG_PATH			"/var/run/sqm-npu-hist.flag"
+/* NTP hotplug trust marker (keep in sync with sqm_ctl_internal.h) */
+#define SQM_HIST_NTP_MARKER		"/var/run/sqm-npu-time-synced"
 
 #define MAX_PORTS			8
 #define MAX_REFLECTORS			8
@@ -227,15 +229,31 @@ static void invoke_hist_flush(bool force, bool if_active)
 #endif
 }
 
+#ifdef __linux__
+static bool hist_epoch_plausible(time_t now)
+{
+	/* 2024-01-01 .. 2100-01-01: same sanity window as sqm_hist.c */
+	return now >= (time_t)1704067200LL && now < (time_t)4102444800LL;
+}
+#endif
+
 static bool hist_clock_is_synced(void)
 {
 #ifdef __linux__
 	struct timex tx;
+	time_t now = time(NULL);
 
 	memset(&tx, 0, sizeof(tx));
-	if (adjtimex(&tx) < 0)
-		return false;
-	return (tx.status & STA_UNSYNC) == 0;
+	if (adjtimex(&tx) == 0 && (tx.status & STA_UNSYNC) == 0)
+		return true;
+	/*
+	 * RTC-less boards booted via sysfixtime keep STA_UNSYNC set after
+	 * sysntpd steps the clock, so the periodic history flush would never
+	 * run.  Trust the NTP hotplug marker written by
+	 * /etc/hotplug.d/ntp/30-sqm-npu-time-synced instead.
+	 */
+	return hist_epoch_plausible(now) &&
+	       access(SQM_HIST_NTP_MARKER, F_OK) == 0;
 #else
 	return true;
 #endif

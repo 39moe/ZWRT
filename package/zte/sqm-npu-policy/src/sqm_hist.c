@@ -189,6 +189,21 @@ void sqm_hist_format_ymd(uint32_t ymd, char out[16])
 		 (unsigned int)(ymd % 100U));
 }
 
+#ifdef __linux__
+/*
+ * Trust marker (SQM_HIST_NTP_MARKER, defined in sqm_ctl_internal.h) is written
+ * by /etc/hotplug.d/ntp/30-sqm-npu-time-synced once busybox sysntpd has
+ * stepped/validated the wall clock.  Lives in tmpfs, so it naturally expires
+ * on every reboot.
+ */
+
+static bool hist_epoch_plausible(time_t now)
+{
+	/* 2024-01-01 .. 2100-01-01: same sanity window used by hist_wall_ymd */
+	return now >= (time_t)1704067200LL && now < (time_t)4102444800LL;
+}
+#endif
+
 bool sqm_hist_clock_synced(void)
 {
 #ifdef ZTE_CORE_UNIT_TEST
@@ -198,13 +213,25 @@ bool sqm_hist_clock_synced(void)
 #endif
 #ifdef __linux__
 	struct timex tx;
+	time_t now = time(NULL);
 
 	memset(&tx, 0, sizeof(tx));
-	if (adjtimex(&tx) < 0)
+	if (adjtimex(&tx) == 0 && (tx.status & STA_UNSYNC) == 0)
+		return true;
+
+	/*
+	 * RTC-less boards booted via sysfixtime: busybox sysntpd steps the wall
+	 * clock with settimeofday() but the kernel keeps STA_UNSYNC set forever,
+	 * so the NTP status bit above never becomes trustworthy.  Fall back to
+	 * the hotplug marker recorded when ntpd actually ran its step/stratum
+	 * hotplug action.  Without NTP the marker is absent and history stays
+	 * disabled (protects prune_expired() from bogus pre-NTP dates).
+	 */
+	if (!hist_epoch_plausible(now))
 		return false;
-	if ((tx.status & STA_UNSYNC) != 0)
-		return false;
-	return true;
+	if (access(SQM_HIST_NTP_MARKER, F_OK) == 0)
+		return true;
+	return false;
 #else
 	return true;
 #endif

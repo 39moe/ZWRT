@@ -99,6 +99,8 @@ int zc_oaf_build_sqm_cmds(const char *db_path, bool enable_builtin,
 #define SQM_HIST_LOCK_PATH		"/var/run/sqm-npu-hist.lock"
 #define SQM_HIST_BASE_PATH		"/var/run/sqm-npu-hist.base"
 #define SQM_HIST_FLAG_PATH		"/var/run/sqm-npu-hist.flag"
+/* NTP hotplug trust marker (tmpfs, recreated after each boot+NTP sync) */
+#define SQM_HIST_NTP_MARKER		"/var/run/sqm-npu-time-synced"
 #define SQM_HIST_MAX_MACS		128U
 #define SQM_HIST_MAX_DAYS		366U
 #define SQM_HIST_MIN_DIRTY_BYTES	65536ULL
