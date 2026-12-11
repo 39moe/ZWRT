@@ -9,6 +9,7 @@ MODE="all"
 LIVE_TRAFFIC=0
 TOGGLE_TEST=0
 JSON_OUT=0
+EXPLICIT_MODE=0
 
 usage() {
 	cat <<'EOF'
@@ -28,17 +29,21 @@ while [ $# -gt 0 ]; do
 		MODE="all"
 		LIVE_TRAFFIC=1
 		TOGGLE_TEST=1
+		EXPLICIT_MODE=1
 		;;
 	--quick)
 		MODE="quick"
 		LIVE_TRAFFIC=0
 		TOGGLE_TEST=0
+		EXPLICIT_MODE=1
 		;;
 	--live-traffic)
 		LIVE_TRAFFIC=1
+		EXPLICIT_MODE=1
 		;;
 	--toggle-test)
 		TOGGLE_TEST=1
+		EXPLICIT_MODE=1
 		;;
 	--json)
 		JSON_OUT=1
@@ -56,9 +61,17 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
+# Default behaviour for users who pass no explicit mode flag:
+#   - bare `zwrt-ppu-selftest`     -> full suite (live traffic + zfp-sqm toggle), documented default
+#   - `zwrt-ppu-selftest --json`   -> read-only quick suite, so issue-report collection never
+#                                    reloads sqm-npu or touches the data path as a side effect
 if [ "$MODE" = "all" ] && [ "$LIVE_TRAFFIC" -eq 0 ] && [ "$TOGGLE_TEST" -eq 0 ]; then
-	LIVE_TRAFFIC=1
-	TOGGLE_TEST=1
+	if [ "$EXPLICIT_MODE" -eq 1 ] || [ "$JSON_OUT" -eq 0 ]; then
+		LIVE_TRAFFIC=1
+		TOGGLE_TEST=1
+	else
+		MODE="quick"
+	fi
 fi
 
 PASS_CNT=0
@@ -93,9 +106,8 @@ record_result() {
 }
 
 DBG="/sys/kernel/debug"
-if [ ! -d "$DBG/zx279133-wanid" ] && [ -d /sys/kernel/debug ]; then
-	grep -q " /sys/kernel/debug " /proc/mounts 2>/dev/null || \
-		mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null || true
+if [ -d "$DBG" ] && ! grep -q " $DBG " /proc/mounts 2>/dev/null; then
+	mount -t debugfs debugfs "$DBG" 2>/dev/null || true
 fi
 
 # Auto-detect hardware & ZWRT Next v3.0 software profile
@@ -126,8 +138,8 @@ fi
 WIFI_CLASS="0-woe"
 if find /proc/device-tree -name 'zte,woe-ext-desc-32b' 2>/dev/null | grep -q .; then
 	WIFI_CLASS="ath12k-qcn9224"
-elif [ -r "$DBG/zx279133-wifi/status" ]; then
-	if grep -q "d16=1" "$DBG/zx279133-wifi/status" 2>/dev/null; then
+elif [ -r "$DBG/zx279133_wifi" ]; then
+	if grep -q "d16=1" "$DBG/zx279133_wifi" 2>/dev/null; then
 		WIFI_CLASS="mt76-mt7916"
 	fi
 elif lsmod 2>/dev/null | grep -q "^mt7915e "; then
@@ -185,7 +197,7 @@ test_1_zfp_core_rss() {
 			else
 				record_result "1.zfp-rss-esp-tnlrss" "PASS" "ver=${_ver:-ok} $_rxh"
 			fi
-		elif [ -d "$DBG/zx279133-wanid" ]; then
+		elif [ -r "$DBG/zx279133-wanid" ]; then
 			record_result "1.zfp-rss-esp-tnlrss" "PASS" "npu ZFP debugfs online (dmesg ring rotated)"
 		else
 			record_result "1.zfp-rss-esp-tnlrss" "FAIL" "PPU microcode / zfp-rss state missing"
@@ -195,25 +207,32 @@ test_1_zfp_core_rss() {
 
 # 2. Wi-Fi 0-WOE golden-slot zero-occupancy vs zfp-woe-mtk vs zfp-woe-qca + 4-addr Mesh role
 test_2_zfp_wifi_woe() {
-	_st_file="$DBG/zx279133-wifi/status"
+	# Kernel registers the WiFi state as a single 0400 debugfs *file* named
+	# `zx279133_wifi` (zx279133-wifi.c), not a `zx279133-wifi/status` directory.
+	_st_file="$DBG/zx279133_wifi"
 	_qca_file="$DBG/zx279133-qca-woe/status"
+	_line=""
+	[ -r "$_st_file" ] && _line=$(head -n 1 "$_st_file" 2>/dev/null)
 	if [ "$WIFI_CLASS" = "0-woe" ]; then
-		if [ -r "$_st_file" ]; then
-			_line=$(head -n 1 "$_st_file" 2>/dev/null)
-			if echo "$_line" | grep -q "d16=0" && echo "$_line" | grep -q "d17=0"; then
-				record_result "2.zfp-wifi-woe-overlay" "PASS" "0-WOE board: 0 WOE slots (ZoneG 5640..5715 & ZoneE2 10848..11099 100% IDLE)"
-			else
-				record_result "2.zfp-wifi-woe-overlay" "FAIL" "0-WOE board unexpectedly loaded WOE: $_line"
-			fi
+		if [ -z "$_line" ]; then
+			record_result "2.zfp-wifi-woe-overlay" "SKIP" "$_st_file debugfs unavailable"
+			return
+		fi
+		# zfp-wifi (D-15) fast-path slots are deliberately resident on every
+		# profile; the WOE overlay (D-16/17/18/21) must stay at zero slots.
+		if echo "$_line" | grep -q "d16=0" &&
+		   echo "$_line" | grep -q "d17=0" &&
+		   echo "$_line" | grep -q "d21=0" &&
+		   echo "$_line" | grep -q "woe_present=0"; then
+			record_result "2.zfp-wifi-woe-overlay" "PASS" "0-WOE board: D-16/17/18/21 zero slots, woe_present=0 ($_line)"
 		else
-			record_result "2.zfp-wifi-woe-overlay" "PASS" "0-WOE board: zero WOE microcode loaded"
+			record_result "2.zfp-wifi-woe-overlay" "FAIL" "0-WOE board unexpectedly loaded WOE overlay: $_line"
 		fi
 	elif [ "$WIFI_CLASS" = "mt76-mt7916" ]; then
-		if [ ! -r "$_st_file" ]; then
+		if [ -z "$_line" ]; then
 			record_result "2.zfp-wifi-woe-overlay" "FAIL" "missing $_st_file on mt76 board"
 			return
 		fi
-		_line=$(head -n 1 "$_st_file" 2>/dev/null)
 		if echo "$_line" | grep -q "d15=1" && echo "$_line" | grep -q "d16=1" && echo "$_line" | grep -q "d17=1"; then
 			record_result "2.zfp-wifi-woe-overlay" "PASS" "zfp-woe-mtk+zfp-wmm overlay (ZoneG 76/72 + ZoneE2 204/192): $_line"
 		else
@@ -223,7 +242,7 @@ test_2_zfp_wifi_woe() {
 		if [ -r "$_qca_file" ]; then
 			_qline=$(head -n 2 "$_qca_file" 2>/dev/null | tr '\n' ' ')
 			record_result "2.zfp-wifi-woe-overlay" "PASS" "zfp-woe-qca+zfp-wmm overlay (ZoneG 8 + ZoneE2 132): $_qline"
-		elif [ -r "$_st_file" ] && grep -q "d17=1" "$_st_file" 2>/dev/null; then
+		elif [ -n "$_line" ] && echo "$_line" | grep -q "d17=1"; then
 			record_result "2.zfp-wifi-woe-overlay" "PASS" "zfp-woe-qca preloaded (wlan idle)"
 		else
 			record_result "2.zfp-wifi-woe-overlay" "SKIP" "zfp-woe-qca debugfs not yet mounted/probed"
@@ -233,44 +252,47 @@ test_2_zfp_wifi_woe() {
 
 # 3. WAN / PPPoE / IPoE / zfp-tnl (single & two-pass 4in6 / PPPoE+4in6 / NAT66) & zfp-acl (PC 10808)
 test_3_zfp_wan_tnl_acl() {
-	if [ ! -d "$DBG/zx279133-wanid" ]; then
+	# Kernel exposes `zx279133-wanid` as a single 0400 debugfs *file*
+	# (zx279133-np.c) whose lines carry the per-WAN-ID encapsulation state.
+	if [ ! -r "$DBG/zx279133-wanid" ]; then
 		record_result "3.zfp-pppoe-tnl-acl" "SKIP" "zx279133-wanid debugfs unavailable"
 		return
 	fi
-	_wstat=""
-	for _f in "$DBG/zx279133-wanid"/*; do
-		[ -r "$_f" ] || continue
-		_wstat="$_wstat $(basename "$_f")"
-	done
+	_recs=$(wc -l < "$DBG/zx279133-wanid" 2>/dev/null | tr -d ' ')
+	[ -n "$_recs" ] || _recs=0
+	_pppoe=$(grep -c "pppoe 1" "$DBG/zx279133-wanid" 2>/dev/null)
+	[ -n "$_pppoe" ] || _pppoe=0
+	_in4in6=$(grep -c "4in6 1" "$DBG/zx279133-wanid" 2>/dev/null)
+	[ -n "$_in4in6" ] || _in4in6=0
 	_t46="on"
 	if [ -r /sys/module/fnoffload/parameters/tun_4in6_pppoe ]; then
 		_t46=$(cat /sys/module/fnoffload/parameters/tun_4in6_pppoe 2>/dev/null)
 	fi
-	if [ -n "$_wstat" ]; then
-		record_result "3.zfp-pppoe-tnl-acl" "PASS" "zfp-tnl(5716/11196, 4in6_pppoe=$_t46) & zfp-acl(10808) ready:$_wstat"
+	if [ "$_recs" -gt 0 ]; then
+		record_result "3.zfp-pppoe-tnl-acl" "PASS" "zfp-tnl(5716/11196, 4in6_pppoe=$_t46) & zfp-acl(10808) ready: wanid_records=$_recs pppoe=$_pppoe 4in6=$_in4in6"
 	else
-		record_result "3.zfp-pppoe-tnl-acl" "FAIL" "zx279133-wanid empty"
+		record_result "3.zfp-pppoe-tnl-acl" "FAIL" "zx279133-wanid has no records (empty/zf-wanid unavailable)"
 	fi
 }
 
 # 4. fnoffload ZCAM flows, stacked VLAN+PPPoE+Tunnel & zx279133-tm BMU zero-leak audit
 read_bmu_total() {
+	# Kernel exposes `zx279133-tm` as a single debugfs *file*, e.g.
+	#   "bmu normal_count=8160 bppe_cnt=8000 bppi_cnt=152 ..."
+	# (zx279133-np.c: debugfs_create_file("zx279133-tm", ...)).
 	_tm="$DBG/zx279133-tm"
-	for _cand in "$_tm/bmu" "$_tm/status" "$_tm/stats" "$_tm/pools"; do
-		if [ -r "$_cand" ]; then
-			awk '
-			{
-				for (i = 1; i <= NF; i++) {
-					if ($i ~ /bppe_cnt|bppi_cnt/) {
-						gsub(/[^0-9]/, "", $i)
-						if ($i != "") sum += ($i + 0)
-					}
-				}
+	[ -r "$_tm" ] || return 0
+	awk '
+	{
+		for (i = 1; i <= NF; i++) {
+			if ($i ~ /^(bppe_cnt|bppi_cnt)=/) {
+				v = $i
+				sub(/^[^=]*=/, "", v)
+				if (v ~ /^[0-9]+$/) sum += v
 			}
-			END { if (sum > 0) print sum }' "$_cand" 2>/dev/null
-			return
-		fi
-	done
+		}
+	}
+	END { if (sum > 0) print sum }' "$_tm" 2>/dev/null
 }
 
 test_4_flows_bmu() {
@@ -308,16 +330,31 @@ test_5_zfp_pon_omci() {
 		return
 	fi
 	_pinfo=""
-	for _pf in "$DBG/zx279133-pon"/* /proc/pon/*; do
-		if [ -r "$_pf" ]; then
-			_pinfo="$_pinfo $(basename "$_pf")"
-		fi
+	for _pf in "$DBG/zx279133_pon/status" "$DBG/zx279133_pon/hw_regs"; do
+		[ -r "$_pf" ] || continue
+		_pinfo="$_pinfo $(basename "$_pf")"
 	done
+	_pon_line=""
+	_pon_sum=""
+	_pon_err=""
+	if [ -r "$DBG/zx279133_pon/status" ]; then
+		_pon_line=$(head -n 1 "$DBG/zx279133_pon/status" 2>/dev/null)
+		_pon_sum=$(awk -F= '/^(mode|init_stage|onu_state|pll_locked|rx_los|service_ready)=/{printf "%s=%s ", $1, $2}' "$DBG/zx279133_pon/status" 2>/dev/null)
+		_pon_err=$(awk -F= '/^(init_errno|o5_stall_recoveries|fifo_recoveries|rx_ring_drops)=/{if ($2 + 0 != 0) printf "%s=%s ", $1, $2}' "$DBG/zx279133_pon/status" 2>/dev/null)
+	fi
 	if printf '%s\n' "$DMESG_BUF" | grep -qi "omci.*fifo.*stall\|ppu.*omci.*timeout"; then
 		record_result "5.zfp-omci-PON-SerDes" "FAIL" "detected OMCI FIFO/stall error in dmesg"
 		return
 	fi
-	record_result "5.zfp-omci-PON-SerDes" "PASS" "zfp-omci(PC 8944) & PON SerDes HAL healthy; nodes:${_pinfo:-pon netdev present}"
+	if [ -n "$_pon_err" ]; then
+		record_result "5.zfp-omci-PON-SerDes" "FAIL" "PON error counters: $_pon_err"
+		return
+	fi
+	if [ -n "$_pon_sum" ]; then
+		record_result "5.zfp-omci-PON-SerDes" "PASS" "zfp-omci(PC 8944) & PON SerDes HAL healthy; $_pon_sum"
+	else
+		record_result "5.zfp-omci-PON-SerDes" "PASS" "zfp-omci(PC 8944) & PON SerDes HAL healthy; nodes:${_pinfo:-pon netdev present}"
+	fi
 }
 
 # 6. L2 Bridge, de-branded zx279133-ge, zfp-l2b/epon/wifi & zfp-x2g5/zfp-mesh (FTTR UNI56 + UNI57)
@@ -336,11 +373,11 @@ test_6_zfp_l2b_x2g5_mesh() {
 	fi
 	_ge_tag="zx279133-ge"
 	[ "$PORT_ARCH" = "zx201-companion" ] && _ge_tag="zx279133-ge+zfp-x2g5(5324/11164)+zfp-mesh(11180)"
-	if [ -d "$DBG/zx279133-l2br" ]; then
-		_l2=$(head -n 2 "$DBG/zx279133-l2br"/* 2>/dev/null | tr '\n' ' ' | cut -c1-110)
+	if [ -r "$DBG/zx279133-l2br" ]; then
+		_l2=$(head -n 1 "$DBG/zx279133-l2br" 2>/dev/null)
 		record_result "6.zfp-l2b-x2g5-mesh" "PASS" "$_ge_tag zfp-l2b(5356)/epon(5628)/wifi(11100): ${_l2:-ok}"
 	else
-		record_result "6.zfp-l2b-x2g5-mesh" "PASS" "$_ge_tag datapath online (L2B slots scrubbed to IDLE in pure L3)"
+		record_result "6.zfp-l2b-x2g5-mesh" "PASS" "$_ge_tag datapath online (zx279133-l2br debugfs unavailable)"
 	fi
 }
 
@@ -354,13 +391,21 @@ test_7_zfp_sqm_userland() {
 		record_result "7.zfp-sqm-split-ELFs" "FAIL" "zte-client-limits is still a monolith symlink instead of standalone ELF"
 		return
 	fi
+	_missing=""
+	for _bin in sqm-npu-ctl sqm-npu-autorate npu-qos zte-client-limits zte-wan-ports zte-core; do
+		command -v "$_bin" >/dev/null 2>&1 || _missing="$_missing $_bin"
+	done
 	if [ "$TOGGLE_TEST" -eq 1 ] && [ -x /etc/init.d/sqm-npu ]; then
 		if /etc/init.d/sqm-npu running >/dev/null 2>&1; then
 			/etc/init.d/sqm-npu reload >/dev/null 2>&1 || true
 		fi
 	fi
 	if [ -n "$_qdir" ] || [ -x /usr/sbin/sqm-npu-autorate ] || [ -f /etc/config/sqm-npu ]; then
-		record_result "7.zfp-sqm-split-ELFs" "PASS" "zfp-sqm(PC 10800), USCH telemetry & split ELFs healthy (${_qdir:-policy-ready})"
+		if [ -n "$_missing" ]; then
+			record_result "7.zfp-sqm-split-ELFs" "SKIP" "split ELF set incomplete: missing$_missing"
+		else
+			record_result "7.zfp-sqm-split-ELFs" "PASS" "zfp-sqm(PC 10800), USCH telemetry & 6/6 split ELFs verified (${_qdir:-policy-ready})"
+		fi
 	else
 		record_result "7.zfp-sqm-split-ELFs" "SKIP" "NPU-SQM package/debugfs not enabled on this image"
 	fi
