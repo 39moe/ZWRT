@@ -251,6 +251,7 @@ struct zam_ring {
 	uint64_t sampled;		/* cumulative ingested records */
 	uint64_t overwritten;		/* records evicted because the ring was full */
 	uint64_t hw_seen;		/* records that carried the hw_offload flag */
+	uint64_t with_domain;		/* records that ever carried a non-empty domain */
 	uint64_t kernel_dropped;	/* last value reported by ZTE_SQM_AUDIT_INFO */
 	uint64_t engine_counts[ZAM_ENGINE_BUCKETS];
 	uint64_t update_hits;		/* ABI v4 UPDATE records merged into ring */
@@ -271,6 +272,11 @@ struct zam_ring_stats {
 	uint64_t update_hits;		/* ABI v4 UPDATE records merged into ring */
 	uint64_t update_missed;		/* UPDATE ref_seq not in ring (evicted) */
 	uint64_t last_update_ns;
+	uint64_t with_domain;		/* records that ever carried a domain */
+	/* Filled by the daemon (not by zam_ring_stats_get): QUIC sampler. */
+	uint64_t quic_samples;
+	uint64_t quic_decoded;
+	uint64_t quic_failed;
 };
 
 int zam_ring_init(struct zam_ring *r, uint32_t cap);

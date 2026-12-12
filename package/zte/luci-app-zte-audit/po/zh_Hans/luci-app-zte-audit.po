@@ -888,3 +888,24 @@ msgstr "目录"
 
 msgid "Last persistence error"
 msgstr "最近持久化错误"
+
+msgid "Domain coverage"
+msgstr "域名覆盖率"
+
+msgid "%s of %s records with a visible domain/SNI"
+msgstr "%s / %s 条记录包含可见域名/SNI"
+
+msgid "QUIC decoded"
+msgstr "QUIC 解出率"
+
+msgid "%s / %s samples · %s failed"
+msgstr "%s / %s 个采样 · %s 个失败"
+
+msgid "No QUIC samples yet"
+msgstr "暂无 QUIC 采样"
+
+msgid "Visibility / blind spots"
+msgstr "可见性与盲区"
+
+msgid "DoH/DoT/DoQ contents and the inner ECH SNI are not decrypted by design; domain coverage counts only records with a visible domain/SNI. QUIC decoded = successfully decoded Initial SNI / sampled packets; failures fall back to metadata and do not affect forwarding."
+msgstr "DoH/DoT/DoQ 内容与 ECH 内层 SNI 按设计不解密；域名覆盖率只统计包含可见域名/SNI 的记录。QUIC 解出率 = 成功解码 Initial SNI / 采样包数，失败时回退到元数据，不影响转发。"

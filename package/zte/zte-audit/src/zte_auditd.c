@@ -1310,6 +1310,9 @@ static int h_status(struct ubus_context *ctx, struct ubus_object *obj,
 	(void)method;
 	(void)msg;
 	zam_ring_stats_get(&d->ring, &st);
+	st.quic_samples = atomic_load(&d->quic_samples);
+	st.quic_decoded = atomic_load(&d->quic_decoded);
+	st.quic_failed = atomic_load(&d->quic_failed);
 	cfg_snapshot(d, &cfg);
 	pthread_mutex_lock(&d->status_lock);
 	available = d->available;

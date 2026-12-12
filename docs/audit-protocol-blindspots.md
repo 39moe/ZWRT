@@ -97,3 +97,10 @@
 - QUIC v1 Initial 实机：`QUIC sampler: samples=8 decoded=4 failed=0`，记录 `engine=quic`、`domain=cloudflare-quic.com`；v2 Initial 也能被采样/解码（样本数继续增长）。
 - 每流 bytes/pkts 由 ABI v4 flow-end UPDATE 回填，`update_hits` 增长、`update_missed=0`；详见 `audit-flow-bytes-v4.md`。
 - 上述 DoH/DoT/DoQ/ECH 盲区结论不变：只复用可见元数据，不解密这些层的内容。
+
+## 10. 可见性指标（UI）
+
+- **域名覆盖率** = `coverage.with_domain / coverage.sampled`：只统计审计记录中拿到可见域名/SNI 的比例；DoH/DoT/DoQ 内容、ECH 内层不可见，所以该比例不会达到 100%。
+- **QUIC 解出率** = `quic_sampler.decoded / quic_sampler.samples`：QUIC Initial 采样成功解码 SNI 的比例；`failed` 为解码失败数，失败时回退到 QUIC 元数据，不影响转发。
+- 两者均为当前 daemon/ring 代的累计值，重启后从 0 开始；UI 在概览页展示，并附“可见性与盲区”说明。
+- 这些指标不改变内核 ABI、采样路径或隐私边界，只把已知盲区量化，避免把空域名误判为“无访问”。

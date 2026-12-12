@@ -1095,6 +1095,8 @@ int zam_ring_push(struct zam_ring *r, const struct zam_rec *rec)
 		r->first_seq = r->seq_window[oldest];
 	}
 	r->sampled++;
+	if (rec->domain[0])
+		r->with_domain++;
 	r->engine_counts[engine_bucket(rec->engine)]++;
 	if (rec->flags & ZTE_SQM_AUDIT_F_HW_OFFLOAD)
 		r->hw_seen++;
@@ -1244,6 +1246,8 @@ int zam_ring_update_quic(struct zam_ring *r, uint64_t seq, const char *domain)
 			continue;
 		rec->engine = ZAM_ENGINE_QUIC;
 		rec->truncated = 0;
+		if (!rec->domain[0])
+			r->with_domain++;
 		n = strlen(domain);
 		if (n > sizeof(rec->domain) - 1) {
 			n = sizeof(rec->domain) - 1;
@@ -1410,6 +1414,10 @@ void zam_ring_stats_get(struct zam_ring *r, struct zam_ring_stats *st)
 	st->update_hits = r->update_hits;
 	st->update_missed = r->update_missed;
 	st->last_update_ns = r->last_update_ns;
+	st->with_domain = r->with_domain;
+	st->quic_samples = 0;
+	st->quic_decoded = 0;
+	st->quic_failed = 0;
 	pthread_rwlock_unlock(&r->lock);
 }
 
@@ -1969,6 +1977,25 @@ char *zam_json_status(const struct zam_ring_stats *st, const struct zam_cfg *cfg
 	}
 	sb_putc(&sb, '}');
 	sb_u64_field(&sb, &first, "updated_ns", st->last_update_ns);
+	sb_field(&sb, &first, "coverage");
+	sb_putc(&sb, '{');
+	{
+		bool f2 = true;
+
+		sb_u64_field(&sb, &f2, "sampled", st->sampled);
+		sb_u64_field(&sb, &f2, "with_domain", st->with_domain);
+	}
+	sb_putc(&sb, '}');
+	sb_field(&sb, &first, "quic_sampler");
+	sb_putc(&sb, '{');
+	{
+		bool f2 = true;
+
+		sb_u64_field(&sb, &f2, "samples", st->quic_samples);
+		sb_u64_field(&sb, &f2, "decoded", st->quic_decoded);
+		sb_u64_field(&sb, &f2, "failed", st->quic_failed);
+	}
+	sb_putc(&sb, '}');
 	sb_field(&sb, &first, "persist");
 	sb_putc(&sb, '{');
 	{

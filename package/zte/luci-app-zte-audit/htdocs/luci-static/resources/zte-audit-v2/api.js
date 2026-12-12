@@ -352,6 +352,15 @@ function normalizeStatus(raw) {
 			pct: pct
 		},
 		updated_ns: num(raw.updated_ns, null),
+		coverage: (raw.coverage && typeof raw.coverage === 'object') ? {
+			sampled: num(raw.coverage.sampled, 0),
+			with_domain: num(raw.coverage.with_domain, 0)
+		} : null,
+		quic_sampler: (raw.quic_sampler && typeof raw.quic_sampler === 'object') ? {
+			samples: num(raw.quic_sampler.samples, 0),
+			decoded: num(raw.quic_sampler.decoded, 0),
+			failed: num(raw.quic_sampler.failed, 0)
+		} : null,
 		version: firstString(raw.version, raw.daemon_version),
 		persist: (raw.persist && typeof raw.persist === 'object') ? {
 			enabled: toBool(raw.persist.enabled, false),

@@ -173,6 +173,14 @@ function renderEngineCard(view) {
 	return aui.card(body, 'zaudit-engine-card');
 }
 
+function pct(part, total) {
+	part = Number(part) || 0;
+	total = Number(total) || 0;
+	if (total <= 0)
+		return 0;
+	return Math.round(part * 1000 / total) / 10;
+}
+
 function renderKpis(view) {
 	var st = view.model.status;
 	var devices = view.model.devices || [];
@@ -182,6 +190,14 @@ function renderKpis(view) {
 	var droppedFoot = ring.dropped > 0
 		? fmt.tf('zte-audit.status.dropped', fmt.fmtInt(ring.dropped))
 		: fmt.T('zte-audit.overview.kpi.dropped_ok');
+	var cov = st.coverage || { sampled: 0, with_domain: 0 };
+	var qs = st.quic_sampler || { samples: 0, decoded: 0, failed: 0 };
+	var covPct = pct(cov.with_domain, cov.sampled);
+	var quicPct = pct(qs.decoded, qs.samples);
+	var quicFoot = qs.samples > 0
+		? fmt.tf('zte-audit.overview.kpi.quic_foot', fmt.fmtInt(qs.decoded),
+			fmt.fmtInt(qs.samples), fmt.fmtInt(qs.failed))
+		: fmt.T('zte-audit.overview.kpi.quic_none');
 
 	/* Audit-specific KPI row (the POL2 hardware ranking is a separate block). */
 	return E('div', { 'class': 'zaudit-kpis' }, [
@@ -191,11 +207,24 @@ function renderKpis(view) {
 		aui.kpi(fmt.T('zte-audit.overview.kpi.domains'),
 			fmt.fmtInt(domains.length),
 			fmt.T('zte-audit.overview.kpi.domains_foot')),
+		aui.kpi(fmt.T('zte-audit.overview.kpi.domain_coverage'),
+			covPct.toFixed(1) + '%',
+			fmt.tf('zte-audit.overview.kpi.coverage_foot', fmt.fmtInt(cov.with_domain),
+				fmt.fmtInt(cov.sampled))),
+		aui.kpi(fmt.T('zte-audit.overview.kpi.quic_decode'),
+			quicPct.toFixed(1) + '%',
+			quicFoot,
+			qs.failed > 0 ? 'warn' : 'ok'),
 		aui.kpi(fmt.T('zte-audit.overview.kpi.dropped'),
 			fmt.fmtInt(ring.dropped),
 			droppedFoot,
 			droppedTone)
 	]);
+}
+
+function renderBlindspots() {
+	return aui.callout('info', fmt.T('zte-audit.overview.blindspots'),
+		fmt.T('zte-audit.overview.blindspots_hint'), null);
 }
 
 function renderRankCard(view, title, items) {
@@ -490,6 +519,7 @@ function render(view) {
 	var children = [
 		renderEngineCard(view),
 		renderKpis(view),
+		renderBlindspots(),
 		renderRank(view),
 		renderTop(view),
 		renderFooter(view)

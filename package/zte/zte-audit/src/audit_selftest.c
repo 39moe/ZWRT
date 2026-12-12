@@ -800,6 +800,10 @@ static void st_test_json_csv(struct st_ctx *c, struct st_fixture *fx,
 	st.engine_counts[0] = 5;
 	st.engine_counts[2] = 3;
 	st.engine_counts[4] = 2;
+	st.with_domain = 7;
+	st.quic_samples = 9;
+	st.quic_decoded = 4;
+	st.quic_failed = 2;
 	cfg.enabled = 1;
 	json = zam_json_status(&st, &cfg, 0, NULL);
 	ST_CHECK(c, json != NULL, "status json allocated");
@@ -814,6 +818,11 @@ static void st_test_json_csv(struct st_ctx *c, struct st_fixture *fx,
 		ST_CHECK(c, strstr(json, "\"dropped\":8") != NULL,
 			 "status dropped=8 (kernel+overwrite)");
 		ST_CHECK(c, strstr(json, "\"parse\":{") != NULL, "status parse");
+		ST_CHECK(c, strstr(json, "\"with_domain\":7") != NULL,
+			 "status domain coverage");
+		ST_CHECK(c, strstr(json, "\"quic_sampler\":{") != NULL &&
+				strstr(json, "\"decoded\":4") != NULL,
+			 "status QUIC sampler counters");
 		free(json);
 	}
 	cfg.enabled = 0;
