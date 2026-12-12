@@ -197,12 +197,12 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +	NF_SQM_AUDIT_SEEN_UNKNOWN = 1,
 +	NF_SQM_AUDIT_SEEN_L7 = 2,
 +};
- #define NF_SQM_CT_TAG_SLOTS		256
  #define NF_SQM_EP_CACHE_SLOTS		128
  #define NF_SQM_HW_DPI_MAX_CODE		32
-@@ -362,6 +394,33 @@
- 	u16			tuple_hash;
- 	u16			mac_gen;
+ #define NF_SQM_MARK_L7_DROP		0x5351fffeU
+@@ -368,6 +400,33 @@
+ 	struct nf_sqm_addr	peer_ip;
+ 	unsigned long		expires;
  };
 +/*
 + * ABI v4 flow-end UPDATE support. The mark entry captures everything needed
@@ -232,9 +232,9 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +	u64			bytes;
 +};
  
- struct nf_sqm_ep_cache_entry {
- 	u8			used;
-@@ -453,6 +512,41 @@
+ struct nf_sqm_mac_app_slot {
+ 	u8			cat_id;
+@@ -443,6 +502,41 @@
  	struct nf_sqm_sig_entry		sigs[NF_SQM_MAX_SIGS];
  };
  
@@ -275,8 +275,8 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +};
  struct nf_sqm_net {
  	spinlock_t			lock;
- 	spinlock_t			ct_tags_lock;
-@@ -573,6 +667,17 @@
+ 	struct work_struct		gc_kick_work;
+@@ -561,6 +655,19 @@
  	struct nf_sqm_audit_entry	audit_ring[NF_SQM_MAX_AUDIT_RING];
  
  	struct nf_sqm_oaf_stage		*oaf_stage;
@@ -290,11 +290,13 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +	/* ABI v4: per-connection audit record key, allocated with the ring and
 +	 * freed only after synchronize_rcu(); NULL when auditing is off. */
 +	struct nf_sqm_audit_mark __rcu *audit_marks;
++	spinlock_t			audit_marks_lock;
++	u32				audit_marks_rr;
 +	bool				audit_teardown;
- 	u8				ct_tag_rr;
  };
  static_assert(sizeof(struct nf_sqm_net) <= 500000);
-@@ -582,6 +687,8 @@
+ static_assert(NF_SQM_UDP_SIG_MAX <= NF_SQM_TLS_BYTES);
+@@ -569,6 +674,8 @@
  static DEFINE_MUTEX(nf_sqm_hw_ops_lock);
  static DEFINE_MUTEX(nf_sqm_ctl_mutex);
  static DEFINE_PER_CPU(u8[NF_SQM_TLS_BYTES], nf_sqm_tls_scratch);
@@ -303,7 +305,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  static inline bool nf_sqm_split_active(const struct nf_sqm_net *sqm)
  {
-@@ -589,6 +696,29 @@
+@@ -576,6 +683,29 @@
  	       (READ_ONCE(sqm->domains_count) > 0U ||
  		READ_ONCE(sqm->sigs_count) > 0U);
  }
@@ -333,9 +335,9 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  static inline bool nf_sqm_mark_is_explicit(u32 raw_mark, u8 flags)
  {
-@@ -1397,6 +1527,97 @@
- 	}
- 	spin_unlock_bh(&sqm->ct_tags_lock);
+@@ -1387,6 +1517,97 @@
+ 		return a->v4 == b->v4;
+ 	return ipv6_addr_equal(&a->v6, &b->v6);
  }
 +/* ABI v4: remember the audit record identity of this connection. Runs in the
 + * packet path (observe / DNS hook) inside an RCU read-side section. */
@@ -355,9 +357,9 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +
 +	if (!marks || !key || !seq)
 +		return;
-+	th = nf_sqm_ct_tuple_hash16(ct);
++	th = nf_sqm_ct_hash_q8(ct);
 +	base = (hash_long(key, 9) & (NF_SQM_AUDIT_MARK_SLOTS - 1U)) & ~3U;
-+	spin_lock_bh(&sqm->ct_tags_lock);
++	spin_lock_bh(&sqm->audit_marks_lock);
 +	for (step = 0; step < 4U; step++) {
 +		u32 idx = (base + step) & (NF_SQM_AUDIT_MARK_SLOTS - 1U);
 +
@@ -374,7 +376,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +		if (empty_slot >= 0)
 +			target = (u32)empty_slot;
 +		else
-+			target = (base + (sqm->ct_tag_rr++ & 3U)) &
++			target = (base + (sqm->audit_marks_rr++ & 3U)) &
 +				 (NF_SQM_AUDIT_MARK_SLOTS - 1U);
 +	}
 +	memset(&marks[target], 0, sizeof(marks[target]));
@@ -395,7 +397,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +	if (peer_ip)
 +		marks[target].peer_ip = *peer_ip;
 +	marks[target].used = true;
-+	spin_unlock_bh(&sqm->ct_tags_lock);
++	spin_unlock_bh(&sqm->audit_marks_lock);
 +}
 +
 +/* ABI v4: take (and clear) the record identity. Called from the flow-free
@@ -411,9 +413,9 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +
 +	if (!marks || !key)
 +		return false;
-+	th = nf_sqm_ct_tuple_hash16(ct);
++	th = nf_sqm_ct_hash_q8(ct);
 +	base = (hash_long(key, 9) & (NF_SQM_AUDIT_MARK_SLOTS - 1U)) & ~3U;
-+	spin_lock_bh(&sqm->ct_tags_lock);
++	spin_lock_bh(&sqm->audit_marks_lock);
 +	for (step = 0; step < 4U; step++) {
 +		u32 idx = (base + step) & (NF_SQM_AUDIT_MARK_SLOTS - 1U);
 +
@@ -421,17 +423,17 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +		    marks[idx].tuple_hash == th) {
 +			*out = marks[idx];
 +			memset(&marks[idx], 0, sizeof(marks[idx]));
-+			spin_unlock_bh(&sqm->ct_tags_lock);
++			spin_unlock_bh(&sqm->audit_marks_lock);
 +			return true;
 +		}
 +	}
-+	spin_unlock_bh(&sqm->ct_tags_lock);
++	spin_unlock_bh(&sqm->audit_marks_lock);
 +	return false;
 +}
  
- /* Caller holds sqm->lock. Recomputes O(1) L4 port hint (custom overrides built-in). */
- static void nf_sqm_refresh_port_fast_locked(struct nf_sqm_net *sqm, u16 port)
-@@ -2408,6 +2629,500 @@
+ static inline u32 nf_sqm_addr_hash(u8 family, const struct nf_sqm_addr *a)
+ {
+@@ -2326,6 +2547,500 @@
  	return w;
  }
  
@@ -932,7 +934,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  static unsigned int nf_sqm_parse_tls_sni(const u8 *p, unsigned int len,
  					 char *out, unsigned int out_sz,
  					 bool *out_truncated)
-@@ -3358,6 +4073,351 @@
+@@ -3276,6 +3991,351 @@
   * Returns true when the flow is ready to enter nf_flow_table / NPU offload,
   * or false to keep observing in slow path for a few more packets.
   */
@@ -1284,7 +1286,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  static bool __nf_flow_sqm_observe(struct net *net, struct sk_buff *skb,
  			 struct nf_conn *ct, enum ip_conntrack_dir dir,
  			 const struct net_device *indev,
-@@ -3377,8 +4437,9 @@
+@@ -3295,8 +4355,9 @@
  	char uri_buf[NF_SQM_SIG_REQ_LEN];
  	bool pkt_from_lan = false, has_mac = false, lan_init, had_mark;
  	bool sq_en, split_en, pending_custom_l7 = false, pending_any_l7 = false;
@@ -1295,7 +1297,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	u8 *buf = this_cpu_ptr(nf_sqm_tls_scratch);
  	const u8 *p = NULL;
  	unsigned long now;
-@@ -3391,37 +4452,25 @@
+@@ -3309,37 +4370,25 @@
  	sqm = rcu_dereference_raw(net->ft.sqm);
  	if (!sqm)
  		return true;
@@ -1341,7 +1343,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  		pkt_from_lan = (dir == IP_CT_DIR_ORIGINAL) ? lan_init : !lan_init;
  		nf_sqm_extract_endpoints_ct(ct, lan_init, &family, &lan_ip,
-@@ -3469,6 +4518,18 @@
+@@ -3387,6 +4436,18 @@
  			}
  		}
  
@@ -1360,7 +1362,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		if (has_mac || mac_slot ||
  		    (family == NFPROTO_IPV4 && lan_ip.v4 &&
  		     READ_ONCE(sqm->mac_rules_count) > 0)) {
-@@ -3545,6 +4606,19 @@
+@@ -3463,6 +4524,19 @@
  				nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen,
  						   cat_id, app_id);
  			}
@@ -1380,7 +1382,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  			return true;
  		}
  	}
-@@ -3562,6 +4636,9 @@
+@@ -3480,6 +4554,9 @@
  			spin_unlock_bh(&sqm->lock);
  			nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
  		}
@@ -1390,7 +1392,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		return true;
  	}
  
-@@ -3651,6 +4728,8 @@
+@@ -3569,6 +4646,8 @@
  			host_len = nf_sqm_parse_tls_sni(p, inspect_len,
  							host_buf, sizeof(host_buf),
  							&tls_truncated);
@@ -1399,7 +1401,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		} else if (inspect_len >= 14 && p[0] != 0x16) {
  			is_http = nf_sqm_parse_http_req(
  				p, inspect_len, uri_buf, sizeof(uri_buf), &uri_len,
-@@ -3692,6 +4771,17 @@
+@@ -3610,6 +4689,17 @@
  						       dq, cat_id, app_id, 1ULL,
  						       skb->len, true, now);
  			spin_unlock_bh(&sqm->lock);
@@ -1417,7 +1419,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  			nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
  			if (is_http)
  				atomic64_inc(&sqm->dpi_web);
-@@ -3730,6 +4820,17 @@
+@@ -3648,6 +4738,17 @@
  						       sq, cat_id, app_id, 1ULL,
  						       skb->len, true, now);
  			spin_unlock_bh(&sqm->lock);
@@ -1435,7 +1437,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  			nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
  			atomic64_inc(&sqm->dpi_sig);
  			WRITE_ONCE(ct->mark,
-@@ -3771,6 +4872,17 @@
+@@ -3689,6 +4790,17 @@
  						       sq, cat_id, app_id, 1ULL,
  						       skb->len, true, now);
  			spin_unlock_bh(&sqm->lock);
@@ -1453,7 +1455,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  			nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
  			atomic64_inc(&sqm->dpi_sig);
  			WRITE_ONCE(ct->mark,
-@@ -3849,6 +4961,17 @@
+@@ -3767,6 +4879,17 @@
  					       def_q, cat_id, app_id, 1ULL,
  					       skb->len, false, now);
  		spin_unlock_bh(&sqm->lock);
@@ -1471,7 +1473,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
  		WRITE_ONCE(ct->mark, nf_sqm_encode_final_mark(def_q, def_f, def_m));
  	}
-@@ -3866,14 +4989,18 @@
+@@ -3784,14 +4907,18 @@
  
  	if (unlikely(!net || !ct || !skb))
  		return;
@@ -1498,7 +1500,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  }
  EXPORT_SYMBOL_GPL(nf_flow_sqm_stamp_ct_skb);
  
-@@ -3885,15 +5012,25 @@
+@@ -3803,15 +4930,25 @@
  {
  	bool ready;
  
@@ -1525,7 +1527,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  {
  	struct nf_sqm_net *sqm;
  	u8 mac_slot = 0, cat_id = 0, l7_pol, target_q = 1U, ev_code = 0U;
-@@ -3978,6 +5115,19 @@
+@@ -3896,6 +5033,19 @@
  	}
  	return true;
  }
@@ -1545,7 +1547,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  EXPORT_SYMBOL_GPL(nf_flow_sqm_enforce_l7);
  
  static u8 nf_sqm_flow_queue(const struct nf_sqm_net *sqm,
-@@ -7790,6 +8940,317 @@
+@@ -7709,6 +8859,317 @@
  }
  #endif /* CONFIG_NF_FLOW_TABLE_PROCFS */
  
@@ -1863,10 +1865,11 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  int nf_flow_sqm_init_net(struct net *net)
  {
  	struct nf_sqm_net *sqm;
-@@ -7851,6 +9312,22 @@
+@@ -7769,6 +9230,23 @@
  
  	hash_init(sqm->macs_ht);
  
++	spin_lock_init(&sqm->audit_marks_lock);
 +	sqm->audit_sample_len = NF_SQM_AUDIT_SAMPLE_DEF;
 +	if (net == &init_net) {
 +		int herr;
@@ -1886,7 +1889,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	rcu_assign_pointer(net->ft.sqm, sqm);
  	return 0;
  }
-@@ -7868,10 +9345,21 @@
+@@ -7786,10 +9263,21 @@
  		mutex_unlock(&nf_sqm_ctl_mutex);
  		return;
  	}
