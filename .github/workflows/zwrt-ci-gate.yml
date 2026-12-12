@@ -16,7 +16,7 @@ on:
       - '.github/workflows/zwrt-ci-gate.yml'
   pull_request:
     branches:
-      - master
+      - next
   workflow_dispatch:
 
 permissions:
