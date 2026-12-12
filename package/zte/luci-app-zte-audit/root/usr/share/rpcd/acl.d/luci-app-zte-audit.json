@@ -1,0 +1,62 @@
+{
+	"luci-app-zte-audit": {
+		"description": "Read ZTE network behavior audit status, server-filtered/paged audit records, device profiles (SQM read-only hardware counters) and POL2 ranking, plus engine configuration; toggle the audit master switch (UCI zte-audit + /etc/init.d/zte-audit), read the SQM enabled state, change engine settings, rename devices, clear the ring buffer and export CSV",
+		"read": {
+			"ubus": {
+				"zte.audit": [
+					"status",
+					"list",
+					"devices",
+					"rank",
+					"config_get"
+				],
+				"uci": [
+					"get"
+				]
+			},
+			"uci": [
+				"zte-audit",
+				"sqm-npu"
+			],
+			"cgi-io": [
+				"download"
+			],
+			"file": {
+				"/tmp/zte-audit-export-*.csv": [
+					"read",
+					"stat"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"zte.audit": [
+					"status",
+					"list",
+					"devices",
+					"rank",
+					"config_get",
+					"config_set",
+					"clear",
+					"export",
+					"rename"
+				],
+				"uci": [
+					"set",
+					"commit"
+				],
+				"file": [
+					"exec"
+				]
+			},
+			"uci": [
+				"zte-audit"
+			],
+			"file": {
+				"/etc/init.d/zte-audit": [
+					"exec"
+				]
+			}
+		}
+	}
+}

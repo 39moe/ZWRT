@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# One-shot boot repair for zte-audit <= 1.0-r1.
+#
+# The history-persistence helper used a mkdir_p() implementation that called
+# chmod(0700) on every path component, including /etc.  Once persistence was
+# enabled, /etc became 0700; ubusd runs as the unprivileged "ubus" user and
+# could no longer traverse /etc, so procd never got past its "- ubus -" state
+# and the router booted without network/LuCI (no init scripts at all).
+#
+# This runs from /lib/preinit after mount_root (overlay mounted) and before
+# procd starts.  It must not use ubus/log and must be safe when sourced.
+
+[ -d /etc ] || return 0
+
+mode="$(stat -c '%a' /etc 2>/dev/null)"
+if [ "$mode" = "700" ] || [ "$mode" = "0700" ]; then
+	chmod 0755 /etc
+fi
+
+# Failsafe workaround used during debugging removed the ubus user from the
+# overlay passwd; restore the pristine copy from the squashfs /rom mount.
+if [ -f /rom/etc/passwd ] && [ -f /etc/passwd ] &&
+   ! grep -q '^ubus:' /etc/passwd 2>/dev/null; then
+	cp /rom/etc/passwd /etc/passwd
+	chmod 0644 /etc/passwd
+fi
+
+return 0

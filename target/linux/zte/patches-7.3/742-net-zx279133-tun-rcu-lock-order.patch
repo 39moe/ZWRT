@@ -1,0 +1,127 @@
+From: ZWRT Maintainer <dev@zwrt.local>
+Subject: [PATCH] net: zx279133: fix tun SET_CMD RCU/lock-order deadlock risk
+
+Issue #183 fix commit 6fa8fa7756 (patch 738) changed zte_nppt_tun_op()
+SET_CMD to hold np->access across zx279133_tun_apply_cmd_rtnl(), which
+calls synchronize_rcu() while rtnl_lock() and np->access are held. Any
+RCU read-side that needs np->access (e.g. zte_nppt_begin() from the flow
+offload block callback) turns this into an RCU/lock deadlock: the writer
+waits for the RCU reader while still holding np->access, and the reader
+cannot finish until np->access is released.  The same pattern existed for
+the standalone zx279133_tun_apply_cmd() wrapper (synchronize_rcu() under
+rtnl_lock()).
+
+Move the synchronize_rcu()/kfree() of the old tun context out of the
+locked sections: zx279133_tun_apply_cmd_rtnl() now hands the old context
+back to the caller; both callers drop rtnl_lock()/np->access first and
+only then synchronize/free.  No functional change to tun configuration.
+
+Signed-off-by: ZWRT Maintainer <dev@zwrt.local>
+---
+--- a/drivers/net/ethernet/zte/zx279133.h
++++ b/drivers/net/ethernet/zte/zx279133.h
+@@ -1739,7 +1739,8 @@
+ int zx279133_tun_apply_cmd(struct zx279133_eth *eth, const char *buf,
+ 			   size_t count);
+ int zx279133_tun_apply_cmd_rtnl(struct zx279133_eth *eth, const char *buf,
+-				size_t count);
++				size_t count,
++				struct zx279133_tun_ctx **sync_old_out);
+ void zx279133_tun_schedule_refresh(struct zx279133_eth *eth);
+ int zx279133_ppu_sqm_hooks_set(struct zx279133_eth *eth, bool arm);
+ int zx279133_np_sqm_runtime_sync(struct zx279133_eth *eth, bool enabled);
+--- a/drivers/net/ethernet/zte/zx279133-main.c
++++ b/drivers/net/ethernet/zte/zx279133-main.c
+@@ -1112,7 +1112,8 @@
+ }
+ 
+ int zx279133_tun_apply_cmd_rtnl(struct zx279133_eth *eth, const char *buf,
+-				size_t count)
++				size_t count,
++				struct zx279133_tun_ctx **sync_old_out)
+ {
+ 	struct zx279133_tun_ctx *sync_old = NULL;
+ 	struct zx279133_tun_cfg next_cfg;
+@@ -1121,6 +1122,8 @@
+ 	int ret = 0;
+ 
+ 	ASSERT_RTNL();
++	if (sync_old_out)
++		*sync_old_out = NULL;
+ 	if (!eth)
+ 		return -ENODEV;
+ 	if (eth->is_zx279132)
+@@ -1268,23 +1271,30 @@
+ 					  next_cfg.enabled ? NULL : &sync_old);
+ out_unlock:
+ 	mutex_unlock(&eth->datapath_lock);
+-	if (sync_old) {
++out_free:
++	kfree(text);
++	if (sync_old_out) {
++		*sync_old_out = sync_old;
++	} else if (sync_old) {
+ 		synchronize_rcu();
+ 		kfree(sync_old);
+ 	}
+-out_free:
+-	kfree(text);
+ 	return ret;
+ }
+ 
+ int zx279133_tun_apply_cmd(struct zx279133_eth *eth, const char *buf,
+ 			   size_t count)
+ {
++	struct zx279133_tun_ctx *sync_old = NULL;
+ 	int ret;
+ 
+ 	rtnl_lock();
+-	ret = zx279133_tun_apply_cmd_rtnl(eth, buf, count);
++	ret = zx279133_tun_apply_cmd_rtnl(eth, buf, count, &sync_old);
+ 	rtnl_unlock();
++	if (sync_old) {
++		synchronize_rcu();
++		kfree(sync_old);
++	}
+ 	return ret;
+ }
+ 
+--- a/drivers/net/ethernet/zte/zx279133-offload-api.c
++++ b/drivers/net/ethernet/zte/zx279133-offload-api.c
+@@ -3963,6 +3963,7 @@
+ {
+ 	struct zx279133_eth *eth;
+ 	struct zx279133_tun_ctx *ctx;
++	struct zx279133_tun_ctx *sync_old = NULL;
+ 	unsigned int g, start;
+ 	u64 xmit_pkts = 0, xmit_bytes = 0, csum_valid = 0;
+ 	u64 route_hits = 0, bypass_hits = 0, ring_drops = 0, fallbacks = 0;
+@@ -3996,12 +3997,16 @@
+ 			kfree(kcmd);
+ 			return -ENODEV;
+ 		}
+-		ret = zx279133_tun_apply_cmd_rtnl(eth, kcmd, clen);
++		ret = zx279133_tun_apply_cmd_rtnl(eth, kcmd, clen, &sync_old);
+ 		rtnl_unlock();
+ 		memzero_explicit(kcmd, clen);
+ 		kfree(kcmd);
+ 		if (ret) {
+ 			mutex_unlock(&np->access);
++			if (sync_old) {
++				synchronize_rcu();
++				kfree(sync_old);
++			}
+ 			return ret;
+ 		}
+ 	} else if (req->op == ZTE_NPU_TUN_OP_GET) {
+@@ -4061,6 +4066,10 @@
+ 	rcu_read_unlock();
+ 	mutex_unlock(&eth->datapath_lock);
+ 	mutex_unlock(&np->access);
++	if (sync_old) {
++		synchronize_rcu();
++		kfree(sync_old);
++	}
+ 	return 0;
+ }
+ EXPORT_SYMBOL_GPL(zte_nppt_tun_op);

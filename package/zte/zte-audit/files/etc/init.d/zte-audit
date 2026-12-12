@@ -1,0 +1,69 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# zte-auditd procd service (CONTRACT-P1.md section 3)
+#   START=56 : when SQM is enabled this runs after S55sqm-npu, so OAF policy
+#              and /dev/zx279133-ctl are normally ready.  The daemon does NOT
+#              depend on SQM being enabled: with SQM off the kernel still
+#              emits audit-only records and the OAF catalogue dump
+#              /tmp/run/sqm-npu-apps.map may be absent, in which case only
+#              the app_name/cat_name labels degrade (empty / "其他流量") -
+#              collection, list, export and the ubus object keep working.
+#   STOP=15
+#
+# The audit feature is OPTIONAL: /etc/config/zte-audit defaults to
+# "option enabled '0'".  When it is not exactly 1 this script returns without
+# registering a procd instance, so there is no daemon process, no
+# /dev/zx279133-ctl user and no kernel audit ring allocation at all.
+# Enable with:
+#   uci set zte-audit.main.enabled='1'; uci commit zte-audit
+#   /etc/init.d/zte-audit start
+# Engine switch off on stop is done twice: the daemon itself zeroes
+# enable_mask on SIGTERM and service_stopped() repeats it with a one-shot
+# process in case the daemon was killed hard.
+
+START=56
+STOP=15
+USE_PROCD=1
+
+start_service() {
+	if [ "$(uci -q get zte-audit.main.enabled)" != "1" ]; then
+		# Default: audit is off; zero process / zero kernel ring.
+		return 0
+	fi
+
+	# Optional standalone icon pack (icons only; NOT the SQM rule database).
+	# The user can extract the ZOAF v3 icon section from their oaf.db/v3.db
+	# with luci-app-zte-sqm/tools/extract-oaf-icons.py and place the two files
+	# in /etc/zte-audit/icons/.  Copy them to tmpfs so the LuCI static symlink
+	# /luci-static/resources/zte-audit-icons can serve them.
+	if [ -f /etc/zte-audit/icons/sprite.webp ] &&
+	   [ -f /etc/zte-audit/icons/apps.json ]; then
+		mkdir -p /tmp/run/zte-audit-icons
+		cp -f /etc/zte-audit/icons/sprite.webp /etc/zte-audit/icons/apps.json \
+			/tmp/run/zte-audit-icons/ 2>/dev/null
+	fi
+
+	procd_open_instance
+	procd_set_param command /usr/sbin/zte-auditd
+	procd_set_param respawn 3600 5 5
+	procd_set_param stderr 1
+	procd_set_param file /etc/config/zte-audit
+	procd_close_instance
+}
+
+reload_service() {
+	# Re-read /etc/config/zte-audit and the enrichment tables without
+	# dropping the in-memory audit ring.
+	procd_send_signal zte-audit "*" HUP 2>/dev/null
+}
+
+service_stopped() {
+	# Fallback: make sure the kernel audit engine is off (releases the
+	# 4096-entry kernel ring) even if the daemon was killed hard.
+	/usr/sbin/zte-auditd --disable-engines 2>/dev/null
+}
+
+service_triggers() {
+	procd_add_reload_trigger "zte-audit"
+}

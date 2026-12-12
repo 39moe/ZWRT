@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# ZWRT network behaviour audit (P1)
+# Contract: _review/audit/CONTRACT-P1.md section 3
+#
+# All values are hot-applied by "ubus call zte.audit config_set ..." without
+# restarting the daemon.  The daemon keeps everything in memory only.
+#
+# Audit is OPTIONAL: enabled=0 by default (user requirement 2026-12-11).
+# With enabled=0 /etc/init.d/zte-audit exits immediately and neither the
+# daemon nor the kernel audit ring exists.  To turn it on:
+#   uci set zte-audit.main.enabled='1'
+#   uci commit zte-audit
+#   /etc/init.d/zte-audit start
+# Turning it off frees the kernel ring as well:
+#   /etc/init.d/zte-audit stop
+
+config audit 'main'
+	option enabled '0'
+	option sample_len '512'
+	option poll_ms '1000'
+	option ring_size '4096'
+	option mask_mac '0'
+	option mask_ip '0'
+	option dns_dedupe_sec '60'
+	option http '1'
+	option tls '1'
+	option dns '1'
+	option quic_meta '1'
+	# P2-c 实验：QUIC Initial SNI 解密（quic_meta 仅元数据；quic 需内核采样，默认关闭）
+	option quic '0'
+	# P2 持久化：可选把审计历史按天写 JSONL（默认关闭；<=1 Hz 批量写）
+	option persist '0'
+	option retain_days '3'
+	option max_mb '16'
+
+# Per-terminal display names (override the DHCP lease hostname).
+# config device_alias 'tv'
+#	option mac '02:00:00:00:00:01'
+#	option name '客厅电视'

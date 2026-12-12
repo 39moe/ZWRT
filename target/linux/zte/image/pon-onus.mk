@@ -78,6 +78,16 @@ define Device/star_sg350h
   DEVICE_VENDOR := STAR
   DEVICE_MODEL := SG350H
   DEVICE_DTS := zx279133-star-sg350h
+  # NPU network behavior audit (P1): zte-audit daemon (ubus object zte.audit)
+  # + self-built LuCI app luci-app-zte-audit (menu: Network -> zte-audit).
+  # feeds/luci/luci.mk only emits luci-i18n-<app>-<lang> for languages that have
+  # a po/<lang>/ directory, so pull the zh_Hans package in conditionally: it is
+  # added as soon as package/zte/luci-app-zte-audit/po/zh_Hans/ exists, and the
+  # image build keeps working (English msgid fallback) when it does not.
+  # To roll the audit UI out to every PON ONU later, move these entries into
+  # ZTE_ONU_COMMON_PACKAGES instead of this device block.
+  DEVICE_PACKAGES += zte-audit luci-app-zte-audit \
+	$(if $(wildcard $(TOPDIR)/package/zte/luci-app-zte-audit/po/zh_Hans),luci-i18n-zte-audit-zh-cn)
   SUPPORTED_DEVICES += star,sg350h zte,sg351-sg350-v1.1 zte,zxslc-sg351-sg350-v1_1
 endef
 TARGET_DEVICES += star_sg350h

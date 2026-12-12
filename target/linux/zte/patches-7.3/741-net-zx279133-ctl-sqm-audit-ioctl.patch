@@ -1,0 +1,274 @@
+From: ZWRT Team <dev@zwrt.org>
+Subject: [PATCH] net: zte: zx279133-ctl: export the SQM audit ring, QUIC sampler and flow totals (ABI v4)
+
+Expose the kernel per-flow audit ring, the P2-c QUIC Initial payload sampler
+and the ABI v4 flow-end UPDATE records (patch 740) to userspace through the
+existing /dev/zx279133-ctl misc device:
+- ZTE_SQM_AUDIT_INFO (_IOR 0x0c): abi_version, ring size/head/min/dropped,
+  sample_slots/sample_size.
+- ZTE_SQM_AUDIT_GET (_IOWR 0x0d): up to 64 audit records, request 11212 B
+  (175 B packed record; existing field offsets unchanged).
+- ZTE_SQM_AUDIT_SET (_IOW 0x0e): engine mask, sample_len and quic_pkts; the
+  sampler ring is allocated/freed lazily with the QUIC_SNI bit.
+- ZTE_SQM_AUDIT_GET_SAMPLE (_IOWR 0x0f): up to 8 payload samples (1462 B
+  each, 11720 B request) with since_seq cursor, head_seq and dropped.
+
+uapi v4 (ZTE_SQM_AUDIT_ABI_VERSION = 4):
+  - struct zte_sqm_audit_rec grows 167 -> 175 B (tail: __u32 ref_seq,
+    __u32 pkts); ring slot stays 176 B, existing offsets/domain unchanged;
+    _IOC_SIZE(GET) = 12 + 64*175 = 11212.
+  - enum zte_sqm_audit_action gains ZTE_SQM_AUDIT_ACT_UPDATE = 3.
+  - UPDATE record semantics: ref_seq = original record seq; ts_ns reused as
+    the flow total bytes (u64); pkts = total packets; domain_len = 0 /
+    domain zero; tuple/mac/engine unchanged.
+  - v3 userspace gets -ENOTTY on GET/INFO/SET/GET_SAMPLE (size mismatch);
+    call INFO first and require abi_version == 4.
+
+ioctl numbers 0x0c..0x0f unchanged; the upstream ZTE_NPU_FLOW_F_STAT_SHARED
+flag added in the same uapi header is preserved.
+
+Signed-off-by: ZWRT Team <dev@zwrt.org>
+---
+--- a/include/uapi/linux/zte_npu_ctl.h
++++ b/include/uapi/linux/zte_npu_ctl.h
+@@ -427,4 +427,169 @@
+ 
+ #define ZTE_NPU_CTL_IOC_MESH_ROAM	_IOWR(ZTE_NPU_CTL_IOC_MAGIC, 0x0b, struct zte_npu_mesh_roam_req)
+ 
++/* SQM per-flow audit ring (CONTRACT-P1 1; ioctl 0x0c..0x0e) */
++#define ZTE_SQM_AUDIT_RING_MAX          4096U
++/* 4096-entry lazy ring: slot stride follows sizeof(struct zte_sqm_audit_rec)
++ * padded to 16 bytes (ABI v4: rec 175 B, slot 176 B, ring 704 KiB). */
++#define ZTE_SQM_AUDIT_REC_SIZE          176U
++#define ZTE_SQM_AUDIT_BATCH_MAX         64U
++/* P2-c QUIC Initial payload sampler (ABI v3): 256 lazy slots x 1462 B */
++#define ZTE_SQM_AUDIT_SAMPLE_MAX        1400U   /* payload bytes per sample */
++#define ZTE_SQM_AUDIT_SAMPLE_SLOTS      256U
++#define ZTE_SQM_AUDIT_SAMPLE_BATCH      8U      /* inline batch in GET_SAMPLE */
++/*
++ * Audit ABI version reported through struct zte_sqm_audit_info.abi_version:
++ *  1 = v1 layout: 143 B record (__be32 saddr/daddr, 144 B slot)
++ *  2 = v2 layout: 167 B record (16 B saddr/daddr union for IPv4+IPv6)
++ *  3 = v3:       v2 record + QUIC Initial payload sampler (1462 B samples,
++ *                256-slot lazy ring, ZTE_SQM_AUDIT_GET_SAMPLE 0x0f)
++ *  4 = current:  175 B record (+ref_seq/+pkts for flow-end UPDATE records),
++ *                176 B slot, GET request 11212 B; action 3 = UPDATE carries
++ *                the true per-flow totals: ref_seq = original record seq,
++ *                ts_ns = total bytes, pkts = total packets, domain empty.
++ * A userspace built against a different layout gets -ENOTTY on the affected
++ * ioctls because the ioctl size field differs; call INFO first and require
++ * abi_version == 4 for UPDATE merging.
++ */
++#define ZTE_SQM_AUDIT_ABI_VERSION       4U
++
++/* struct zte_sqm_audit_cfg.enable_mask */
++#define ZTE_SQM_AUDIT_EN                (1U << 0)    /* master enable */
++#define ZTE_SQM_AUDIT_EN_HTTP           (1U << 1)
++#define ZTE_SQM_AUDIT_EN_TLS            (1U << 2)
++#define ZTE_SQM_AUDIT_EN_DNS            (1U << 3)
++#define ZTE_SQM_AUDIT_EN_QUIC_META      (1U << 4)
++#define ZTE_SQM_AUDIT_EN_QUIC_SNI       (1U << 5)    /* P2-c payload sampler */
++#define ZTE_SQM_AUDIT_MASK_ALL          0x3fU
++
++/* struct zte_sqm_audit_rec.flags */
++#define ZTE_SQM_AUDIT_F_HW_OFFLOAD      (1U << 0)
++#define ZTE_SQM_AUDIT_F_IPV6_MAPPED     (1U << 1)
++#define ZTE_SQM_AUDIT_F_DNS_DEDUPE      (1U << 2)
++
++enum zte_sqm_audit_proto {
++	ZTE_SQM_AUDIT_TCP = 6,
++	ZTE_SQM_AUDIT_UDP = 17,
++	ZTE_SQM_AUDIT_ICMP = 1,
++};
++
++enum zte_sqm_audit_engine {
++	ZTE_SQM_AUDIT_ENG_NONE = 0,
++	ZTE_SQM_AUDIT_ENG_HTTP = 1,
++	ZTE_SQM_AUDIT_ENG_TLS = 2,
++	ZTE_SQM_AUDIT_ENG_DNS = 3,
++	ZTE_SQM_AUDIT_ENG_QUIC_META = 4,
++	ZTE_SQM_AUDIT_ENG_UNKNOWN = 0xff,
++};
++
++enum zte_sqm_audit_action {
++	ZTE_SQM_AUDIT_ACT_FORWARD = 0,
++	ZTE_SQM_AUDIT_ACT_AUDIT = 1,
++	ZTE_SQM_AUDIT_ACT_DROP = 2,
++	ZTE_SQM_AUDIT_ACT_UPDATE = 3,	/* flow-end totals record (ABI v4) */
++};
++
++/*
++ * IPv4/IPv6 address, network byte order. For family==4 only .v4 is valid (the
++ * remaining 12 bytes are zero); for family==6 all 16 .v6 bytes are the raw
++ * struct in6_addr image (network order, i.e. same bytes tcpdump shows).
++ */
++union zte_sqm_audit_addr {
++	__be32 v4;
++	__u8 v6[16];
++};
++
++struct zte_sqm_audit_rec {
++	__u64 seq;              /* monotonic, unique inside the ring */
++	__u64 ts_ns;            /* CLOCK_MONOTONIC, boot based */
++	union zte_sqm_audit_addr saddr;  /* terminal (LAN side) */
++	union zte_sqm_audit_addr daddr;  /* peer (WAN side) */
++	__be16 sport, dport;
++	__u8 proto;             /* enum zte_sqm_audit_proto */
++	__u8 family;            /* 4 or 6, selects saddr/daddr union member */
++	__u8 mac[6];            /* LAN side terminal MAC */
++	__u8 flags;             /* bit0=hw_offload, bit1=ipv6_v4mapped,
++							 * bit2=dns_dedupe_suppressed */
++	__u8 engine;            /* enum zte_sqm_audit_engine */
++	__u8 action;            /* enum zte_sqm_audit_action */
++	__u16 domain_len;
++	__u16 app_id;           /* OAF app_id (0 = unknown) */
++	__u16 group_id;         /* POL2 group (0 = unknown, reserved for P2) */
++	__u16 vlan;
++	char domain[96];        /* SNI / Host / DNS QNAME, NUL, lower case */
++	/*
++	 * ABI v4 flow-end UPDATE records (action == ZTE_SQM_AUDIT_ACT_UPDATE):
++	 *  - ref_seq : seq of the original record of this flow
++	 *  - ts_ns   : reused as the flow total bytes (u64)
++	 *  - pkts    : the flow total packets
++	 *  - domain_len == 0 / domain all zero; tuple, mac and engine are the
++	 *    same as the original record. Regular records carry 0/0 here.
++	 */
++	__u32 ref_seq;          /* 0 for regular records */
++	__u32 pkts;             /* 0 for regular records */
++} __attribute__((packed));
++
++struct zte_sqm_audit_info {
++	__u32 abi_version;      /* ZTE_SQM_AUDIT_ABI_VERSION of the kernel */
++	__u32 ring_size;        /* ZTE_SQM_AUDIT_RING_MAX */
++	__u32 head_seq;
++	__u32 min_seq;
++	__u32 dropped;
++	__u32 sample_slots;     /* 0 = QUIC sampler not allocated/enabled */
++	__u32 sample_size;      /* sizeof(struct zte_sqm_audit_sample) */
++};
++
++struct zte_sqm_audit_get {
++	__u32 since_seq;
++	__u32 max_count;
++	__u32 out_count;
++	struct zte_sqm_audit_rec recs[ZTE_SQM_AUDIT_BATCH_MAX];
++};
++
++struct zte_sqm_audit_cfg {
++	__u32 enable_mask;      /* bit0=enable,1=http,2=tls,3=dns,4=quic_meta,
++				 * bit5=quic_sni (P2-c payload sampler) */
++	__u32 sample_len;       /* 64..1400 (kept for compatibility) */
++	__u32 quic_pkts;        /* 1..4, default 2: UDP/443 packets sampled/flow */
++	__u32 reserved;
++};
++
++/*
++ * P2-c QUIC Initial payload sample (ABI v3). For UDP/443 flows the kernel
++ * copies the payload of the first cfg.quic_pkts (1..4, default 2) slowpath
++ * packets, so userspace can reassemble the QUIC CRYPTO stream (PQ ClientHello
++ * spans 2 Initial packets) and decrypt the Initial with libcrypto to recover
++ * the SNI. Sampling is best effort: no slowpath hold is added.
++ *  - seq      : sample ring cursor (monotonic, unique)
++ *  - rec_seq  : associated zte_sqm_audit_rec.seq (engine=QUIC_META)
++ *  - payload_len 0 is valid (packet without payload, keeps the flow ordering)
++ */
++struct zte_sqm_audit_sample {
++	__u64 seq;              /* sample ring cursor */
++	__u64 rec_seq;          /* matching zte_sqm_audit_rec.seq */
++	__u32 ts_ns;            /* low 32 bits of ktime_get_ns() */
++	__u16 sport, dport;     /* terminal -> peer, network order */
++	__u8 proto;             /* 17 (UDP) */
++	__u8 family;            /* 4 or 6 */
++	__u8 saddr[16];         /* network order; family==4: v4 in first 4 bytes */
++	__u8 daddr[16];
++	__u16 payload_len;      /* 0..ZTE_SQM_AUDIT_SAMPLE_MAX */
++	__u8 flags;             /* bit0=truncated (payload longer than sampled) */
++	__u8 reserved;
++	__u8 payload[ZTE_SQM_AUDIT_SAMPLE_MAX];
++} __attribute__((packed));
++
++struct zte_sqm_audit_sample_get {
++	__u32 since_seq;        /* sample cursor: return seq >= since_seq */
++	__u32 max_count;        /* clamp 1..ZTE_SQM_AUDIT_SAMPLE_BATCH */
++	__u32 out_count;
++	__u32 head_seq;         /* current sample ring head seq (low 32 bits) */
++	__u32 dropped;          /* sample ring overwrite drops (cumulative) */
++	__u32 reserved;
++	struct zte_sqm_audit_sample samples[ZTE_SQM_AUDIT_SAMPLE_BATCH];
++};
++#define ZTE_SQM_AUDIT_INFO      _IOR('N', 0x0c, struct zte_sqm_audit_info)
++#define ZTE_SQM_AUDIT_GET       _IOWR('N', 0x0d, struct zte_sqm_audit_get)
++#define ZTE_SQM_AUDIT_SET       _IOW('N', 0x0e, struct zte_sqm_audit_cfg)
++#define ZTE_SQM_AUDIT_GET_SAMPLE _IOWR('N', 0x0f, struct zte_sqm_audit_sample_get)
+ #endif /* _UAPI_LINUX_ZTE_NPU_CTL_H */
+--- a/drivers/net/ethernet/zte/zx279133-offload.c
++++ b/drivers/net/ethernet/zte/zx279133-offload.c
+@@ -4348,6 +4348,68 @@
+ 			ret = -EFAULT;
+ 		break;
+ 	}
++	case ZTE_SQM_AUDIT_INFO: {
++		struct zte_sqm_audit_info info;
++
++		ret = nf_flow_sqm_audit_info(&init_net, &info);
++		if (!ret && copy_to_user(uarg, &info, sizeof(info)))
++			ret = -EFAULT;
++		break;
++	}
++	case ZTE_SQM_AUDIT_GET: {
++		struct zte_sqm_audit_get *greq;
++
++		greq = kzalloc(sizeof(*greq), GFP_KERNEL);
++		if (!greq) {
++			ret = -ENOMEM;
++			break;
++		}
++		if (copy_from_user(greq, uarg, sizeof(*greq))) {
++			kfree(greq);
++			ret = -EFAULT;
++			break;
++		}
++		ret = nf_flow_sqm_audit_get(&init_net, greq->since_seq,
++									greq->max_count, &greq->out_count,
++									greq->recs);
++		if (!ret && copy_to_user(uarg, greq, sizeof(*greq)))
++			ret = -EFAULT;
++		kfree(greq);
++		break;
++	}
++	case ZTE_SQM_AUDIT_SET: {
++		struct zte_sqm_audit_cfg cfg;
++
++		if (copy_from_user(&cfg, uarg, sizeof(cfg))) {
++			ret = -EFAULT;
++			break;
++		}
++		ret = nf_flow_sqm_audit_set_cfg(&init_net, &cfg);
++		break;
++	}
++		case ZTE_SQM_AUDIT_GET_SAMPLE: {
++			struct zte_sqm_audit_sample_get *sreq;
++
++			sreq = kzalloc(sizeof(*sreq), GFP_KERNEL);
++			if (!sreq) {
++				ret = -ENOMEM;
++				break;
++			}
++			if (copy_from_user(sreq, uarg, sizeof(*sreq))) {
++				kfree(sreq);
++				ret = -EFAULT;
++				break;
++			}
++			ret = nf_flow_sqm_audit_get_sample(&init_net, sreq->since_seq,
++							   sreq->max_count,
++							   &sreq->out_count,
++							   &sreq->head_seq,
++							   &sreq->dropped, sreq->samples);
++			if (!ret && copy_to_user(uarg, sreq, sizeof(*sreq)))
++				ret = -EFAULT;
++			kfree(sreq);
++			break;
++		}
+ 	default:
+ 		ret = -ENOTTY;
+ 		break;

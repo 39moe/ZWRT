@@ -1,0 +1,1910 @@
+From: ZWRT Team <dev@zwrt.org>
+Subject: [PATCH] netfilter: flowtable: per-flow SQM audit ring, QUIC sampler and safe flow-end totals
+
+Kernel side of the ZWRT network behaviour audit (CONTRACT-P1/P2), rebased on
+next 6fa8fa7756 (includes the upstream Issue #183 fixes patch
+738-net-zx279133-next-issue183-fixes.patch).
+
+W32: the ABI v4 flow-end UPDATE feature is re-added after the boot-failure
+investigation proved the earlier rollback was caused by a userspace
+persistence bug (zte-audit mkdir_p chmod 0700 on /etc), not by this kernel
+code. The redo fixes every lifetime/locking concern found in the W30 review:
+ * flow_offload_free() calls the hook inside an explicit rcu_read_lock() and
+   the hook uses rcu_dereference(net->ft.sqm);
+ * the hook bails out immediately on !sqm / netns teardown / audit disabled,
+   and performs no netdev, rtnl, conntrack-tuple or sleeping operation - only
+   a mark-table lookup, atomic counter reads and one ring push under
+   spin_lock_bh;
+ * the per-connection mark table stores the record identity (tuple, mac,
+   engine, seq) at audit-push time, so the flow-free path never parses
+   conntrack tuples or resolves netdevices;
+ * the audit ring and mark table are published/freed with
+   rcu_assign_pointer() + synchronize_rcu() (SET disable and netns exit), and
+   the hook is an RCU reader, so neither can be freed under it; one mark is
+   consumed per flow, so at most one UPDATE record is produced;
+ * with auditing disabled the hook costs only a net pointer + mask read.
+
+Contents (ABI v3 data path unchanged, 167 B records / 176 B slots):
+1. Lazy 4096 x 176 B audit ring; per-branch pushes (TLS/HTTP/QUIC/unknown).
+2. Audit-only sampling when SQM is off / has no OAF rules (mark/queue/forward
+   untouched); short hold only in the SQM-truly-disabled case.
+3. Full IPv4/IPv6 saddr/daddr (16 B union) + informational v4-mapped flag.
+4. DNS LOCAL_IN QNAME hook with 60 s dedupe (static-key armed).
+5. P2-c QUIC Initial payload sampler: lazy 256 x 1462 B ring (~365 KiB) for
+   EN+EN_QUIC_SNI, first 1..4 UDP/443 slowpath payloads (1400 B max),
+   best-effort (no hold), sample.seq/rec_seq correlation.
+6. W25 QUIC_META pre-push with per-5-tuple 10 s dedupe.
+7. W30 RCU hardening: observe path, DNS hook, stamp and enforce_l7 hold
+   explicit RCU read-side sections around the lazily freed SQM state/rings.
+8. ABI v4 flow-end UPDATE: per-connection mark table (allocated with the
+   audit ring, RCU-freed) remembers the record seq and identity; at flow
+   destruction one action=ZTE_SQM_AUDIT_ACT_UPDATE record is pushed with
+   ref_seq = original seq, ts_ns = total bytes, pkts = total packets,
+   same tuple/mac/engine and empty domain. Totals come from flow->sqm_bytes/
+   sqm_pkts (software + final hardware stats, accounted before the flow is
+   freed) with conntrack accounting as fallback.
+9. nf_flow_sqm_audit_info()/get()/get_sample()/set_cfg() exports; INFO
+   reports ZTE_SQM_AUDIT_ABI_VERSION (4).
+
+The uapi records/ioctls are added by the following patch; both are required
+together.
+
+Signed-off-by: ZWRT Team <dev@zwrt.org>
+---
+--- a/include/net/netfilter/nf_flow_table.h
++++ b/include/net/netfilter/nf_flow_table.h
+@@ -607,6 +607,7 @@
+ void nf_flow_sqm_flow_bind(struct nf_flowtable *flowtable,
+ 			   struct flow_offload *flow);
+ void nf_flow_sqm_flow_deactivate(struct flow_offload *flow);
++void nf_flow_sqm_flow_destroy(struct flow_offload *flow);
+ void nf_flow_sqm_account(struct flow_offload *flow, int dir,
+ 			 u64 pkts, u64 bytes, bool hw);
+ void nf_flow_sqm_stamp_skb(struct flow_offload *flow, int dir,
+@@ -839,6 +840,20 @@
+ int nf_flow_sqm_fill_snap(struct net *net, struct nf_sqm_snap_kreq *kreq);
+ int nf_flow_sqm_fill_mac_snap(struct net *net,
+ 			      struct nf_sqm_mac_snap_kreq *kreq);
++struct zte_sqm_audit_info;
++struct zte_sqm_audit_rec;
++struct zte_sqm_audit_cfg;
++
++int nf_flow_sqm_audit_info(struct net *net, struct zte_sqm_audit_info *info);
++int nf_flow_sqm_audit_get(struct net *net, u32 since_seq, u32 max_count,
++						  u32 *out_count, struct zte_sqm_audit_rec *recs);
++int nf_flow_sqm_audit_set_cfg(struct net *net,
++							  const struct zte_sqm_audit_cfg *cfg);
++struct zte_sqm_audit_sample;
++int nf_flow_sqm_audit_get_sample(struct net *net, u32 since_seq,
++				 u32 max_count, u32 *out_count, u32 *head_seq,
++				 u32 *dropped,
++				 struct zte_sqm_audit_sample *samples);
+ #ifdef CONFIG_NF_FLOW_TABLE_PROCFS
+ int nf_flow_sqm_seq_show(struct seq_file *seq, void *v);
+ int nf_flow_sqm_proc_write(struct file *file, char *buf, size_t size);
+@@ -878,6 +893,7 @@
+ static inline void nf_flow_sqm_flow_bind(struct nf_flowtable *ft,
+ 					 struct flow_offload *f) {}
+ static inline void nf_flow_sqm_flow_deactivate(struct flow_offload *f) {}
++static inline void nf_flow_sqm_flow_destroy(struct flow_offload *f) {}
+ static inline void nf_flow_sqm_stamp_ct_skb(struct net *net,
+ 					    const struct nf_conn *ct,
+ 					    struct sk_buff *skb) {}
+@@ -931,6 +947,33 @@
+ {
+ 	return 0;
+ }
++struct zte_sqm_audit_info;
++struct zte_sqm_audit_rec;
++struct zte_sqm_audit_cfg;
++static inline int nf_flow_sqm_audit_info(struct net *n,
++										 struct zte_sqm_audit_info *i)
++{
++	return -EOPNOTSUPP;
++}
++static inline int nf_flow_sqm_audit_get(struct net *n, u32 since, u32 max,
++										u32 *out,
++										struct zte_sqm_audit_rec *r)
++{
++	return -EOPNOTSUPP;
++}
++static inline int nf_flow_sqm_audit_set_cfg(struct net *n,
++											const struct zte_sqm_audit_cfg *c)
++{
++	return -EOPNOTSUPP;
++}
++struct zte_sqm_audit_sample;
++static inline int nf_flow_sqm_audit_get_sample(struct net *n, u32 since,
++					       u32 max, u32 *out, u32 *head,
++					       u32 *dropped,
++					       struct zte_sqm_audit_sample *s)
++{
++	return -EOPNOTSUPP;
++}
+ static inline int nf_flow_sqm_init_net(struct net *n) { return 0; }
+ static inline void nf_flow_sqm_free_net(struct net *n) {}
+ #endif
+--- a/net/netfilter/nf_flow_table_core.c
++++ b/net/netfilter/nf_flow_table_core.c
+@@ -302,6 +302,16 @@
+ {
+ 	nf_flow_clients_deactivate(flow);
+ 	nf_flow_sqm_flow_deactivate(flow);
++	/*
++	 * ABI v4: hardware final stats have already been accounted, so the
++	 * flow-end UPDATE record can use the true byte/packet totals. The hook
++	 * runs inside an explicit RCU read-side section: nf_flow_sqm_flow_destroy()
++	 * only dereferences net->ft.sqm / the lazily freed audit+mark rings
++	 * (rcu_dereference), never touches netdev/rtnl and never sleeps.
++	 */
++	rcu_read_lock();
++	nf_flow_sqm_flow_destroy(flow);
++	rcu_read_unlock();
+ 	switch (flow->type) {
+ 	case NF_FLOW_OFFLOAD_ROUTE:
+ 		flow_offload_route_release(flow);
+--- a/net/netfilter/nf_flow_table_sqm.c
++++ b/net/netfilter/nf_flow_table_sqm.c
+@@ -25,6 +25,8 @@
+ #include <linux/ipv6.h>
+ #include <linux/jhash.h>
+ #include <linux/jiffies.h>
++#include <linux/jump_label.h>
++#include <linux/netfilter_ipv4.h>
+ #include <linux/kernel.h>
+ #include <linux/list.h>
+ #include <linux/math64.h>
+@@ -56,8 +58,10 @@
+ #include <net/net_namespace.h>
+ #include <net/netfilter/nf_conntrack.h>
+ #include <net/netfilter/nf_conntrack_acct.h>
++#include <net/netfilter/nf_conntrack_acct.h>
+ #include <net/netfilter/nf_conntrack_core.h>
+ #include <net/netfilter/nf_flow_table.h>
++#include <uapi/linux/zte_npu_ctl.h>
+ 
+ #define NF_SQM_QUEUES			8
+ #define NF_SQM_MAX_WHITELIST		128
+@@ -82,6 +86,34 @@
+ #define NF_SQM_MAX_MAC_RULES		64
+ #define NF_SQM_RULE_APPS_MAX		8
+ #define NF_SQM_MAX_AUDIT_RING		64
++/* Per-flow audit ring exported through /dev/zx279133-ctl (CONTRACT-P1 1/2) */
++#define NF_SQM_AUDIT_RING_SIZE        ZTE_SQM_AUDIT_RING_MAX
++#define NF_SQM_AUDIT_SLOT_SIZE        ZTE_SQM_AUDIT_REC_SIZE
++#define NF_SQM_AUDIT_DOMAIN_LEN       96
++#define NF_SQM_AUDIT_SAMPLE_MIN       64U
++#define NF_SQM_AUDIT_SAMPLE_MAX       1400U
++#define NF_SQM_AUDIT_SAMPLE_DEF       512U
++#define NF_SQM_AUDIT_DNS_DEDUPE_SLOTS 128
++#define NF_SQM_AUDIT_DNS_DEDUPE_SEC   60
++/* Audit-only (SQM disabled / no OAF rules) sampling: per-flow bookkeeping and
++ * the short slowpath hold used while waiting for the first L7 payload. */
++#define NF_SQM_AUDIT_SEEN_SLOTS       256
++#define NF_SQM_AUDIT_SEEN_TTL_SEC     10
++#define NF_SQM_AUDIT_HOLD_PKTS        4
++/* P2-c QUIC Initial payload sampler (ABI v3): lazy ring + per-flow budget */
++#define NF_SQM_AUDIT_SAMPLE_SLOTS     ZTE_SQM_AUDIT_SAMPLE_SLOTS
++#define NF_SQM_AUDIT_SAMPLE_SLOT_SIZE sizeof(struct zte_sqm_audit_sample)
++#define NF_SQM_AUDIT_QUIC_FLOWS       256
++#define NF_SQM_AUDIT_QUIC_FLOW_TTL_SEC 10
++#define NF_SQM_AUDIT_QUIC_DEF_PKTS    2U
++#define NF_SQM_AUDIT_QUIC_MAX_PKTS    4U
++#define NF_SQM_AUDIT_MARK_SLOTS      256
++
++enum nf_sqm_audit_seen_state {
++	NF_SQM_AUDIT_SEEN_NONE = 0,
++	NF_SQM_AUDIT_SEEN_UNKNOWN = 1,
++	NF_SQM_AUDIT_SEEN_L7 = 2,
++};
+ #define NF_SQM_CT_TAG_SLOTS		256
+ #define NF_SQM_EP_CACHE_SLOTS		128
+ #define NF_SQM_HW_DPI_MAX_CODE		32
+@@ -362,6 +394,33 @@
+ 	u16			tuple_hash;
+ 	u16			mac_gen;
+ };
++/*
++ * ABI v4 flow-end UPDATE support. The mark entry captures everything needed
++ * to rebuild the original record's identity at flow-free time, so that path
++ * never parses conntrack tuples or resolves netdevices.
++ */
++struct nf_sqm_audit_mark {
++	unsigned long		ct_key;
++	u64			seq;
++	u16			tuple_hash;
++	u16			lan_port;
++	u16			peer_port;
++	u8			family;
++	u8			l4proto;
++	u8			engine;
++	u8			mac_slot;
++	u8			mac[ETH_ALEN];
++	bool			has_mac;
++	bool			used;
++	struct nf_sqm_addr	lan_ip;
++	struct nf_sqm_addr	peer_ip;
++};
++
++struct nf_sqm_audit_update {
++	u32			ref_seq;
++	u32			pkts;
++	u64			bytes;
++};
+ 
+ struct nf_sqm_ep_cache_entry {
+ 	u8			used;
+@@ -453,6 +512,41 @@
+ 	struct nf_sqm_sig_entry		sigs[NF_SQM_MAX_SIGS];
+ };
+ 
++/* Ring slot: 176 B stride keeps the packed 167 B uapi record (uapi v2) */
++struct nf_sqm_audit_slot {
++	struct zte_sqm_audit_rec rec;
++	u8 pad[NF_SQM_AUDIT_SLOT_SIZE - sizeof(struct zte_sqm_audit_rec)];
++};
++
++/* Direct-mapped 60 s DNS QNAME dedupe slot (only touched while audit is on) */
++struct nf_sqm_audit_dns_slot {
++	u32 hash;
++	u32 suppressed;
++	unsigned long expires;
++	u8 len;
++	bool used;
++	char qname[NF_SQM_AUDIT_DOMAIN_LEN];
++};
++
++/* Audit-only bookkeeping: at most one record per flow and the hold state. */
++struct nf_sqm_audit_seen {
++	u32 hash;
++	u32 count;
++	unsigned long expires;
++	u8 state;
++	bool used;
++	bool quic_pushed;	/* one QUIC_META record per UDP/443 flow */
++};
++/* Lazy-allocated kernel -> user per-flow audit ring (0 B until enabled) */
++struct nf_sqm_audit_ring {
++	spinlock_t lock;
++	u32 capacity;
++	u32 dropped;         /* oldest records overwritten */
++	u64 head_seq;        /* records pushed since enable, monotonic */
++	struct nf_sqm_audit_slot *slots;
++	struct nf_sqm_audit_dns_slot dns[NF_SQM_AUDIT_DNS_DEDUPE_SLOTS];
++	struct nf_sqm_audit_seen seen[NF_SQM_AUDIT_SEEN_SLOTS];
++};
+ struct nf_sqm_net {
+ 	spinlock_t			lock;
+ 	spinlock_t			ct_tags_lock;
+@@ -573,6 +667,17 @@
+ 	struct nf_sqm_audit_entry	audit_ring[NF_SQM_MAX_AUDIT_RING];
+ 
+ 	struct nf_sqm_oaf_stage		*oaf_stage;
++	/* Kernel -> user per-flow audit ring (CONTRACT-P1); NULL until enabled */
++	struct nf_sqm_audit_ring __rcu *audit;
++	u32                             audit_enable_mask;
++	u32                             audit_sample_len;
++	/* P2-c QUIC Initial payload sampler; NULL until enabled */
++	struct nf_sqm_audit_sample_ring __rcu *audit_sample;
++	u32                             audit_quic_pkts;
++	/* ABI v4: per-connection audit record key, allocated with the ring and
++	 * freed only after synchronize_rcu(); NULL when auditing is off. */
++	struct nf_sqm_audit_mark __rcu *audit_marks;
++	bool				audit_teardown;
+ 	u8				ct_tag_rr;
+ };
+ static_assert(sizeof(struct nf_sqm_net) <= 500000);
+@@ -582,6 +687,8 @@
+ static DEFINE_MUTEX(nf_sqm_hw_ops_lock);
+ static DEFINE_MUTEX(nf_sqm_ctl_mutex);
+ static DEFINE_PER_CPU(u8[NF_SQM_TLS_BYTES], nf_sqm_tls_scratch);
++/* DNS LOCAL_IN audit hook is only armed while the DNS engine is enabled. */
++static DEFINE_STATIC_KEY_FALSE(nf_sqm_audit_dns_key);
+ 
+ static inline bool nf_sqm_split_active(const struct nf_sqm_net *sqm)
+ {
+@@ -589,6 +696,29 @@
+ 	       (READ_ONCE(sqm->domains_count) > 0U ||
+ 		READ_ONCE(sqm->sigs_count) > 0U);
+ }
++/* P2-c: per-flow packet budget for the UDP/443 payload sampler */
++struct nf_sqm_audit_quic_flow {
++	u32 hash;
++	u32 count;
++	u64 rec_seq;
++	unsigned long expires;
++	bool used;
++};
++
++struct nf_sqm_audit_sample_slot {
++	struct zte_sqm_audit_sample smp;
++};
++
++/* Lazy-allocated UDP/443 payload sample ring (0 B until audit+quic_sni on) */
++struct nf_sqm_audit_sample_ring {
++	spinlock_t lock;
++	u32 capacity;
++	u32 pushed;
++	u32 dropped;
++	u64 head_seq;
++	struct nf_sqm_audit_sample_slot *slots;
++	struct nf_sqm_audit_quic_flow flows[NF_SQM_AUDIT_QUIC_FLOWS];
++};
+ 
+ static inline bool nf_sqm_mark_is_explicit(u32 raw_mark, u8 flags)
+ {
+@@ -1397,6 +1527,97 @@
+ 	}
+ 	spin_unlock_bh(&sqm->ct_tags_lock);
+ }
++/* ABI v4: remember the audit record identity of this connection. Runs in the
++ * packet path (observe / DNS hook) inside an RCU read-side section. */
++static void nf_sqm_audit_mark_save(struct nf_sqm_net *sqm,
++				   const struct nf_conn *ct, u64 seq, u8 engine,
++				   u8 family, u8 l4proto,
++				   const struct nf_sqm_addr *lan_ip, u16 lan_port,
++				   const struct nf_sqm_addr *peer_ip, u16 peer_port,
++				   const u8 *mac, bool has_mac, u8 mac_slot)
++{
++	struct nf_sqm_audit_mark *marks = rcu_dereference(sqm->audit_marks);
++	unsigned long key = (unsigned long)ct;
++	u32 base, step, target = 0;
++	int empty_slot = -1;
++	bool found = false;
++	u16 th;
++
++	if (!marks || !key || !seq)
++		return;
++	th = nf_sqm_ct_tuple_hash16(ct);
++	base = (hash_long(key, 9) & (NF_SQM_AUDIT_MARK_SLOTS - 1U)) & ~3U;
++	spin_lock_bh(&sqm->ct_tags_lock);
++	for (step = 0; step < 4U; step++) {
++		u32 idx = (base + step) & (NF_SQM_AUDIT_MARK_SLOTS - 1U);
++
++		if (marks[idx].used && marks[idx].ct_key == key &&
++		    marks[idx].tuple_hash == th) {
++			target = idx;
++			found = true;
++			break;
++		}
++		if (empty_slot < 0 && !marks[idx].used)
++			empty_slot = (int)idx;
++	}
++	if (!found) {
++		if (empty_slot >= 0)
++			target = (u32)empty_slot;
++		else
++			target = (base + (sqm->ct_tag_rr++ & 3U)) &
++				 (NF_SQM_AUDIT_MARK_SLOTS - 1U);
++	}
++	memset(&marks[target], 0, sizeof(marks[target]));
++	marks[target].ct_key = key;
++	marks[target].tuple_hash = th;
++	marks[target].seq = seq;
++	marks[target].engine = engine;
++	marks[target].family = family;
++	marks[target].l4proto = l4proto;
++	marks[target].lan_port = lan_port;
++	marks[target].peer_port = peer_port;
++	marks[target].mac_slot = mac_slot;
++	marks[target].has_mac = has_mac && mac;
++	if (marks[target].has_mac)
++		ether_addr_copy(marks[target].mac, mac);
++	if (lan_ip)
++		marks[target].lan_ip = *lan_ip;
++	if (peer_ip)
++		marks[target].peer_ip = *peer_ip;
++	marks[target].used = true;
++	spin_unlock_bh(&sqm->ct_tags_lock);
++}
++
++/* ABI v4: take (and clear) the record identity. Called from the flow-free
++ * path under rcu_read_lock(). One UPDATE record can be produced per flow. */
++static bool nf_sqm_audit_mark_take(struct nf_sqm_net *sqm,
++				   const struct nf_conn *ct,
++				   struct nf_sqm_audit_mark *out)
++{
++	struct nf_sqm_audit_mark *marks = rcu_dereference(sqm->audit_marks);
++	unsigned long key = (unsigned long)ct;
++	u32 base, step;
++	u16 th;
++
++	if (!marks || !key)
++		return false;
++	th = nf_sqm_ct_tuple_hash16(ct);
++	base = (hash_long(key, 9) & (NF_SQM_AUDIT_MARK_SLOTS - 1U)) & ~3U;
++	spin_lock_bh(&sqm->ct_tags_lock);
++	for (step = 0; step < 4U; step++) {
++		u32 idx = (base + step) & (NF_SQM_AUDIT_MARK_SLOTS - 1U);
++
++		if (marks[idx].used && marks[idx].ct_key == key &&
++		    marks[idx].tuple_hash == th) {
++			*out = marks[idx];
++			memset(&marks[idx], 0, sizeof(marks[idx]));
++			spin_unlock_bh(&sqm->ct_tags_lock);
++			return true;
++		}
++	}
++	spin_unlock_bh(&sqm->ct_tags_lock);
++	return false;
++}
+ 
+ /* Caller holds sqm->lock. Recomputes O(1) L4 port hint (custom overrides built-in). */
+ static void nf_sqm_refresh_port_fast_locked(struct nf_sqm_net *sqm, u16 port)
+@@ -2408,6 +2629,500 @@
+ 	return w;
+ }
+ 
++/* ---------------------------------------------------------------------------
++ * Per-flow audit ring (CONTRACT-P1 1/2, kernel patch 738)
++ *
++ * Writers run in softirq context from the existing nf_flow_sqm_observe() slow
++ * path (at most once per new flow) and from the read-only DNS LOCAL_IN hook.
++ * Readers are the zte_npu_ctl ioctl handlers in process context. All ring state
++ * is protected by ring->lock and slot bytes are copied out while holding it, so
++ * no seqlock retry logic is needed for 64-record batches.
++ * ------------------------------------------------------------------------- */
++
++static_assert(sizeof(struct zte_sqm_audit_rec) <= NF_SQM_AUDIT_SLOT_SIZE);
++static_assert(sizeof(struct nf_sqm_audit_slot) == NF_SQM_AUDIT_SLOT_SIZE);
++
++static u32 nf_sqm_audit_engine_bit(u8 engine)
++{
++	switch (engine) {
++	case ZTE_SQM_AUDIT_ENG_HTTP:
++		return ZTE_SQM_AUDIT_EN_HTTP;
++	case ZTE_SQM_AUDIT_ENG_TLS:
++		return ZTE_SQM_AUDIT_EN_TLS;
++	case ZTE_SQM_AUDIT_ENG_DNS:
++		return ZTE_SQM_AUDIT_EN_DNS;
++	case ZTE_SQM_AUDIT_ENG_QUIC_META:
++		return ZTE_SQM_AUDIT_EN_QUIC_META;
++	default:
++		return ZTE_SQM_AUDIT_EN;
++	}
++}
++
++/* Pick the engine label for one sampled TCP/UDP flow. */
++static u8 nf_sqm_audit_engine_for(u8 l4proto, u16 peer_port,
++								  bool tls, unsigned int host_len)
++{
++	if (host_len)
++		return tls ? ZTE_SQM_AUDIT_ENG_TLS : ZTE_SQM_AUDIT_ENG_HTTP;
++	if (l4proto == IPPROTO_UDP && peer_port == 443U)
++		return ZTE_SQM_AUDIT_ENG_QUIC_META;
++	return ZTE_SQM_AUDIT_ENG_UNKNOWN;
++}
++
++static void nf_sqm_audit_fill_addr(u8 family, const struct nf_sqm_addr *addr,
++								   union zte_sqm_audit_addr *out, u8 *flags)
++{
++	memset(out, 0, sizeof(*out));
++	if (family == NFPROTO_IPV4) {
++		out->v4 = addr->v4;
++		return;
++	}
++	/* full 16-byte IPv6 address; bit1 only marks v4-mapped sockets */
++	memcpy(out->v6, &addr->v6, sizeof(out->v6));
++	if (ipv6_addr_v4mapped(&addr->v6))
++		*flags |= ZTE_SQM_AUDIT_F_IPV6_MAPPED;
++}
++
++static u64 nf_sqm_audit_ring_push(struct nf_sqm_audit_ring *ring,
++				  const struct zte_sqm_audit_rec *rec)
++{
++	u64 seq;
++	u32 idx;
++
++	if (unlikely(!ring))
++		return 0;
++	spin_lock_bh(&ring->lock);
++	seq = ring->head_seq + 1ULL;
++	if (ring->head_seq >= ring->capacity)
++		ring->dropped++;
++	idx = (u32)(seq - 1ULL) & (ring->capacity - 1U);
++	memcpy(&ring->slots[idx].rec, rec, sizeof(ring->slots[idx].rec));
++	WRITE_ONCE(ring->slots[idx].rec.seq, seq);
++	WRITE_ONCE(ring->head_seq, seq);
++	spin_unlock_bh(&ring->lock);
++	return seq;
++}
++
++static void nf_sqm_audit_quic_sample(struct nf_sqm_net *sqm,
++				     const struct sk_buff *skb,
++				     unsigned int thoff, u8 family, u8 l4proto,
++				     const struct nf_sqm_addr *lan_ip,
++				     u16 lan_port,
++				     const struct nf_sqm_addr *peer_ip,
++				     u16 peer_port, u64 rec_seq);
++static u32 nf_sqm_audit_flow_key(u8 family, u8 l4proto,
++				 const struct nf_sqm_addr *lan_ip, u16 lan_port,
++				 const struct nf_sqm_addr *peer_ip, u16 peer_port);
++static u64 nf_sqm_audit_push_flow(struct nf_sqm_net *sqm,
++								   const struct sk_buff *skb,
++								   u8 family, u8 l4proto,
++								   const struct nf_sqm_addr *lan_ip,
++								   u16 lan_port,
++								   const struct nf_sqm_addr *peer_ip,
++								   u16 peer_port,
++								   const u8 *mac, bool has_mac, u8 mac_slot,
++								   u8 engine, u8 action, u8 extra_flags,
++								   const char *domain, unsigned int domain_len,
++								   unsigned int thoff, u16 app_id,
++								   const struct nf_sqm_audit_update *upd,
++								   const struct nf_conn *ct)
++{
++	struct zte_sqm_audit_rec rec;
++	struct nf_sqm_audit_ring *ring;
++	u32 mask;
++	u64 seq;
++
++	mask = READ_ONCE(sqm->audit_enable_mask);
++	if (!(mask & ZTE_SQM_AUDIT_EN))
++		return 0;
++	/* regular records are gated by their engine bit; flow-end UPDATE
++	 * records always go out once auditing is enabled */
++	if (!upd && !(mask & nf_sqm_audit_engine_bit(engine)))
++		return 0;
++	ring = rcu_dereference(sqm->audit);
++	if (!ring)
++		return 0;
++	/*
++	 * One QUIC_META record per UDP/443 flow: the QUIC sampler and the
++	 * daemon correlate samples by rec_seq, so a duplicate record for the
++	 * same 5-tuple would only confuse the pairing. This also keeps the
++	 * classification branches from pushing a second record after the
++	 * pre-classification QUIC_META push in observe().
++	 */
++	if (!upd && l4proto == IPPROTO_UDP && peer_port == 443U) {
++		struct nf_sqm_audit_seen *qseen;
++		u32 qkey = nf_sqm_audit_flow_key(family, l4proto, lan_ip,
++						 lan_port, peer_ip, peer_port);
++
++		spin_lock_bh(&ring->lock);
++		qseen = &ring->seen[qkey % NF_SQM_AUDIT_SEEN_SLOTS];
++		if (qseen->used && qseen->hash == qkey && qseen->quic_pushed &&
++		    time_before(jiffies, qseen->expires)) {
++			spin_unlock_bh(&ring->lock);
++			return 0;
++		}
++		if (!qseen->used || qseen->hash != qkey ||
++		    time_after(jiffies, qseen->expires)) {
++			memset(qseen, 0, sizeof(*qseen));
++			qseen->used = true;
++			qseen->hash = qkey;
++		}
++		qseen->quic_pushed = true;
++		qseen->expires = jiffies + NF_SQM_AUDIT_SEEN_TTL_SEC * HZ;
++		spin_unlock_bh(&ring->lock);
++	}
++
++	memset(&rec, 0, sizeof(rec));
++	rec.ts_ns = ktime_get_ns();
++	rec.proto = l4proto;
++	rec.family = (family == NFPROTO_IPV4) ? 4U : 6U;
++	rec.flags = extra_flags;
++	if (rcu_access_pointer(nf_sqm_hw_ops))
++		rec.flags |= ZTE_SQM_AUDIT_F_HW_OFFLOAD;
++	rec.engine = engine;
++	rec.action = action;
++	rec.sport = htons(lan_port);
++	rec.dport = htons(peer_port);
++	nf_sqm_audit_fill_addr(family, lan_ip, &rec.saddr, &rec.flags);
++	nf_sqm_audit_fill_addr(family, peer_ip, &rec.daddr, &rec.flags);
++	if (has_mac && mac) {
++		ether_addr_copy(rec.mac, mac);
++	} else if (mac_slot > 0U && mac_slot <= NF_SQM_MAX_MACS) {
++		ether_addr_copy(rec.mac, sqm->macs_pool[mac_slot - 1U].mac);
++	}
++	if (skb && skb_vlan_tag_present(skb))
++		rec.vlan = skb_vlan_tag_get(skb) & VLAN_VID_MASK;
++	rec.app_id = app_id;
++	if (domain && domain_len) {
++		unsigned int len = min_t(unsigned int, domain_len,
++								 NF_SQM_AUDIT_DOMAIN_LEN - 1U);
++
++		memcpy(rec.domain, domain, len);
++		rec.domain[len] = '\0';
++		rec.domain_len = (u16)len;
++	}
++	if (upd) {
++		/* flow-end UPDATE: ts_ns carries the true total bytes, pkts the
++		 * total packets, ref_seq links back to the original record */
++		rec.ts_ns = upd->bytes;
++		rec.ref_seq = upd->ref_seq;
++		rec.pkts = upd->pkts;
++	}
++	seq = nf_sqm_audit_ring_push(ring, &rec);
++	if (seq && !upd && ct)
++		nf_sqm_audit_mark_save(sqm, ct, seq, engine, family, l4proto,
++				       lan_ip, lan_port, peer_ip, peer_port,
++				       mac, has_mac, mac_slot);
++	if (seq && !upd && l4proto == IPPROTO_UDP && peer_port == 443U)
++		nf_sqm_audit_quic_sample(sqm, skb, thoff, family, l4proto,
++					 lan_ip, lan_port, peer_ip, peer_port,
++					 seq);
++	return seq;
++}
++/*
++ * W25: SQM-enabled path pre-push. UDP/443 flows that OAF does not classify
++ * never reach a record-push branch, so the QUIC sampler has no rec_seq and
++ * stays silent (device: samples=0). Push one engine=QUIC_META record here,
++ * before classification, per flow (deduped in nf_sqm_audit_push_flow()).
++ * It does not change classification, ct->mark or the queue decision.
++ */
++static void nf_sqm_audit_quic_meta_prepush(struct nf_sqm_net *sqm,
++					   const struct sk_buff *skb,
++					   unsigned int thoff, u8 family,
++					   u8 l4proto,
++					   const struct nf_sqm_addr *lan_ip,
++					   u16 lan_port,
++					   const struct nf_sqm_addr *peer_ip,
++					   u16 peer_port,
++					   const u8 *mac, bool has_mac,
++					   const struct nf_conn *ct)
++{
++	u32 mask;
++
++	mask = READ_ONCE(sqm->audit_enable_mask);
++	if (!(mask & ZTE_SQM_AUDIT_EN) ||
++	    !(mask & (ZTE_SQM_AUDIT_EN_QUIC_META |
++		      ZTE_SQM_AUDIT_EN_QUIC_SNI)))
++		return;
++	nf_sqm_audit_push_flow(sqm, skb, family, l4proto, lan_ip, lan_port,
++			       peer_ip, peer_port, mac, has_mac, 0,
++			       ZTE_SQM_AUDIT_ENG_QUIC_META,
++			       ZTE_SQM_AUDIT_ACT_AUDIT, 0, NULL, 0, thoff, 0,
++			       NULL, ct);
++}
++
++/* ABI v4: true per-flow totals. Only atomic counters and (if needed) the
++ * conntrack accounting extension are read — no netdev/rtnl access. */
++static void nf_sqm_audit_flow_totals(const struct flow_offload *flow,
++				     u64 *bytes, u64 *pkts)
++{
++	*bytes = (u64)atomic64_read(&flow->sqm_bytes[FLOW_OFFLOAD_DIR_ORIGINAL]) +
++		 (u64)atomic64_read(&flow->sqm_bytes[FLOW_OFFLOAD_DIR_REPLY]);
++	*pkts = (u64)atomic64_read(&flow->sqm_pkts[FLOW_OFFLOAD_DIR_ORIGINAL]) +
++		(u64)atomic64_read(&flow->sqm_pkts[FLOW_OFFLOAD_DIR_REPLY]);
++	if (!*bytes && !*pkts) {
++		const struct nf_conn_acct *acct = nf_conn_acct_find(flow->ct);
++
++		if (acct) {
++			*bytes = (u64)atomic64_read(
++					 &acct->counter[IP_CT_DIR_ORIGINAL].bytes) +
++				 (u64)atomic64_read(
++					 &acct->counter[IP_CT_DIR_REPLY].bytes);
++			*pkts = (u64)atomic64_read(
++					&acct->counter[IP_CT_DIR_ORIGINAL].packets) +
++				(u64)atomic64_read(
++					&acct->counter[IP_CT_DIR_REPLY].packets);
++		}
++	}
++}
++
++/*
++ * ABI v4: called from flow_offload_free() inside an explicit RCU read-side
++ * section (core keeps rcu_read_lock() around the call). Contract:
++ *   - rcu_dereference(net->ft.sqm) only; bail out if NULL or the netns
++ *     teardown flag is set;
++ *   - auditing disabled: return immediately (no allocation, no lock);
++ *   - the mark table stores the record identity (tuple/mac/engine/seq), so
++ *     this path never parses conntrack tuples, resolves netdevices or takes
++ *     rtnl, and never sleeps (only spin_lock_bh + ring write);
++ *   - mark_take() clears the entry => at most one UPDATE record per flow;
++ *   - audit ring / mark table are freed only after synchronize_rcu(), and
++ *     this hook is an RCU reader, so they cannot be freed under it.
++ */
++void nf_flow_sqm_flow_destroy(struct flow_offload *flow)
++{
++	struct nf_sqm_audit_update upd;
++	struct nf_sqm_audit_mark mk;
++	struct nf_sqm_net *sqm;
++	struct net *net;
++	u32 mask;
++	u64 bytes = 0, pkts = 0;
++
++	if (unlikely(!flow || !flow->ct))
++		return;
++	net = nf_ct_net(flow->ct);
++	if (!net)
++		return;
++	sqm = rcu_dereference(net->ft.sqm);
++	if (!sqm || READ_ONCE(sqm->audit_teardown))
++		return;
++	mask = READ_ONCE(sqm->audit_enable_mask);
++	if (!(mask & ZTE_SQM_AUDIT_EN))
++		return;
++	if (!nf_sqm_audit_mark_take(sqm, flow->ct, &mk))
++		return;
++	nf_sqm_audit_flow_totals(flow, &bytes, &pkts);
++	upd.ref_seq = (u32)mk.seq;
++	upd.pkts = (u32)pkts;
++	upd.bytes = bytes;
++	nf_sqm_audit_push_flow(sqm, NULL, mk.family, mk.l4proto, &mk.lan_ip,
++			       mk.lan_port, &mk.peer_ip, mk.peer_port,
++			       mk.has_mac ? mk.mac : NULL, mk.has_mac,
++			       mk.mac_slot, mk.engine,
++			       ZTE_SQM_AUDIT_ACT_UPDATE, 0, NULL, 0, 0, 0,
++			       &upd, NULL);
++}
++
++static unsigned int nf_sqm_audit_parse_dns_qname(const u8 *p, unsigned int len,
++												 char *out, unsigned int out_sz)
++{
++	unsigned int pos = 12, w = 0, i;
++	u16 qdcount;
++
++	if (!p || len < 13U || out_sz < 4U)
++		return 0;
++	if (p[2] & 0x80U)           /* QR=1: a response, not a query */
++		return 0;
++	if ((p[2] >> 3) & 0x0fU)    /* opcode != QUERY */
++		return 0;
++	qdcount = get_unaligned_be16(p + 4);
++	if (!qdcount)
++		return 0;
++
++	while (pos < len && w < out_sz - 1U) {
++		u8 l = p[pos++];
++
++		if (!l)
++			break;
++		if (l & 0xc0U)      /* compression pointers are not expected here */
++			return 0;
++		if (l > 63U || pos + l > len)
++			return 0;
++		if (w)
++			out[w++] = '.';
++		for (i = 0; i < l && w < out_sz - 1U; i++) {
++			u8 c = p[pos + i];
++
++			if (c >= 'A' && c <= 'Z')
++				c = (u8)(c + ('a' - 'A'));
++			out[w++] = (char)c;
++		}
++		pos += l;
++	}
++	while (w > 0 && out[w - 1] == '.')
++		w--;
++	out[w] = '\0';
++	return w;
++}
++
++/* Caller holds ring->lock. */
++static bool nf_sqm_audit_dns_dup(struct nf_sqm_audit_ring *ring,
++								 const char *qname, unsigned int len,
++								 u32 *suppressed)
++{
++	struct nf_sqm_audit_dns_slot *s;
++	u32 h = jhash(qname, len, 0x5a444e53U);
++
++	*suppressed = 0;
++	s = &ring->dns[h % NF_SQM_AUDIT_DNS_DEDUPE_SLOTS];
++	if (s->used && s->hash == h && s->len == len &&
++		time_before(jiffies, s->expires) &&
++		!memcmp(s->qname, qname, len)) {
++		if (s->suppressed != ~0U)
++			s->suppressed++;
++		return true;
++	}
++	*suppressed = s->suppressed;
++	s->used = true;
++	s->hash = h;
++	s->len = (u8)len;
++	s->expires = jiffies + NF_SQM_AUDIT_DNS_DEDUPE_SEC * HZ;
++	memcpy(s->qname, qname, len);
++	s->suppressed = 0;
++	return false;
++}
++
++/*
++ * Read-only LOCAL_IN hook: dnsmasq receives clear-text DNS queries destined to
++ * the router, which is the only place QNAMEs can be observed once clients use
++ * plain DNS. TCP/DoT/DoH/DoQ queries are left to the L7/unknown engines.
++ */
++	static unsigned int __nf_sqm_audit_dns_hook(void *priv, struct sk_buff *skb,
++							  const struct nf_hook_state *state)
++{
++	struct nf_sqm_addr src, dst;
++	struct nf_sqm_audit_ring *ring;
++	struct nf_sqm_net *sqm;
++	const struct udphdr *uh;
++	struct udphdr _uh;
++	const u8 *dns;
++	u8 mac[ETH_ALEN];
++	u8 dbuf[NF_SQM_AUDIT_DOMAIN_LEN + 160];
++	char qname[NF_SQM_AUDIT_DOMAIN_LEN];
++	unsigned int ihl, paylen, plen, qlen;
++	u16 sport, dport;
++	bool has_mac = false;
++	u32 suppressed = 0;
++
++	if (!static_branch_unlikely(&nf_sqm_audit_dns_key))
++		return NF_ACCEPT;
++
++	sqm = rcu_dereference(state->net->ft.sqm);
++	if (!sqm)
++		return NF_ACCEPT;
++	ring = rcu_dereference(sqm->audit);
++	if (!ring)
++		return NF_ACCEPT;
++
++	memset(&src, 0, sizeof(src));
++	memset(&dst, 0, sizeof(dst));
++	if (state->pf == NFPROTO_IPV4) {
++		struct iphdr _iph;
++		const struct iphdr *iph;
++
++		iph = skb_header_pointer(skb, 0, sizeof(_iph), &_iph);
++		if (!iph || iph->protocol != IPPROTO_UDP ||
++			(iph->frag_off & htons(IP_OFFSET)))
++			return NF_ACCEPT;
++		ihl = (unsigned int)iph->ihl * 4U;
++		if (ihl < sizeof(_iph))
++			return NF_ACCEPT;
++		src.v4 = iph->saddr;
++		dst.v4 = iph->daddr;
++	} else {
++		struct ipv6hdr _iph6;
++		const struct ipv6hdr *iph6;
++
++		iph6 = skb_header_pointer(skb, 0, sizeof(_iph6), &_iph6);
++		if (!iph6 || iph6->nexthdr != IPPROTO_UDP)
++			return NF_ACCEPT;
++		ihl = sizeof(_iph6);
++		src.v6 = iph6->saddr;
++		dst.v6 = iph6->daddr;
++	}
++
++	uh = skb_header_pointer(skb, ihl, sizeof(_uh), &_uh);
++	if (!uh || ntohs(uh->dest) != 53U)
++		return NF_ACCEPT;
++	paylen = ntohs(uh->len);
++	if (paylen < sizeof(_uh))
++		return NF_ACCEPT;
++	paylen -= sizeof(_uh);
++	if (!paylen)
++		return NF_ACCEPT;
++	plen = min_t(unsigned int, paylen, sizeof(dbuf));
++	dns = skb_header_pointer(skb, ihl + sizeof(_uh), plen, dbuf);
++	if (!dns)
++		return NF_ACCEPT;
++	qlen = nf_sqm_audit_parse_dns_qname(dns, plen, qname, sizeof(qname));
++	if (!qlen)
++		return NF_ACCEPT;
++
++	if (skb_mac_header_was_set(skb) && skb->dev &&
++		skb->dev->type == ARPHRD_ETHER) {
++		const struct ethhdr *eth = eth_hdr(skb);
++
++		if (eth && is_valid_ether_addr(eth->h_source)) {
++			ether_addr_copy(mac, eth->h_source);
++			has_mac = true;
++		}
++	}
++	sport = ntohs(uh->source);
++	dport = ntohs(uh->dest);
++	spin_lock_bh(&ring->lock);
++	if (nf_sqm_audit_dns_dup(ring, qname, qlen, &suppressed)) {
++		spin_unlock_bh(&ring->lock);
++		return NF_ACCEPT;
++	}
++	spin_unlock_bh(&ring->lock);
++	nf_sqm_audit_push_flow(sqm, skb, state->pf, IPPROTO_UDP,
++						   &src, sport, &dst, dport,
++						   has_mac ? mac : NULL, has_mac, 0,
++						   ZTE_SQM_AUDIT_ENG_DNS,
++						   ZTE_SQM_AUDIT_ACT_AUDIT,
++						   suppressed ? ZTE_SQM_AUDIT_F_DNS_DEDUPE : 0,
++						   qname, qlen, ihl, 0, NULL, NULL);
++	return NF_ACCEPT;
++}
++/*
++ * W30 hardening: netfilter hook invocation is not guaranteed to hold an RCU
++ * read lock for plain (non-nft) hooks, while the SQM state/ring it reads are
++ * freed after synchronize_rcu() on netns exit. Take the lock explicitly.
++ */
++static unsigned int nf_sqm_audit_dns_hook(void *priv, struct sk_buff *skb,
++					  const struct nf_hook_state *state)
++{
++	unsigned int ret;
++
++	rcu_read_lock();
++	ret = __nf_sqm_audit_dns_hook(priv, skb, state);
++	rcu_read_unlock();
++	return ret;
++}
++
++static const struct nf_hook_ops nf_sqm_audit_dns4_ops = {
++	.hook       = nf_sqm_audit_dns_hook,
++	.pf         = NFPROTO_IPV4,
++	.hooknum    = NF_INET_LOCAL_IN,
++	.priority   = NF_IP_PRI_FIRST,
++};
++
++static const struct nf_hook_ops nf_sqm_audit_dns6_ops = {
++	.hook       = nf_sqm_audit_dns_hook,
++	.pf         = NFPROTO_IPV6,
++	.hooknum    = NF_INET_LOCAL_IN,
++	.priority   = NF_IP_PRI_FIRST,
++};
+ static unsigned int nf_sqm_parse_tls_sni(const u8 *p, unsigned int len,
+ 					 char *out, unsigned int out_sz,
+ 					 bool *out_truncated)
+@@ -3358,6 +4073,351 @@
+  * Returns true when the flow is ready to enter nf_flow_table / NPU offload,
+  * or false to keep observing in slow path for a few more packets.
+  */
++static u32 nf_sqm_audit_flow_key(u8 family, u8 l4proto,
++								 const struct nf_sqm_addr *lan_ip, u16 lan_port,
++								 const struct nf_sqm_addr *peer_ip, u16 peer_port)
++{
++	u32 key[10];
++
++	memcpy(&key[0], lan_ip, sizeof(*lan_ip));
++	memcpy(&key[4], peer_ip, sizeof(*peer_ip));
++	key[8] = ((u32)family << 24) | ((u32)l4proto << 16) | lan_port;
++	key[9] = peer_port;
++	return jhash2(key, ARRAY_SIZE(key), 0x53514155U);
++}
++
++/*
++ * Reuse the SQM TLS/HTTP/DNS parsers on one packet payload for audit only.
++ * Returns the host/QNAME length and sets *engine; never touches flow state.
++ */
++static void nf_sqm_audit_sample_fill_addr(u8 family,
++					  const struct nf_sqm_addr *addr,
++					  u8 out[16])
++{
++	memset(out, 0, 16);
++	if (family == NFPROTO_IPV4)
++		memcpy(out, &addr->v4, sizeof(addr->v4));
++	else
++		memcpy(out, &addr->v6, sizeof(addr->v6));
++}
++
++/*
++ * P2-c: copy one UDP/443 slowpath payload into the lazy sample ring. Best
++ * effort (no slowpath hold): only the first audit_quic_pkts packets of a flow
++ * are kept. seq links the sample to the audit record of the same packet.
++ */
++static void nf_sqm_audit_quic_sample(struct nf_sqm_net *sqm,
++				     const struct sk_buff *skb,
++				     unsigned int thoff, u8 family, u8 l4proto,
++				     const struct nf_sqm_addr *lan_ip,
++				     u16 lan_port,
++				     const struct nf_sqm_addr *peer_ip,
++				     u16 peer_port, u64 rec_seq)
++{
++	struct nf_sqm_audit_sample_ring *ring;
++	struct nf_sqm_audit_quic_flow *flow;
++	struct zte_sqm_audit_sample *smp;
++	unsigned int payload_off, avail, len;
++	u32 mask, key, idx, budget;
++	u64 seq;
++
++	mask = READ_ONCE(sqm->audit_enable_mask);
++	if (!(mask & ZTE_SQM_AUDIT_EN) ||
++	    !(mask & ZTE_SQM_AUDIT_EN_QUIC_SNI) ||
++	    l4proto != IPPROTO_UDP || peer_port != 443U)
++		return;
++	ring = rcu_dereference(sqm->audit_sample);
++	if (!ring)
++		return;
++	if (!skb || thoff >= skb->len ||
++	    skb->len - thoff < sizeof(struct udphdr))
++		payload_off = skb->len;
++	else
++		payload_off = thoff + sizeof(struct udphdr);
++	avail = skb->len > payload_off ? skb->len - payload_off : 0U;
++	len = min_t(unsigned int, avail, ZTE_SQM_AUDIT_SAMPLE_MAX);
++	budget = READ_ONCE(sqm->audit_quic_pkts);
++	if (!budget || budget > NF_SQM_AUDIT_QUIC_MAX_PKTS)
++		budget = NF_SQM_AUDIT_QUIC_DEF_PKTS;
++
++	key = nf_sqm_audit_flow_key(family, l4proto, lan_ip, lan_port,
++				    peer_ip, peer_port);
++	spin_lock_bh(&ring->lock);
++	flow = &ring->flows[key % NF_SQM_AUDIT_QUIC_FLOWS];
++	if (!flow->used || flow->hash != key ||
++	    time_after(jiffies, flow->expires)) {
++		memset(flow, 0, sizeof(*flow));
++		flow->used = true;
++		flow->hash = key;
++		flow->rec_seq = rec_seq;
++	} else if (rec_seq) {
++		flow->rec_seq = rec_seq;
++	}
++	flow->expires = jiffies + NF_SQM_AUDIT_QUIC_FLOW_TTL_SEC * HZ;
++	if (!flow->rec_seq || flow->count >= budget) {
++		spin_unlock_bh(&ring->lock);
++		return;
++	}
++	flow->count++;
++	seq = ring->head_seq + 1ULL;
++	if (ring->pushed >= ring->capacity)
++		ring->dropped++;
++	ring->pushed++;
++	idx = (u32)(seq - 1ULL) & (ring->capacity - 1U);
++	smp = &ring->slots[idx].smp;
++	memset(smp, 0, sizeof(*smp));
++	smp->seq = seq;
++	smp->rec_seq = flow->rec_seq;
++	smp->ts_ns = (u32)ktime_get_ns();
++	smp->sport = htons(lan_port);
++	smp->dport = htons(peer_port);
++	smp->proto = l4proto;
++	smp->family = (family == NFPROTO_IPV4) ? 4U : 6U;
++	nf_sqm_audit_sample_fill_addr(family, lan_ip, smp->saddr);
++	nf_sqm_audit_sample_fill_addr(family, peer_ip, smp->daddr);
++	smp->payload_len = (u16)len;
++	if (len) {
++		if (skb_copy_bits(skb, payload_off, smp->payload, len))
++			smp->payload_len = 0;
++	}
++	if (len < avail)
++		smp->flags |= 0x1;	/* truncated */
++	WRITE_ONCE(ring->head_seq, seq);
++	spin_unlock_bh(&ring->lock);
++}
++static unsigned int nf_sqm_audit_parse_l7(struct sk_buff *skb,
++										  unsigned int thoff, u8 l4proto,
++										  u16 peer_port, u8 *engine,
++										  bool *truncated, char *host_buf,
++										  unsigned int host_sz)
++{
++	struct tcphdr _tcph, *tcph;
++	unsigned int payload_off, avail, inspect_len, head_avail;
++	unsigned int host_len = 0, uri_len = 0;
++	char uri_buf[NF_SQM_SIG_REQ_LEN];
++	u8 *buf = this_cpu_ptr(nf_sqm_tls_scratch);
++	const u8 *p = NULL;
++
++	*engine = ZTE_SQM_AUDIT_ENG_UNKNOWN;
++	*truncated = false;
++	if (thoff >= skb->len)
++		return 0;
++
++	if (l4proto == IPPROTO_TCP) {
++		tcph = skb_header_pointer(skb, thoff, sizeof(_tcph), &_tcph);
++		if (!tcph || tcph->doff < 5 ||
++			thoff + (unsigned int)tcph->doff * 4 > skb->len)
++			return 0;
++		payload_off = thoff + (unsigned int)tcph->doff * 4;
++		if (skb->len <= payload_off)
++			return 0;
++		head_avail = skb_headlen(skb) > payload_off ?
++					 skb_headlen(skb) - payload_off : 0U;
++		avail = skb->len - payload_off;
++		if (head_avail >= min_t(unsigned int, avail, NF_SQM_LINEAR_TLS_MAX) ||
++			head_avail > NF_SQM_TLS_BYTES) {
++			inspect_len = min_t(unsigned int, head_avail,
++								NF_SQM_LINEAR_TLS_MAX);
++			p = skb->data + payload_off;
++		} else {
++			inspect_len = min_t(unsigned int, avail, NF_SQM_TLS_BYTES);
++			p = skb_header_pointer(skb, payload_off, inspect_len, buf);
++		}
++		if (!p)
++			return 0;
++		if (inspect_len >= 6 && p[0] == 0x16 && p[1] == 0x03 &&
++			p[2] <= 0x04 && p[5] == 0x01) {
++			host_len = nf_sqm_parse_tls_sni(p, inspect_len, host_buf,
++											host_sz, truncated);
++			if (host_len)
++				*engine = ZTE_SQM_AUDIT_ENG_TLS;
++		} else if (inspect_len >= 14 && p[0] != 0x16) {
++			(void)nf_sqm_parse_http_req(p, inspect_len, uri_buf,
++										sizeof(uri_buf), &uri_len,
++										host_buf, host_sz, &host_len);
++			if (host_len)
++				*engine = ZTE_SQM_AUDIT_ENG_HTTP;
++		}
++		return host_len;
++	}
++
++	if (l4proto != IPPROTO_UDP ||
++		skb->len - thoff < sizeof(struct udphdr))
++		return 0;
++	payload_off = thoff + sizeof(struct udphdr);
++	if (skb->len <= payload_off)
++		return 0;
++	avail = skb->len - payload_off;
++	inspect_len = min_t(unsigned int, avail, NF_SQM_AUDIT_DOMAIN_LEN + 160U);
++	p = skb_header_pointer(skb, payload_off, inspect_len, buf);
++	if (!p)
++		return 0;
++	if (peer_port == 53U) {
++		host_len = nf_sqm_audit_parse_dns_qname(p, inspect_len, host_buf,
++												host_sz);
++		if (host_len)
++			*engine = ZTE_SQM_AUDIT_ENG_DNS;
++	} else if (peer_port == 443U) {
++		*engine = ZTE_SQM_AUDIT_ENG_QUIC_META;
++	}
++	return host_len;
++}
++
++/*
++ * Audit-only L7 sampling used when SQM is disabled or has no OAF rules: the
++ * same TLS/HTTP/DNS parsers are reused and one record is pushed, but no
++ * classification state, ct->mark or queue is touched. Returns true when the
++ * caller may admit the flow to the flowtable/offload path; false keeps the
++ * flow in slowpath for a few more packets.
++ *
++ * Hold is only requested by the SQM-fully-disabled early path
++ * (nf_sqm_audit_only_path); the balanced (!split_en with SQM enabled) branch
++ * always passes allow_hold=false so HW offload timing never changes.
++ */
++static bool nf_sqm_audit_only_observe(struct nf_sqm_net *sqm,
++									  struct sk_buff *skb,
++									  u8 family, u8 l4proto,
++									  const struct nf_sqm_addr *lan_ip,
++									  u16 lan_port,
++									  const struct nf_sqm_addr *peer_ip,
++									  u16 peer_port,
++									  const u8 *mac, bool has_mac, u8 mac_slot,
++									  unsigned int thoff, const struct nf_conn *ct, bool allow_hold)
++{
++	struct nf_sqm_audit_ring *ring;
++	struct nf_sqm_audit_seen *seen;
++	u8 engine = ZTE_SQM_AUDIT_ENG_UNKNOWN;
++	bool truncated = false, hold = false, push = false;
++	char host_buf[NF_SQM_DOMAIN_LEN];
++	unsigned int host_len = 0;
++	u32 key, mask;
++
++	mask = READ_ONCE(sqm->audit_enable_mask);
++	if (!(mask & ZTE_SQM_AUDIT_EN))
++		return true;
++	ring = rcu_dereference(sqm->audit);
++	if (!ring)
++		return true;
++
++	if (l4proto == IPPROTO_TCP || l4proto == IPPROTO_UDP)
++		host_len = nf_sqm_audit_parse_l7(skb, thoff, l4proto, peer_port,
++										  &engine, &truncated, host_buf,
++										  sizeof(host_buf));
++	if (engine != ZTE_SQM_AUDIT_ENG_UNKNOWN &&
++		!(mask & nf_sqm_audit_engine_bit(engine)))
++		engine = ZTE_SQM_AUDIT_ENG_UNKNOWN;
++
++	key = nf_sqm_audit_flow_key(family, l4proto, lan_ip, lan_port,
++								peer_ip, peer_port);
++	spin_lock_bh(&ring->lock);
++	seen = &ring->seen[key % NF_SQM_AUDIT_SEEN_SLOTS];
++	if (!seen->used || seen->hash != key ||
++		time_after(jiffies, seen->expires)) {
++		memset(seen, 0, sizeof(*seen));
++		seen->used = true;
++		seen->hash = key;
++	}
++	seen->expires = jiffies + NF_SQM_AUDIT_SEEN_TTL_SEC * HZ;
++	if (seen->state == NF_SQM_AUDIT_SEEN_L7) {
++		/* already sampled with a payload / QUIC metadata / DNS record */
++	} else if (engine != ZTE_SQM_AUDIT_ENG_UNKNOWN) {
++		seen->state = NF_SQM_AUDIT_SEEN_L7;
++		push = true;
++	} else if (seen->state == NF_SQM_AUDIT_SEEN_UNKNOWN) {
++		/* unknown 5-tuple record already pushed for this flow */
++	} else {
++		seen->count++;
++		if (allow_hold && l4proto == IPPROTO_TCP &&
++			seen->count < NF_SQM_AUDIT_HOLD_PKTS &&
++			(mask & (ZTE_SQM_AUDIT_EN_TLS | ZTE_SQM_AUDIT_EN_HTTP))) {
++			hold = true;
++		} else {
++			seen->state = NF_SQM_AUDIT_SEEN_UNKNOWN;
++			push = true;
++		}
++	}
++	spin_unlock_bh(&ring->lock);
++
++	if (push) {
++		nf_sqm_audit_push_flow(sqm, skb, family, l4proto, lan_ip,
++							   lan_port, peer_ip, peer_port, mac,
++							   has_mac, mac_slot, engine,
++							   ZTE_SQM_AUDIT_ACT_FORWARD, 0,
++							   host_len ? host_buf : NULL, host_len,
++							   thoff, 0, NULL, ct);
++	} else if (l4proto == IPPROTO_UDP && peer_port == 443U) {
++		/* follow-up UDP/443 packet: payload sample for CRYPTO reassembly */
++		nf_sqm_audit_quic_sample(sqm, skb, thoff, family, l4proto,
++								 lan_ip, lan_port, peer_ip, peer_port, 0);
++	}
++	return !hold;
++}
++/* Classify LAN/WAN direction of a routed flow (also used for audit sampling) */
++static bool nf_sqm_observe_lan_init(struct net *net, struct nf_sqm_net *sqm,
++									const struct nf_conn *ct,
++									enum ip_conntrack_dir dir,
++									const struct net_device *indev,
++									const struct net_device *outdev,
++									bool *lan_init_out)
++{
++	bool in_wan = nf_sqm_dev_is_wan(net, sqm, indev);
++	bool out_wan = nf_sqm_dev_is_wan(net, sqm, outdev);
++	bool lan_init;
++
++	if (!in_wan && !out_wan && !(ct->status & IPS_NAT_MASK)) {
++		bool in_tun = nf_sqm_dev_is_tunnel(indev);
++		bool out_tun = nf_sqm_dev_is_tunnel(outdev);
++
++		if (in_tun == out_tun)
++			return false;
++		lan_init = (dir == IP_CT_DIR_ORIGINAL) ? out_tun : in_tun;
++	} else {
++		if (dir == IP_CT_DIR_ORIGINAL)
++			lan_init = out_wan || !in_wan;
++		else
++			lan_init = in_wan || !out_wan;
++		if ((ct->status & IPS_DST_NAT) && !(ct->status & IPS_SRC_NAT))
++			lan_init = false;
++		else if ((ct->status & IPS_SRC_NAT) && !(ct->status & IPS_DST_NAT))
++			lan_init = true;
++	}
++	*lan_init_out = lan_init;
++	return true;
++}
++
++/*
++ * SQM truly disabled (enabled=0 and no MAC rules): observe() normally returns
++ * on packet 1 without touching endpoints. With the audit ring enabled we run
++ * the audit-only L7 sampler and allow a short slowpath hold (max 3 packets)
++ * so ClientHello/HTTP request can still be captured without the SQM switch.
++ * This is the only caller that may hold; balanced-mode SQM never does.
++ */
++static bool nf_sqm_audit_only_path(struct net *net, struct nf_sqm_net *sqm,
++								   struct sk_buff *skb, struct nf_conn *ct,
++								   enum ip_conntrack_dir dir,
++								   const struct net_device *indev,
++								   const struct net_device *outdev,
++								   unsigned int thoff)
++{
++	struct nf_sqm_addr lan_ip, peer_ip;
++	u8 family = 0, l4proto = 0, mac[ETH_ALEN];
++	u16 lan_port = 0, peer_port = 0;
++	bool lan_init = false, has_mac, pkt_from_lan;
++
++	if (!nf_sqm_observe_lan_init(net, sqm, ct, dir, indev, outdev,
++								 &lan_init))
++		return true;
++	nf_sqm_extract_endpoints_ct(ct, lan_init, &family, &lan_ip, &lan_port,
++								&peer_ip, &peer_port, &l4proto);
++	if (family != NFPROTO_IPV4 && family != NFPROTO_IPV6)
++		return true;
++	pkt_from_lan = (dir == IP_CT_DIR_ORIGINAL) ? lan_init : !lan_init;
++	has_mac = nf_sqm_extract_skb_lan_mac(skb, pkt_from_lan, mac);
++	return nf_sqm_audit_only_observe(sqm, skb, family, l4proto, &lan_ip,
++									 lan_port, &peer_ip, peer_port,
++									 has_mac ? mac : NULL, has_mac, 0,
++									 thoff, ct, true);
++}
+ static bool __nf_flow_sqm_observe(struct net *net, struct sk_buff *skb,
+ 			 struct nf_conn *ct, enum ip_conntrack_dir dir,
+ 			 const struct net_device *indev,
+@@ -3377,8 +4437,9 @@
+ 	char uri_buf[NF_SQM_SIG_REQ_LEN];
+ 	bool pkt_from_lan = false, has_mac = false, lan_init, had_mark;
+ 	bool sq_en, split_en, pending_custom_l7 = false, pending_any_l7 = false;
+-	bool tls_truncated = false;
++	bool tls_truncated = false, l7_tls = false;
+ 	bool is_http = false;
++	u32 audit_mask;
+ 	u8 *buf = this_cpu_ptr(nf_sqm_tls_scratch);
+ 	const u8 *p = NULL;
+ 	unsigned long now;
+@@ -3391,37 +4452,25 @@
+ 	sqm = rcu_dereference_raw(net->ft.sqm);
+ 	if (!sqm)
+ 		return true;
++	audit_mask = READ_ONCE(sqm->audit_enable_mask);
+ 
+ 	sq_en = !!READ_ONCE(sqm->enabled);
+ 	split_en = nf_sqm_split_active(sqm);
+ 	if (!sq_en && !READ_ONCE(sqm->mac_rules_count)) {
+ 		if (READ_ONCE(ct->mark) == NF_SQM_MARK_L7_DROP)
+ 			WRITE_ONCE(ct->mark, 0U);
++
++		if (audit_mask & ZTE_SQM_AUDIT_EN)
++			return nf_sqm_audit_only_path(net, sqm, skb, ct, dir,
++										  indev, outdev, thoff);
+ 		return true;
+ 	}
+ 
+ 	{
+-		bool in_wan = nf_sqm_dev_is_wan(net, sqm, indev);
+-		bool out_wan = nf_sqm_dev_is_wan(net, sqm, outdev);
+-
+ 		now = jiffies;
+-		if (!in_wan && !out_wan && !(ct->status & IPS_NAT_MASK)) {
+-			bool in_tun = nf_sqm_dev_is_tunnel(indev);
+-			bool out_tun = nf_sqm_dev_is_tunnel(outdev);
+-
+-			if (in_tun == out_tun)
+-				return true;
+-			lan_init = (dir == IP_CT_DIR_ORIGINAL) ? out_tun : in_tun;
+-		} else {
+-			if (dir == IP_CT_DIR_ORIGINAL)
+-				lan_init = out_wan || !in_wan;
+-			else
+-				lan_init = in_wan || !out_wan;
+-			if ((ct->status & IPS_DST_NAT) && !(ct->status & IPS_SRC_NAT))
+-				lan_init = false;
+-			else if ((ct->status & IPS_SRC_NAT) && !(ct->status & IPS_DST_NAT))
+-				lan_init = true;
+-		}
++		if (!nf_sqm_observe_lan_init(net, sqm, ct, dir, indev, outdev,
++									 &lan_init))
++			return true;
+ 
+ 		pkt_from_lan = (dir == IP_CT_DIR_ORIGINAL) ? lan_init : !lan_init;
+ 		nf_sqm_extract_endpoints_ct(ct, lan_init, &family, &lan_ip,
+@@ -3469,6 +4518,18 @@
+ 			}
+ 		}
+ 
++		/*
++		 * QUIC metadata record before OAF classification: gives the
++		 * sampler its rec_seq for flows that no rule would classify.
++		 */
++		if (sq_en && l4proto == IPPROTO_UDP && peer_port == 443U &&
++		    (audit_mask & (ZTE_SQM_AUDIT_EN_QUIC_META |
++				   ZTE_SQM_AUDIT_EN_QUIC_SNI)))
++			nf_sqm_audit_quic_meta_prepush(sqm, skb, thoff, family,
++						       l4proto, &lan_ip, lan_port,
++						       &peer_ip, peer_port,
++						       has_mac ? mac_addr : NULL,
++						       has_mac, ct);
+ 		if (has_mac || mac_slot ||
+ 		    (family == NFPROTO_IPV4 && lan_ip.v4 &&
+ 		     READ_ONCE(sqm->mac_rules_count) > 0)) {
+@@ -3545,6 +4606,19 @@
+ 				nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen,
+ 						   cat_id, app_id);
+ 			}
++
++			/*
++			 * Balanced mode (!split_en with SQM enabled): sample the packet that is
++			 * already here and admit immediately. No slowpath hold is taken, so the
++			 * flowtable/HW offload timing is identical to the pre-audit-only kernel.
++			 */
++			if (audit_mask & ZTE_SQM_AUDIT_EN)
++				return nf_sqm_audit_only_observe(sqm, skb, family, l4proto,
++												 &lan_ip, lan_port, &peer_ip,
++												 peer_port,
++												 has_mac ? mac_addr : NULL,
++												 has_mac, mac_slot, thoff,
++												 ct, false);
+ 			return true;
+ 		}
+ 	}
+@@ -3562,6 +4636,9 @@
+ 			spin_unlock_bh(&sqm->lock);
+ 			nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
+ 		}
++		if (l4proto == IPPROTO_UDP && peer_port == 443U)
++			nf_sqm_audit_quic_sample(sqm, skb, thoff, family, l4proto,
++									 &lan_ip, lan_port, &peer_ip, peer_port, 0);
+ 		return true;
+ 	}
+ 
+@@ -3651,6 +4728,8 @@
+ 			host_len = nf_sqm_parse_tls_sni(p, inspect_len,
+ 							host_buf, sizeof(host_buf),
+ 							&tls_truncated);
++			if (host_len)
++				l7_tls = true;
+ 		} else if (inspect_len >= 14 && p[0] != 0x16) {
+ 			is_http = nf_sqm_parse_http_req(
+ 				p, inspect_len, uri_buf, sizeof(uri_buf), &uri_len,
+@@ -3692,6 +4771,17 @@
+ 						       dq, cat_id, app_id, 1ULL,
+ 						       skb->len, true, now);
+ 			spin_unlock_bh(&sqm->lock);
++
++			u8 audit_engine = nf_sqm_audit_engine_for(l4proto, peer_port, l7_tls,
++													  host_len);
++
++			if (audit_mask & ZTE_SQM_AUDIT_EN)
++				nf_sqm_audit_push_flow(sqm, skb, family, l4proto,
++									   &lan_ip, lan_port, &peer_ip, peer_port,
++									   has_mac ? mac_addr : NULL, has_mac,
++									   mac_slot, audit_engine,
++									   ZTE_SQM_AUDIT_ACT_FORWARD, 0,
++									   host_buf, host_len, thoff, app_id, NULL, ct);
+ 			nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
+ 			if (is_http)
+ 				atomic64_inc(&sqm->dpi_web);
+@@ -3730,6 +4820,17 @@
+ 						       sq, cat_id, app_id, 1ULL,
+ 						       skb->len, true, now);
+ 			spin_unlock_bh(&sqm->lock);
++
++			u8 audit_engine = nf_sqm_audit_engine_for(l4proto, peer_port, l7_tls,
++													  host_len);
++
++			if (audit_mask & ZTE_SQM_AUDIT_EN)
++				nf_sqm_audit_push_flow(sqm, skb, family, l4proto,
++									   &lan_ip, lan_port, &peer_ip, peer_port,
++									   has_mac ? mac_addr : NULL, has_mac,
++									   mac_slot, audit_engine,
++									   ZTE_SQM_AUDIT_ACT_FORWARD, 0,
++									   host_buf, host_len, thoff, app_id, NULL, ct);
+ 			nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
+ 			atomic64_inc(&sqm->dpi_sig);
+ 			WRITE_ONCE(ct->mark,
+@@ -3771,6 +4872,17 @@
+ 						       sq, cat_id, app_id, 1ULL,
+ 						       skb->len, true, now);
+ 			spin_unlock_bh(&sqm->lock);
++
++			u8 audit_engine = nf_sqm_audit_engine_for(l4proto, peer_port, l7_tls,
++													  host_len);
++
++			if (audit_mask & ZTE_SQM_AUDIT_EN)
++				nf_sqm_audit_push_flow(sqm, skb, family, l4proto,
++									   &lan_ip, lan_port, &peer_ip, peer_port,
++									   has_mac ? mac_addr : NULL, has_mac,
++									   mac_slot, audit_engine,
++									   ZTE_SQM_AUDIT_ACT_FORWARD, 0,
++									   host_buf, host_len, thoff, app_id, NULL, ct);
+ 			nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
+ 			atomic64_inc(&sqm->dpi_sig);
+ 			WRITE_ONCE(ct->mark,
+@@ -3849,6 +4961,17 @@
+ 					       def_q, cat_id, app_id, 1ULL,
+ 					       skb->len, false, now);
+ 		spin_unlock_bh(&sqm->lock);
++
++		u8 audit_engine = nf_sqm_audit_engine_for(l4proto, peer_port, l7_tls,
++												  host_len);
++
++		if (audit_mask & ZTE_SQM_AUDIT_EN)
++			nf_sqm_audit_push_flow(sqm, skb, family, l4proto,
++								   &lan_ip, lan_port, &peer_ip, peer_port,
++								   has_mac ? mac_addr : NULL, has_mac,
++								   mac_slot, audit_engine,
++								   ZTE_SQM_AUDIT_ACT_FORWARD, 0,
++								   host_buf, host_len, thoff, app_id, NULL, ct);
+ 		nf_sqm_ct_tag_save(sqm, ct, mac_slot, mac_gen, cat_id, app_id);
+ 		WRITE_ONCE(ct->mark, nf_sqm_encode_final_mark(def_q, def_f, def_m));
+ 	}
+@@ -3866,14 +4989,18 @@
+ 
+ 	if (unlikely(!net || !ct || !skb))
+ 		return;
+-	sqm = rcu_dereference_raw(net->ft.sqm);
+-	if (!nf_sqm_split_active(sqm))
+-		return;
+-	raw_mark = READ_ONCE(ct->mark);
+-	if (raw_mark != NF_SQM_MARK_L7_DROP &&
+-	    nf_sqm_decode_mark(raw_mark, &q, &flags, &pkts, &meta_bits) &&
+-	    nf_sqm_mark_is_explicit(raw_mark, flags))
+-		skb->priority = nf_sqm_encode_skb_prio(q);
++	/* W30 hardening: the caller may be outside any RCU read-side section. */
++	rcu_read_lock();
++	sqm = rcu_dereference(net->ft.sqm);
++	if (nf_sqm_split_active(sqm)) {
++		raw_mark = READ_ONCE(ct->mark);
++		if (raw_mark != NF_SQM_MARK_L7_DROP &&
++		    nf_sqm_decode_mark(raw_mark, &q, &flags, &pkts,
++				       &meta_bits) &&
++		    nf_sqm_mark_is_explicit(raw_mark, flags))
++			skb->priority = nf_sqm_encode_skb_prio(q);
++	}
++	rcu_read_unlock();
+ }
+ EXPORT_SYMBOL_GPL(nf_flow_sqm_stamp_ct_skb);
+ 
+@@ -3885,15 +5012,25 @@
+ {
+ 	bool ready;
+ 
++	/*
++	 * W30 hardening: the SQM state and the audit/QUIC sample rings are
++	 * RCU-protected and can be torn down by a netns exit or a userspace
++	 * SET while packets are in flight. Hold one RCU read-side critical
++	 * section for the whole observation so synchronize_rcu() in the
++	 * teardown paths waits for it (previously the raw rcu_dereference()
++	 * of net->ft.sqm / sqm->audit_sample had no reader protection).
++	 */
++	rcu_read_lock();
+ 	local_bh_disable();
+ 	ready = __nf_flow_sqm_observe(net, skb, ct, dir, indev, outdev, thoff);
+ 	local_bh_enable();
+ 	nf_flow_sqm_stamp_ct_skb(net, ct, skb);
++	rcu_read_unlock();
+ 	return ready;
+ }
+ EXPORT_SYMBOL_GPL(nf_flow_sqm_observe);
+ 
+-bool nf_flow_sqm_enforce_l7(struct net *net, struct nf_conn *ct)
++	static bool __nf_flow_sqm_enforce_l7(struct net *net, struct nf_conn *ct)
+ {
+ 	struct nf_sqm_net *sqm;
+ 	u8 mac_slot = 0, cat_id = 0, l7_pol, target_q = 1U, ev_code = 0U;
+@@ -3978,6 +5115,19 @@
+ 	}
+ 	return true;
+ }
++/*
++ * W30 hardening: same RCU-lifetime concern as the observe path. The body
++ * dereferences net->ft.sqm and the SQM pools without taking a lock.
++ */
++bool nf_flow_sqm_enforce_l7(struct net *net, struct nf_conn *ct)
++{
++	bool ret;
++
++	rcu_read_lock();
++	ret = __nf_flow_sqm_enforce_l7(net, ct);
++	rcu_read_unlock();
++	return ret;
++}
+ EXPORT_SYMBOL_GPL(nf_flow_sqm_enforce_l7);
+ 
+ static u8 nf_sqm_flow_queue(const struct nf_sqm_net *sqm,
+@@ -7790,6 +8940,317 @@
+ }
+ #endif /* CONFIG_NF_FLOW_TABLE_PROCFS */
+ 
++/* ---------------------------------------------------------------------------
++ * Audit ring control/export API (called from zx279133-offload.c ioctls)
++ * ------------------------------------------------------------------------- */
++
++static void nf_sqm_audit_ring_free(struct nf_sqm_net *sqm)
++{
++	struct nf_sqm_audit_mark *marks;
++	struct nf_sqm_audit_ring *ring;
++
++	ring = rcu_dereference_protected(sqm->audit, 1);
++	marks = rcu_dereference_protected(sqm->audit_marks, 1);
++	if (ring)
++		rcu_assign_pointer(sqm->audit, NULL);
++	if (marks)
++		rcu_assign_pointer(sqm->audit_marks, NULL);
++	/* Caller (nf_flow_sqm_free_net) already did synchronize_rcu(). */
++	if (ring) {
++		kvfree(ring->slots);
++		kvfree(ring);
++	}
++	kvfree(marks);
++}
++
++static void nf_sqm_audit_sample_ring_free(struct nf_sqm_net *sqm)
++{
++	struct nf_sqm_audit_sample_ring *ring;
++
++	ring = rcu_dereference_protected(sqm->audit_sample, 1);
++	if (!ring)
++		return;
++	rcu_assign_pointer(sqm->audit_sample, NULL);
++	kvfree(ring->slots);
++	kvfree(ring);
++}
++int nf_flow_sqm_audit_info(struct net *net, struct zte_sqm_audit_info *info)
++{
++	struct nf_sqm_audit_sample_ring *sring;
++	struct nf_sqm_audit_ring *ring;
++	struct nf_sqm_net *sqm;
++	u64 head;
++
++	if (unlikely(!net || !info))
++		return -EINVAL;
++	memset(info, 0, sizeof(*info));
++	info->abi_version = ZTE_SQM_AUDIT_ABI_VERSION;
++	info->sample_size = sizeof(struct zte_sqm_audit_sample);
++	rcu_read_lock();
++	sqm = rcu_dereference(net->ft.sqm);
++	if (!sqm) {
++		rcu_read_unlock();
++		return -ENODEV;
++	}
++	sring = rcu_dereference(sqm->audit_sample);
++	if (sring)
++		info->sample_slots = READ_ONCE(sring->capacity);
++	ring = rcu_dereference(sqm->audit);
++	if (!ring) {
++		rcu_read_unlock();
++		return 0;
++	}
++	spin_lock_bh(&ring->lock);
++	head = READ_ONCE(ring->head_seq);
++	info->ring_size = ring->capacity;
++	info->head_seq = (u32)head;
++	info->min_seq = (u32)(head > ring->capacity ? head - ring->capacity : 0);
++	info->dropped = ring->dropped;
++	spin_unlock_bh(&ring->lock);
++	rcu_read_unlock();
++	return 0;
++}
++EXPORT_SYMBOL_GPL(nf_flow_sqm_audit_info);
++
++int nf_flow_sqm_audit_get(struct net *net, u32 since_seq, u32 max_count,
++						  u32 *out_count, struct zte_sqm_audit_rec *recs)
++{
++	struct nf_sqm_audit_ring *ring;
++	struct nf_sqm_net *sqm;
++	u64 head;
++	u32 head32, min32, start, count, i;
++
++	if (unlikely(!net || !out_count || !recs))
++		return -EINVAL;
++	*out_count = 0;
++	if (max_count > ZTE_SQM_AUDIT_BATCH_MAX)
++		max_count = ZTE_SQM_AUDIT_BATCH_MAX;
++	if (!max_count)
++		return 0;
++	rcu_read_lock();
++	sqm = rcu_dereference(net->ft.sqm);
++	if (!sqm) {
++		rcu_read_unlock();
++		return -ENODEV;
++	}
++	ring = rcu_dereference(sqm->audit);
++	if (!ring) {
++		rcu_read_unlock();
++		return 0;
++	}
++	spin_lock_bh(&ring->lock);
++	head = READ_ONCE(ring->head_seq);
++	if (head) {
++		head32 = (u32)head;
++		min32 = (u32)(head > ring->capacity ? head - ring->capacity : 0);
++		start = min32 + 1U;
++		if ((s32)(since_seq - start) > 0)
++			start = since_seq;
++		if ((s32)(head32 - start) >= 0) {
++			count = min_t(u32, head32 - start + 1U, max_count);
++			for (i = 0; i < count; i++) {
++				u32 idx = (start + i - 1U) & (ring->capacity - 1U);
++
++				memcpy(&recs[i], &ring->slots[idx].rec,
++					   sizeof(recs[i]));
++			}
++			*out_count = count;
++		}
++	}
++	spin_unlock_bh(&ring->lock);
++	rcu_read_unlock();
++	return 0;
++}
++EXPORT_SYMBOL_GPL(nf_flow_sqm_audit_get);
++int nf_flow_sqm_audit_get_sample(struct net *net, u32 since_seq,
++				 u32 max_count, u32 *out_count, u32 *head_seq,
++				 u32 *dropped,
++				 struct zte_sqm_audit_sample *samples)
++{
++	struct nf_sqm_audit_sample_ring *ring;
++	struct nf_sqm_net *sqm;
++	u64 head;
++	u32 head32, min32, start, count, i;
++
++	if (unlikely(!net || !out_count || !head_seq || !dropped || !samples))
++		return -EINVAL;
++	*out_count = 0;
++	*head_seq = 0;
++	*dropped = 0;
++	if (max_count > ZTE_SQM_AUDIT_SAMPLE_BATCH)
++		max_count = ZTE_SQM_AUDIT_SAMPLE_BATCH;
++	if (!max_count)
++		return 0;
++	rcu_read_lock();
++	sqm = rcu_dereference(net->ft.sqm);
++	if (!sqm) {
++		rcu_read_unlock();
++		return -ENODEV;
++	}
++	ring = rcu_dereference(sqm->audit_sample);
++	if (!ring) {
++		rcu_read_unlock();
++		return 0;
++	}
++	spin_lock_bh(&ring->lock);
++	head = READ_ONCE(ring->head_seq);
++	*head_seq = (u32)head;
++	*dropped = ring->dropped;
++	if (head) {
++		head32 = (u32)head;
++		min32 = (u32)(head > ring->capacity ? head - ring->capacity : 0);
++		start = min32 + 1U;
++		if ((s32)(since_seq - start) > 0)
++			start = since_seq;
++		if ((s32)(head32 - start) >= 0) {
++			count = min_t(u32, head32 - start + 1U, max_count);
++			for (i = 0; i < count; i++) {
++				u32 idx = (start + i - 1U) &
++					  (ring->capacity - 1U);
++
++				memcpy(&samples[i], &ring->slots[idx].smp,
++				       sizeof(samples[i]));
++			}
++			*out_count = count;
++		}
++	}
++	spin_unlock_bh(&ring->lock);
++	rcu_read_unlock();
++	return 0;
++}
++EXPORT_SYMBOL_GPL(nf_flow_sqm_audit_get_sample);
++
++int nf_flow_sqm_audit_set_cfg(struct net *net,
++			      const struct zte_sqm_audit_cfg *cfg)
++{
++	struct nf_sqm_audit_mark *marks;
++	struct nf_sqm_audit_sample_ring *sring;
++	struct nf_sqm_audit_ring *ring;
++	struct nf_sqm_net *sqm;
++	u32 mask, sample, quic_pkts;
++	int err = 0;
++
++	if (unlikely(!net || !cfg))
++		return -EINVAL;
++	mask = cfg->enable_mask & ZTE_SQM_AUDIT_MASK_ALL;
++	if (mask & ZTE_SQM_AUDIT_EN_QUIC_SNI)
++		mask |= ZTE_SQM_AUDIT_EN_QUIC_META;
++	sample = cfg->sample_len;
++	if (sample < NF_SQM_AUDIT_SAMPLE_MIN || sample > NF_SQM_AUDIT_SAMPLE_MAX)
++		sample = NF_SQM_AUDIT_SAMPLE_DEF;
++	quic_pkts = cfg->quic_pkts;
++	if (quic_pkts < 1U || quic_pkts > NF_SQM_AUDIT_QUIC_MAX_PKTS)
++		quic_pkts = NF_SQM_AUDIT_QUIC_DEF_PKTS;
++	mutex_lock(&nf_sqm_ctl_mutex);
++	sqm = rcu_dereference_protected(net->ft.sqm,
++					lockdep_is_held(&nf_sqm_ctl_mutex));
++	if (!sqm) {
++		err = -ENODEV;
++		goto out_unlock;
++	}
++	WRITE_ONCE(sqm->audit_sample_len, sample);
++	WRITE_ONCE(sqm->audit_quic_pkts, quic_pkts);
++	if (!(mask & ZTE_SQM_AUDIT_EN)) {
++		ring = rcu_dereference_protected(sqm->audit,
++						 lockdep_is_held(&nf_sqm_ctl_mutex));
++		sring = rcu_dereference_protected(sqm->audit_sample,
++						  lockdep_is_held(&nf_sqm_ctl_mutex));
++		marks = rcu_dereference_protected(sqm->audit_marks,
++						  lockdep_is_held(&nf_sqm_ctl_mutex));
++		WRITE_ONCE(sqm->audit_enable_mask, 0U);
++		static_branch_disable(&nf_sqm_audit_dns_key);
++		rcu_assign_pointer(sqm->audit, NULL);
++		rcu_assign_pointer(sqm->audit_sample, NULL);
++		if (marks)
++			rcu_assign_pointer(sqm->audit_marks, NULL);
++		if (ring || sring || marks) {
++			synchronize_rcu();
++			if (ring) {
++				kvfree(ring->slots);
++				kvfree(ring);
++			}
++			if (sring) {
++				kvfree(sring->slots);
++				kvfree(sring);
++			}
++			kvfree(marks);
++		}
++		goto out_unlock;
++	}
++	ring = rcu_dereference_protected(sqm->audit,
++					 lockdep_is_held(&nf_sqm_ctl_mutex));
++	if (!ring) {
++		ring = kvmalloc(sizeof(*ring), GFP_KERNEL);
++		if (!ring) {
++			err = -ENOMEM;
++			goto out_unlock;
++		}
++		memset(ring, 0, sizeof(*ring));
++		spin_lock_init(&ring->lock);
++		ring->capacity = NF_SQM_AUDIT_RING_SIZE;
++		ring->slots = kvmalloc_array(NF_SQM_AUDIT_RING_SIZE,
++					     sizeof(struct nf_sqm_audit_slot),
++					     GFP_KERNEL);
++		if (!ring->slots) {
++			kvfree(ring);
++			err = -ENOMEM;
++			goto out_unlock;
++		}
++		rcu_assign_pointer(sqm->audit, ring);
++	}
++	marks = rcu_dereference_protected(sqm->audit_marks,
++					  lockdep_is_held(&nf_sqm_ctl_mutex));
++	if (!marks) {
++		marks = kvmalloc_array(NF_SQM_AUDIT_MARK_SLOTS,
++				       sizeof(struct nf_sqm_audit_mark),
++				       GFP_KERNEL);
++		if (!marks) {
++			err = -ENOMEM;
++			goto out_unlock;
++		}
++		memset(marks, 0, NF_SQM_AUDIT_MARK_SLOTS *
++			       sizeof(struct nf_sqm_audit_mark));
++		rcu_assign_pointer(sqm->audit_marks, marks);
++	}
++	sring = rcu_dereference_protected(sqm->audit_sample,
++					  lockdep_is_held(&nf_sqm_ctl_mutex));
++	if (mask & ZTE_SQM_AUDIT_EN_QUIC_SNI) {
++		if (!sring) {
++			sring = kvmalloc(sizeof(*sring), GFP_KERNEL);
++			if (!sring) {
++				err = -ENOMEM;
++				goto out_unlock;
++			}
++			memset(sring, 0, sizeof(*sring));
++			spin_lock_init(&sring->lock);
++			sring->capacity = NF_SQM_AUDIT_SAMPLE_SLOTS;
++			sring->slots = kvmalloc_array(
++				NF_SQM_AUDIT_SAMPLE_SLOTS,
++				sizeof(struct nf_sqm_audit_sample_slot),
++				GFP_KERNEL);
++			if (!sring->slots) {
++				kvfree(sring);
++				err = -ENOMEM;
++				goto out_unlock;
++			}
++			rcu_assign_pointer(sqm->audit_sample, sring);
++		}
++	} else if (sring) {
++		rcu_assign_pointer(sqm->audit_sample, NULL);
++		synchronize_rcu();
++		kvfree(sring->slots);
++		kvfree(sring);
++	}
++	WRITE_ONCE(sqm->audit_enable_mask, mask);
++	if (mask & ZTE_SQM_AUDIT_EN_DNS)
++		static_branch_enable(&nf_sqm_audit_dns_key);
++	else
++		static_branch_disable(&nf_sqm_audit_dns_key);
++out_unlock:
++	mutex_unlock(&nf_sqm_ctl_mutex);
++	return err;
++}
++EXPORT_SYMBOL_GPL(nf_flow_sqm_audit_set_cfg);
+ int nf_flow_sqm_init_net(struct net *net)
+ {
+ 	struct nf_sqm_net *sqm;
+@@ -7851,6 +9312,22 @@
+ 
+ 	hash_init(sqm->macs_ht);
+ 
++	sqm->audit_sample_len = NF_SQM_AUDIT_SAMPLE_DEF;
++	if (net == &init_net) {
++		int herr;
++
++		herr = nf_register_net_hook(net, &nf_sqm_audit_dns4_ops);
++		if (herr) {
++			kvfree(sqm);
++			return herr;
++		}
++		herr = nf_register_net_hook(net, &nf_sqm_audit_dns6_ops);
++		if (herr) {
++			nf_unregister_net_hook(net, &nf_sqm_audit_dns4_ops);
++			kvfree(sqm);
++			return herr;
++		}
++	}
+ 	rcu_assign_pointer(net->ft.sqm, sqm);
+ 	return 0;
+ }
+@@ -7868,10 +9345,21 @@
+ 		mutex_unlock(&nf_sqm_ctl_mutex);
+ 		return;
+ 	}
++	if (net == &init_net) {
++		nf_unregister_net_hook(net, &nf_sqm_audit_dns6_ops);
++		nf_unregister_net_hook(net, &nf_sqm_audit_dns4_ops);
++	}
++	/* ABI v4: tell the flow-free hook to stop pushing UPDATE records while
++	 * the netns is torn down; the NULL pointer + synchronize_rcu() below is
++	 * the authoritative protection. */
++	WRITE_ONCE(sqm->audit_teardown, true);
+ 	rcu_assign_pointer(net->ft.sqm, NULL);
+ 	mutex_unlock(&nf_sqm_ctl_mutex);
+ 	synchronize_rcu();
++	static_branch_disable(&nf_sqm_audit_dns_key);
+ 	cancel_work_sync(&sqm->gc_kick_work);
++	nf_sqm_audit_ring_free(sqm);
++	nf_sqm_audit_sample_ring_free(sqm);
+ 	kvfree(sqm->oaf_stage);
+ 	sqm->oaf_stage = NULL;
+ 	kvfree(sqm);
