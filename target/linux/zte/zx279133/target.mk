@@ -13,7 +13,10 @@ KERNELNAME:=Image dtbs
 #    SM4/SM3, 3DES/DES, SHA1/224/256/384/512, MD5) & XFRM/IPsec ESP GRO offload
 # 5. Userspace OpenSSL /dev/crypto + kTLS engine & benchmark utilities
 # 6. Cortex-A53 multicore RPS/XPS steering & CPUFreq scaling
+# 7. Connection-event network behavior audit (userspace + LuCI, runtime-off)
 DEFAULT_PACKAGES += \
+	zte-audit \
+	luci-app-zte-audit \
 	kmod-zte-npu \
 	kmod-npu-tun \
 	kmod-zte-fnoffload \

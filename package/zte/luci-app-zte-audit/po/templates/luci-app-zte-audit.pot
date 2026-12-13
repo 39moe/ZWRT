@@ -1,0 +1,838 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-zte-audit 0.1.0\n"
+
+msgid "Network Behavior Audit"
+msgstr ""
+
+msgid "POL2 · SNI / Host / DNS · in-memory ring buffer"
+msgstr ""
+
+msgid "This page shows the audit log, per-device profiles and a read-only POL2 hardware ranking sourced from SQM statistics. Full QoS management remains in the SQM page."
+msgstr ""
+
+msgid "View per-device behavior profile (SQM)"
+msgstr ""
+
+msgid "View hardware flow overview (SQM)"
+msgstr ""
+
+msgid "Open luci-app-zte-sqm → Terminal behavior profile (2nd tab)"
+msgstr ""
+
+msgid "Open luci-app-zte-sqm → Flow control overview / OAF ranking (1st tab)"
+msgstr ""
+
+msgid "SQM flow control is not enabled"
+msgstr ""
+
+msgid "SQM QoS is not enabled. Audit logging and the audit-specific statistics keep working; hardware traffic counters and the POL2 ranking are shown from the SQM statistics source in read-only mode. Open SQM to enable QoS or manage shaping."
+msgstr ""
+
+msgid "Open SQM settings"
+msgstr ""
+
+msgid "Overview"
+msgstr ""
+
+msgid "Audit Log"
+msgstr ""
+
+msgid "Engine state, audit KPIs and top domains / SNI"
+msgstr ""
+
+msgid "Server-side filters, paging and CSV export"
+msgstr ""
+
+msgid "Device Profiles"
+msgstr ""
+
+msgid "Per-device audit + hardware traffic (SQM read-only)"
+msgstr ""
+
+msgid "Disabled"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Service not running"
+msgstr ""
+
+msgid "Demo data"
+msgstr ""
+
+msgid "Network behavior audit is disabled by default. When enabled, the router inspects only the first packet of new flows (TLS SNI, HTTP Host, DNS QNAME, QUIC metadata) and keeps the records in a local in-memory ring. Nothing is uploaded and nothing is written to flash."
+msgstr ""
+
+msgid "Records live in RAM only (ring buffer); a reboot clears them"
+msgstr ""
+
+msgid "Disabled means zero collection overhead: no daemon, no kernel ring, no page polling"
+msgstr ""
+
+msgid "DoH/ECH domains cannot be resolved; all data stays on this router"
+msgstr ""
+
+msgid "Enable network behavior audit"
+msgstr ""
+
+msgid "Enabling…"
+msgstr ""
+
+msgid "Disable"
+msgstr ""
+
+msgid "Disabling…"
+msgstr ""
+
+msgid "Disable network behavior audit? The audit service stops and the in-memory records are cleared. Nothing is written to flash."
+msgstr ""
+
+msgid "Network behavior audit enabled"
+msgstr ""
+
+msgid "Network behavior audit disabled"
+msgstr ""
+
+msgid "Failed to enable audit: %s"
+msgstr ""
+
+msgid "Failed to disable audit: %s"
+msgstr ""
+
+msgid "Audit is enabled. Switch it off to stop collection immediately; existing in-memory records are cleared then."
+msgstr ""
+
+msgid "The master switch is on but the audit service is not running. Start the service to begin collecting records."
+msgstr ""
+
+msgid "Start service"
+msgstr ""
+
+msgid "Failed to start audit service: %s"
+msgstr ""
+
+msgid "Refresh state"
+msgstr ""
+
+msgid "Checking…"
+msgstr ""
+
+msgid "Show demo data only"
+msgstr ""
+
+msgid "Cannot read UCI zte-audit configuration (ACL or backend mismatch); audit is treated as disabled"
+msgstr ""
+
+msgid "Default: off"
+msgstr ""
+
+msgid "Audit engine running"
+msgstr ""
+
+msgid "Audit engine stopped"
+msgstr ""
+
+msgid "Audit service is not running"
+msgstr ""
+
+msgid "Demo data · service not running"
+msgstr ""
+
+msgid "Hardware acceleration: On"
+msgstr ""
+
+msgid "Hardware acceleration: Off (software sampling)"
+msgstr ""
+
+msgid "Hardware acceleration: unknown"
+msgstr ""
+
+msgid "Data source: NPU first-packet sampling + POL2 counters"
+msgstr ""
+
+msgid "Data source: software fallback (NPU acceleration unavailable)"
+msgstr ""
+
+msgid "Data source: backend did not report"
+msgstr ""
+
+msgid "Ring %s / %s (%s%%)"
+msgstr ""
+
+msgid "Dropped %s records"
+msgstr ""
+
+msgid "Updated %s"
+msgstr ""
+
+msgid "Pause auto refresh"
+msgstr ""
+
+msgid "Resume auto refresh"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Engine status"
+msgstr ""
+
+msgid "Hardware behavior audit engine is disabled (zero collection overhead)"
+msgstr ""
+
+msgid "Audit records stop growing until the engine is enabled again. Existing records stay readable."
+msgstr ""
+
+msgid "Enable engine"
+msgstr ""
+
+msgid "Audit records"
+msgstr ""
+
+msgid "%s in ring · %s sampled"
+msgstr ""
+
+msgid "Unique domains"
+msgstr ""
+
+msgid "Aggregated from device profiles"
+msgstr ""
+
+msgid "Dropped records"
+msgstr ""
+
+msgid "No drop detected"
+msgstr ""
+
+msgid "Top domains / SNI"
+msgstr ""
+
+msgid "No aggregated data yet"
+msgstr ""
+
+msgid "POL2 hardware traffic ranking"
+msgstr ""
+
+msgid "Top applications by bytes"
+msgstr ""
+
+msgid "Traffic by queue"
+msgstr ""
+
+msgid "source: %s"
+msgstr ""
+
+msgid "Data source reported by the daemon (read-only SQM statistics reuse)"
+msgstr ""
+
+msgid "SQM read-only"
+msgstr ""
+
+msgid "QoS enabled"
+msgstr ""
+
+msgid "QoS disabled"
+msgstr ""
+
+msgid "QoS state unknown"
+msgstr ""
+
+msgid "Statistics come from the SQM data source (read-only); QoS is not enabled. Audit logging is not affected."
+msgstr ""
+
+msgid "Statistics unavailable"
+msgstr ""
+
+msgid "The SQM statistics source is unavailable. Audit logging and the audit log are not affected."
+msgstr ""
+
+msgid "Open complete view in SQM"
+msgstr ""
+
+msgid "%s hits"
+msgstr ""
+
+msgid "Queue"
+msgstr ""
+
+msgid "Application"
+msgstr ""
+
+msgid "Top app: %s"
+msgstr ""
+
+msgid "No ranking data yet"
+msgstr ""
+
+msgid "The daemon may still be collecting statistics from the SQM data source."
+msgstr ""
+
+msgid "Scope: %s"
+msgstr ""
+
+msgid "Rankings use the SQM statistics source in read-only mode"
+msgstr ""
+
+msgid "today cumulative"
+msgstr ""
+
+msgid "real-time snapshot"
+msgstr ""
+
+msgid "Updated at %s"
+msgstr ""
+
+msgid "active %s"
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+msgid "Last 7 days"
+msgstr ""
+
+msgid "Last 30 days"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "From"
+msgstr ""
+
+msgid "To"
+msgstr ""
+
+msgid "Apply"
+msgstr ""
+
+msgid "Statistics range: %s"
+msgstr ""
+
+msgid "%s ~ %s"
+msgstr ""
+
+msgid "Invalid range: the start date must not be after the end date"
+msgstr ""
+
+msgid "Please choose both start and end dates"
+msgstr ""
+
+msgid "Loading statistics…"
+msgstr ""
+
+msgid "The current firmware does not support time ranges; showing default statistics."
+msgstr ""
+
+msgid "No statistics for this time range"
+msgstr ""
+
+msgid "Try a wider range or refresh."
+msgstr ""
+
+msgid "Unresolvable traffic (DoH/ECH, undecrypted QUIC) is counted separately"
+msgstr ""
+
+msgid "%s / %s records (%s%%)"
+msgstr ""
+
+msgid "Oldest records are overwritten when the ring is full"
+msgstr ""
+
+msgid "Dropped records detected: sampling or the audit ring is overloaded"
+msgstr ""
+
+msgid "Kernel audit interface is not available; the engine cannot collect records"
+msgstr ""
+
+msgid "View audit log"
+msgstr ""
+
+msgid "Sampled"
+msgstr ""
+
+msgid "In ring"
+msgstr ""
+
+msgid "Click an entry to filter the audit log"
+msgstr ""
+
+msgid "Search domain, application, IP, MAC or port"
+msgstr ""
+
+msgid "All LAN devices"
+msgstr ""
+
+msgid "All engines"
+msgstr ""
+
+msgid "All time"
+msgstr ""
+
+msgid "Last 15 minutes"
+msgstr ""
+
+msgid "Last hour"
+msgstr ""
+
+msgid "Last 6 hours"
+msgstr ""
+
+msgid "Total %s records"
+msgstr ""
+
+msgid "Last update: %s"
+msgstr ""
+
+msgid "Export CSV"
+msgstr ""
+
+msgid "Export current page"
+msgstr ""
+
+msgid "Exporting…"
+msgstr ""
+
+msgid "Exported %s records"
+msgstr ""
+
+msgid "No records match the current filters"
+msgstr ""
+
+msgid "Export failed: %s"
+msgstr ""
+
+msgid "Clear audit buffer"
+msgstr ""
+
+msgid "Reset filters"
+msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "LAN endpoint"
+msgstr ""
+
+msgid "Application / group"
+msgstr ""
+
+msgid "Domain (SNI / Host)"
+msgstr ""
+
+msgid "Remote address"
+msgstr ""
+
+msgid "Engine"
+msgstr ""
+
+msgid "Flags"
+msgstr ""
+
+msgid "No audit records match the current filters"
+msgstr ""
+
+msgid "Generate HTTPS, HTTP or DNS traffic and records will appear here automatically"
+msgstr ""
+
+msgid "The audit ring is empty"
+msgstr ""
+
+msgid "The engine is running but no auditable flow has been sampled yet"
+msgstr ""
+
+msgid "Loading audit records…"
+msgstr ""
+
+msgid "Failed to load audit records"
+msgstr ""
+
+msgid "%s new records"
+msgstr ""
+
+msgid "Show latest"
+msgstr ""
+
+msgid "Rows per page"
+msgstr ""
+
+msgid "Page %s of %s"
+msgstr ""
+
+msgid "Records %s-%s of %s"
+msgstr ""
+
+msgid "Previous"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Unknown group"
+msgstr ""
+
+msgid "Unclassified / domain visible"
+msgstr ""
+
+msgid "Unknown remote"
+msgstr ""
+
+msgid "IPv6 remote address is not recorded in P1 audit records (IPv4 only); the flow is still audited"
+msgstr ""
+
+msgid "HTTP Host"
+msgstr ""
+
+msgid "TLS SNI"
+msgstr ""
+
+msgid "DNS query"
+msgstr ""
+
+msgid "QUIC metadata"
+msgstr ""
+
+msgid "QUIC SNI"
+msgstr ""
+
+msgid "Unidentified"
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "Domain taken from the HTTP Host header"
+msgstr ""
+
+msgid "Domain taken from the plaintext TLS ClientHello SNI"
+msgstr ""
+
+msgid "QNAME recorded from local DNS queries (60 s dedup)"
+msgstr ""
+
+msgid "QUIC Initial metadata; payload is not decrypted, domain may be unavailable"
+msgstr ""
+
+msgid "QUIC v1/v2 Initial SNI decrypted (experimental); falls back to metadata when sampling/decryption fails"
+msgstr ""
+
+msgid "No plaintext feature matched this flow"
+msgstr ""
+
+msgid "Backend did not report the engine or the value is not recognized"
+msgstr ""
+
+msgid "Metadata (not decrypted)"
+msgstr ""
+
+msgid "QUIC Initial metadata only; SNI was not decrypted for this record"
+msgstr ""
+
+msgid "Domain not visible (encrypted DNS / ECH / undecrypted QUIC)"
+msgstr ""
+
+msgid "HW offload"
+msgstr ""
+
+msgid "IPv6 mapped"
+msgstr ""
+
+msgid "DNS deduped"
+msgstr ""
+
+msgid "Truncated"
+msgstr ""
+
+msgid "Forward"
+msgstr ""
+
+msgid "Audit"
+msgstr ""
+
+msgid "Drop"
+msgstr ""
+
+msgid "Unknown device"
+msgstr ""
+
+msgid "Filter by device"
+msgstr ""
+
+msgid "Search name / IP / MAC"
+msgstr ""
+
+msgid "%s devices"
+msgstr ""
+
+msgid "Audit entries"
+msgstr ""
+
+msgid "%s entries"
+msgstr ""
+
+msgid "Records in the audit ring"
+msgstr ""
+
+msgid "Last active"
+msgstr ""
+
+msgid "Last audited traffic"
+msgstr ""
+
+msgid "active"
+msgstr ""
+
+msgid "Hardware RX"
+msgstr ""
+
+msgid "Hardware TX"
+msgstr ""
+
+msgid "SQM read-only counter"
+msgstr ""
+
+msgid "RX %s / TX %s"
+msgstr ""
+
+msgid "Packets: RX %s / TX %s"
+msgstr ""
+
+msgid "Queue %s"
+msgstr ""
+
+msgid "Top applications for this device"
+msgstr ""
+
+msgid "Name, hits, bytes and POL2 queue"
+msgstr ""
+
+msgid "Top domains / SNI for this device"
+msgstr ""
+
+msgid "Click a domain to filter the audit log"
+msgstr ""
+
+msgid "No domains recorded for this device"
+msgstr ""
+
+msgid "Hits"
+msgstr ""
+
+msgid "Bytes"
+msgstr ""
+
+msgid "Rename"
+msgstr ""
+
+msgid "Rename device"
+msgstr ""
+
+msgid "Display name"
+msgstr ""
+
+msgid "The alias is stored by the audit daemon and shown in the log. Leave it empty to restore the default hostname."
+msgstr ""
+
+msgid "e.g. Living-room TV"
+msgstr ""
+
+msgid "Device renamed"
+msgstr ""
+
+msgid "Alias cleared; default hostname restored"
+msgstr ""
+
+msgid "Rename failed: %s"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Select a device to view its profile"
+msgstr ""
+
+msgid "No matching device"
+msgstr ""
+
+msgid "Try a different name, IP or MAC address."
+msgstr ""
+
+msgid "No device statistics yet"
+msgstr ""
+
+msgid "Devices appear after the audit engine records traffic."
+msgstr ""
+
+msgid "The SQM statistics source is unavailable (read-only reuse). The audit log and audit counters are not affected."
+msgstr ""
+
+msgid "Waiting for hardware stats"
+msgstr ""
+
+msgid "Audit aggregation plus SQM read-only hardware counters; nothing is persisted by this page."
+msgstr ""
+
+msgid "Audit settings"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Enable hardware behavior audit engine"
+msgstr ""
+
+msgid "Record HTTP Host headers"
+msgstr ""
+
+msgid "Record TLS SNI"
+msgstr ""
+
+msgid "Record DNS queries (60 s dedup)"
+msgstr ""
+
+msgid "Record QUIC Initial metadata"
+msgstr ""
+
+msgid "QUIC v1/v2 Initial SNI decryption (experimental)"
+msgstr ""
+
+msgid "Experimental: needs the kernel sampling ring and libcrypto; may add a small CPU/memory cost."
+msgstr ""
+
+msgid "Decrypts the first 2 UDP/443 packets of QUIC v1/v2 to extract SNI. On sampling/decryption failure it falls back to QUIC metadata (no domain); forwarding is not affected. Keep it off unless HTTP/3 domain auditing is required."
+msgstr ""
+
+msgid "The current firmware does not support QUIC SNI decryption; this option is hidden."
+msgstr ""
+
+msgid "Backend did not report this capability (read-only)"
+msgstr ""
+
+msgid "Hardware acceleration is disabled: software sampling may be slower and less complete"
+msgstr ""
+
+msgid "Refresh interval"
+msgstr ""
+
+msgid "5 seconds"
+msgstr ""
+
+msgid "10 seconds"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "Manual only"
+msgstr ""
+
+msgid "Applies to this browser page only"
+msgstr ""
+
+msgid "Privacy"
+msgstr ""
+
+msgid "Mask MAC addresses in exports"
+msgstr ""
+
+msgid "Mask IP addresses in exports"
+msgstr ""
+
+msgid "Masking is applied by the audit service when exporting CSV"
+msgstr ""
+
+msgid "Ring buffer"
+msgstr ""
+
+msgid "Capacity"
+msgstr ""
+
+msgid "Used"
+msgstr ""
+
+msgid "Dropped"
+msgstr ""
+
+msgid "Clear all audit records? This cannot be undone."
+msgstr ""
+
+msgid "Audit buffer cleared"
+msgstr ""
+
+msgid "Failed to clear buffer: %s"
+msgstr ""
+
+msgid "Settings saved"
+msgstr ""
+
+msgid "Failed to save settings: %s"
+msgstr ""
+
+msgid "Some options require a service restart to take effect"
+msgstr ""
+
+msgid "Audit service is not running: settings are read-only"
+msgstr ""
+
+msgid "About"
+msgstr ""
+
+msgid "Backend version"
+msgstr ""
+
+msgid "Last update"
+msgstr ""
+
+msgid "Data source: NPU first-packet sampling + POL2 hardware counters. DoH/ECH domains cannot be resolved by design."
+msgstr ""
+
+msgid "Engine and collection"
+msgstr ""
+
+msgid "Audit service is not running. Built-in demo data is shown for development and screenshots only; it disappears automatically once zte-audit starts."
+msgstr ""
+
+msgid "Retry service"
+msgstr ""
+
+msgid "Hide demo data"
+msgstr ""
+
+msgid "Retry"
+msgstr ""
+
+msgid "Loading…"
+msgstr ""
+
+msgid "—"
+msgstr ""
+
+msgid "Confirm"
+msgstr ""
+
+msgid "Error"
+msgstr ""
+
+msgid "just now"
+msgstr ""
+
+msgid "%s s ago"
+msgstr ""
+
+msgid "%s min ago"
+msgstr ""
+
+msgid "%s h ago"
+msgstr ""
+
+msgid "%s d ago"
+msgstr ""

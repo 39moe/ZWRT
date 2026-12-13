@@ -1,0 +1,911 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-zte-audit 0.1.0\n"
+"Language: zh_Hans\n"
+
+msgid "Network Behavior Audit"
+msgstr "网络行为审计"
+
+msgid "POL2 · SNI / Host / DNS · in-memory ring buffer"
+msgstr "POL2 · SNI / Host / DNS · 内存环形缓冲"
+
+msgid "This page shows the audit log, per-device profiles and a read-only POL2 hardware ranking sourced from SQM statistics. Full QoS management remains in the SQM page."
+msgstr "本页展示审计日志、单设备行为画像，以及来自 SQM 统计源的只读 POL2 硬件排行；完整 QoS 管理仍在 SQM 页面。"
+
+msgid "View per-device behavior profile (SQM)"
+msgstr "查看终端行为画像（SQM）"
+
+msgid "View hardware flow overview (SQM)"
+msgstr "查看硬件流控总览（SQM）"
+
+msgid "Open luci-app-zte-sqm → Terminal behavior profile (2nd tab)"
+msgstr "打开 ZTE SQM → 2·终端行为画像"
+
+msgid "Open luci-app-zte-sqm → Flow control overview / OAF ranking (1st tab)"
+msgstr "打开 ZTE SQM → 1·流控总览 / OAF 命中排行"
+
+msgid "SQM flow control is not enabled"
+msgstr "SQM 流控未启用"
+
+msgid "SQM QoS is not enabled. Audit logging and the audit-specific statistics keep working; hardware traffic counters and the POL2 ranking are shown from the SQM statistics source in read-only mode. Open SQM to enable QoS or manage shaping."
+msgstr "SQM QoS 未启用。审计日志与审计统计仍正常工作；硬件流量计数与 POL2 排行以只读方式来自 SQM 统计源。如需启用 QoS 或管理流控，请前往 SQM 页面。"
+
+msgid "Open SQM settings"
+msgstr "前往 SQM 设置"
+
+msgid "Overview"
+msgstr "总览"
+
+msgid "Audit Log"
+msgstr "审计日志"
+
+msgid "Engine state, audit KPIs and top domains / SNI"
+msgstr "引擎状态、审计 KPI、高频域名 / SNI"
+
+msgid "Server-side filters, paging and CSV export"
+msgstr "服务端筛选、分页与 CSV 导出"
+
+msgid "Device Profiles"
+msgstr "设备画像"
+
+msgid "Per-device audit + hardware traffic (SQM read-only)"
+msgstr "单设备审计与硬件流量（SQM 只读）"
+
+msgid "Disabled"
+msgstr "未启用"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Service not running"
+msgstr "服务未启动"
+
+msgid "Demo data"
+msgstr "演示数据"
+
+msgid "Network behavior audit is disabled by default. When enabled, the router inspects only the first packet of new flows (TLS SNI, HTTP Host, DNS QNAME, QUIC metadata) and keeps the records in a local in-memory ring. Nothing is uploaded and nothing is written to flash."
+msgstr "网络行为审计默认关闭。启用后仅对新连接首包做轻量识别（TLS SNI、HTTP Host、DNS QNAME、QUIC 元数据），记录保存在本机内存环形缓冲中；不上传、不写入闪存。"
+
+msgid "Records live in RAM only (ring buffer); a reboot clears them"
+msgstr "记录仅存于内存（环形缓冲），重启后清空"
+
+msgid "Disabled means zero collection overhead: no daemon, no kernel ring, no page polling"
+msgstr "关闭时零采集开销：不启动守护进程、不占用内核环、页面不轮询"
+
+msgid "DoH/ECH domains cannot be resolved; all data stays on this router"
+msgstr "DoH/ECH 域名无法解析；所有数据均留在本路由器"
+
+msgid "Enable network behavior audit"
+msgstr "启用网络行为审计"
+
+msgid "Enabling…"
+msgstr "正在启用…"
+
+msgid "Disable"
+msgstr "关闭"
+
+msgid "Disabling…"
+msgstr "正在关闭…"
+
+msgid "Disable network behavior audit? The audit service stops and the in-memory records are cleared. Nothing is written to flash."
+msgstr "确定关闭网络行为审计？审计服务将停止，内存中的审计记录会被清空；不会写入闪存。"
+
+msgid "Network behavior audit enabled"
+msgstr "网络行为审计已启用"
+
+msgid "Network behavior audit disabled"
+msgstr "网络行为审计已关闭"
+
+msgid "Failed to enable audit: %s"
+msgstr "启用网络行为审计失败：%s"
+
+msgid "Failed to disable audit: %s"
+msgstr "关闭网络行为审计失败：%s"
+
+msgid "Audit is enabled. Switch it off to stop collection immediately; existing in-memory records are cleared then."
+msgstr "审计已启用。关闭开关会立即停止采集，并清空内存中的记录。"
+
+msgid "The master switch is on but the audit service is not running. Start the service to begin collecting records."
+msgstr "总开关已打开，但审计服务未运行。请启动服务以开始采集记录。"
+
+msgid "Start service"
+msgstr "启动审计服务"
+
+msgid "Failed to start audit service: %s"
+msgstr "启动审计服务失败：%s"
+
+msgid "Refresh state"
+msgstr "刷新状态"
+
+msgid "Checking…"
+msgstr "正在检查…"
+
+msgid "Show demo data only"
+msgstr "仅查看演示数据"
+
+msgid "Cannot read UCI zte-audit configuration (ACL or backend mismatch); audit is treated as disabled"
+msgstr "无法读取 UCI zte-audit 配置（ACL 或后端不匹配），已按未启用处理"
+
+msgid "Default: off"
+msgstr "默认关闭"
+
+msgid "Audit engine running"
+msgstr "审计引擎运行中"
+
+msgid "Audit engine stopped"
+msgstr "审计引擎已停止"
+
+msgid "Audit service is not running"
+msgstr "审计服务未运行"
+
+msgid "Demo data · service not running"
+msgstr "演示数据 · 服务未运行"
+
+msgid "Hardware acceleration: On"
+msgstr "硬件加速：开"
+
+msgid "Hardware acceleration: Off (software sampling)"
+msgstr "硬件加速：关（软件采样）"
+
+msgid "Hardware acceleration: unknown"
+msgstr "硬件加速：未知"
+
+msgid "Data source: NPU first-packet sampling + POL2 counters"
+msgstr "数据来源：NPU 首包采样 + POL2 硬件统计"
+
+msgid "Data source: software fallback (NPU acceleration unavailable)"
+msgstr "数据来源：软件采样（NPU 加速不可用）"
+
+msgid "Data source: backend did not report"
+msgstr "数据来源：后端未上报"
+
+msgid "Ring %s / %s (%s%%)"
+msgstr "环形缓冲 %s / %s（%s%%）"
+
+msgid "Dropped %s records"
+msgstr "已丢弃 %s 条记录"
+
+msgid "Updated %s"
+msgstr "%s 更新"
+
+msgid "Pause auto refresh"
+msgstr "暂停自动刷新"
+
+msgid "Resume auto refresh"
+msgstr "恢复自动刷新"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Engine status"
+msgstr "引擎状态"
+
+msgid "Hardware behavior audit engine is disabled (zero collection overhead)"
+msgstr "硬件行为审计引擎已关闭（零采集开销）"
+
+msgid "Audit records stop growing until the engine is enabled again. Existing records stay readable."
+msgstr "重新开启引擎前不会产生新的审计记录；已有记录仍可查看。"
+
+msgid "Enable engine"
+msgstr "开启引擎"
+
+msgid "Audit records"
+msgstr "审计记录"
+
+msgid "%s in ring · %s sampled"
+msgstr "环内 %s 条 · 已采样 %s 条"
+
+msgid "Unique domains"
+msgstr "唯一域名"
+
+msgid "Aggregated from device profiles"
+msgstr "由设备画像聚合"
+
+msgid "Dropped records"
+msgstr "丢弃记录"
+
+msgid "No drop detected"
+msgstr "未检测到丢弃"
+
+msgid "Top domains / SNI"
+msgstr "高频域名 / SNI"
+
+msgid "No aggregated data yet"
+msgstr "暂无聚合数据"
+
+msgid "POL2 hardware traffic ranking"
+msgstr "POL2 硬件流量排行"
+
+msgid "Top applications by bytes"
+msgstr "Top 应用（按字节）"
+
+msgid "Traffic by queue"
+msgstr "按队列流量"
+
+msgid "source: %s"
+msgstr "source: %s"
+
+msgid "Data source reported by the daemon (read-only SQM statistics reuse)"
+msgstr "daemon 返回的数据源（只读复用 SQM 统计）"
+
+msgid "SQM read-only"
+msgstr "SQM 只读"
+
+msgid "QoS enabled"
+msgstr "QoS 已启用"
+
+msgid "QoS disabled"
+msgstr "QoS 未启用"
+
+msgid "QoS state unknown"
+msgstr "QoS 状态未知"
+
+msgid "Statistics come from the SQM data source (read-only); QoS is not enabled. Audit logging is not affected."
+msgstr "统计来自 SQM 数据源（只读），QoS 未启用；审计日志不受影响。"
+
+msgid "Statistics unavailable"
+msgstr "统计暂不可用"
+
+msgid "The SQM statistics source is unavailable. Audit logging and the audit log are not affected."
+msgstr "SQM 统计源不可用；审计日志与审计记录不受影响。"
+
+msgid "Open complete view in SQM"
+msgstr "前往 SQM 查看完整页面"
+
+msgid "%s hits"
+msgstr "%s 次"
+
+msgid "Queue"
+msgstr "队列"
+
+msgid "Application"
+msgstr "应用"
+
+msgid "Top app: %s"
+msgstr "Top 应用：%s"
+
+msgid "No ranking data yet"
+msgstr "暂无排行数据"
+
+msgid "The daemon may still be collecting statistics from the SQM data source."
+msgstr "守护进程可能仍在从 SQM 统计源采集。"
+
+msgid "Scope: %s"
+msgstr "口径：%s"
+
+msgid "Rankings use the SQM statistics source in read-only mode"
+msgstr "排行数据来自 SQM 只读统计源"
+
+msgid "today cumulative"
+msgstr "今日累计"
+
+msgid "real-time snapshot"
+msgstr "实时快照"
+
+msgid "Updated at %s"
+msgstr "更新时间 %s"
+
+msgid "active %s"
+msgstr "活跃 %s"
+
+msgid "Today"
+msgstr "今天"
+
+msgid "Last 7 days"
+msgstr "近 7 天"
+
+msgid "Last 30 days"
+msgstr "近 30 天"
+
+msgid "Custom"
+msgstr "自定义"
+
+msgid "From"
+msgstr "开始"
+
+msgid "To"
+msgstr "结束"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Statistics range: %s"
+msgstr "统计范围：%s"
+
+msgid "%s ~ %s"
+msgstr "%s ~ %s"
+
+msgid "Invalid range: the start date must not be after the end date"
+msgstr "时间范围无效：开始日期不能晚于结束日期"
+
+msgid "Please choose both start and end dates"
+msgstr "请选择开始与结束日期"
+
+msgid "Loading statistics…"
+msgstr "统计加载中…"
+
+msgid "The current firmware does not support time ranges; showing default statistics."
+msgstr "当前固件不支持时间范围，已回退显示默认统计。"
+
+msgid "No statistics for this time range"
+msgstr "该时间范围暂无统计"
+
+msgid "Try a wider range or refresh."
+msgstr "可尝试扩大时间范围或刷新。"
+
+msgid "Unresolvable traffic (DoH/ECH, undecrypted QUIC) is counted separately"
+msgstr "不可解析流量（DoH/ECH、未解密 QUIC）单独计数"
+
+msgid "%s / %s records (%s%%)"
+msgstr "%s / %s 条（%s%%）"
+
+msgid "Oldest records are overwritten when the ring is full"
+msgstr "环形缓冲写满后将覆盖最早记录"
+
+msgid "Dropped records detected: sampling or the audit ring is overloaded"
+msgstr "检测到丢弃记录：采样或环形缓冲已过载"
+
+msgid "Kernel audit interface is not available; the engine cannot collect records"
+msgstr "内核审计接口不可用，引擎无法采集记录"
+
+msgid "View audit log"
+msgstr "查看审计日志"
+
+msgid "Sampled"
+msgstr "已采样"
+
+msgid "In ring"
+msgstr "环内记录"
+
+msgid "Click an entry to filter the audit log"
+msgstr "点击条目可按该条件筛选审计日志"
+
+msgid "Search domain, application, IP, MAC or port"
+msgstr "搜索域名、应用、IP、MAC 或端口"
+
+msgid "All LAN devices"
+msgstr "全部局域网终端"
+
+msgid "All engines"
+msgstr "全部识别引擎"
+
+msgid "All time"
+msgstr "全部时间"
+
+msgid "Last 15 minutes"
+msgstr "最近 15 分钟"
+
+msgid "Last hour"
+msgstr "最近 1 小时"
+
+msgid "Last 6 hours"
+msgstr "最近 6 小时"
+
+msgid "Total %s records"
+msgstr "共 %s 条"
+
+msgid "Last update: %s"
+msgstr "最后更新：%s"
+
+msgid "Export CSV"
+msgstr "导出 CSV"
+
+msgid "Export current page"
+msgstr "导出当前页"
+
+msgid "Exporting…"
+msgstr "正在导出…"
+
+msgid "Exported %s records"
+msgstr "已导出 %s 条记录"
+
+msgid "No records match the current filters"
+msgstr "当前筛选条件下没有记录"
+
+msgid "Export failed: %s"
+msgstr "导出失败：%s"
+
+msgid "Clear audit buffer"
+msgstr "清空审计缓冲"
+
+msgid "Reset filters"
+msgstr "重置筛选"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "LAN endpoint"
+msgstr "局域网终端"
+
+msgid "Application / group"
+msgstr "应用 / 分组"
+
+msgid "Domain (SNI / Host)"
+msgstr "访问域名（SNI / Host）"
+
+msgid "Remote address"
+msgstr "远端地址"
+
+msgid "Engine"
+msgstr "识别引擎"
+
+msgid "Flags"
+msgstr "标记"
+
+msgid "No audit records match the current filters"
+msgstr "当前筛选条件下暂无审计记录"
+
+msgid "Generate HTTPS, HTTP or DNS traffic and records will appear here automatically"
+msgstr "产生 HTTPS、HTTP 或 DNS 流量后，记录会自动出现在这里"
+
+msgid "The audit ring is empty"
+msgstr "审计环形缓冲为空"
+
+msgid "The engine is running but no auditable flow has been sampled yet"
+msgstr "引擎正在运行，但尚未采样到可审计的流量"
+
+msgid "Loading audit records…"
+msgstr "正在加载审计记录…"
+
+msgid "Failed to load audit records"
+msgstr "加载审计记录失败"
+
+msgid "%s new records"
+msgstr "%s 条新记录"
+
+msgid "Show latest"
+msgstr "查看最新"
+
+msgid "Rows per page"
+msgstr "每页条数"
+
+msgid "Page %s of %s"
+msgstr "第 %s / %s 页"
+
+msgid "Records %s-%s of %s"
+msgstr "第 %s-%s 条，共 %s 条"
+
+msgid "Previous"
+msgstr "上一页"
+
+msgid "Next"
+msgstr "下一页"
+
+msgid "Unknown group"
+msgstr "未知分组"
+
+msgid "Unclassified / domain visible"
+msgstr "未归类 / 仅域名可见"
+
+msgid "Unknown remote"
+msgstr "未知远端"
+
+msgid "IPv6 remote address is not recorded in P1 audit records (IPv4 only); the flow is still audited"
+msgstr "P1 审计记录未采集 IPv6 远端地址（仅 IPv4）；该连接仍会被审计"
+
+msgid "HTTP Host"
+msgstr "HTTP 域名"
+
+msgid "TLS SNI"
+msgstr "TLS SNI"
+
+msgid "DNS query"
+msgstr "DNS 解析"
+
+msgid "QUIC metadata"
+msgstr "QUIC 元数据"
+
+msgid "QUIC SNI"
+msgstr "QUIC SNI"
+
+msgid "Unidentified"
+msgstr "未识别"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Domain taken from the HTTP Host header"
+msgstr "域名来自 HTTP Host 头"
+
+msgid "Domain taken from the plaintext TLS ClientHello SNI"
+msgstr "域名来自 TLS ClientHello 明文 SNI"
+
+msgid "QNAME recorded from local DNS queries (60 s dedup)"
+msgstr "记录本地 DNS 查询的 QNAME（60 秒去重）"
+
+msgid "QUIC Initial metadata; payload is not decrypted, domain may be unavailable"
+msgstr "QUIC Initial 元数据；载荷未解密，域名可能不可用"
+
+msgid "QUIC v1/v2 Initial SNI decrypted (experimental); falls back to metadata when sampling/decryption fails"
+msgstr "QUIC Initial 元数据；载荷未解密，域名可能不可见"
+
+msgid "No plaintext feature matched this flow"
+msgstr "该流未命中任何明文特征"
+
+msgid "Backend did not report the engine or the value is not recognized"
+msgstr "后端未上报识别引擎，或取值无法识别"
+
+msgid "Metadata (not decrypted)"
+msgstr "元数据（未解密）"
+
+msgid "QUIC Initial metadata only; SNI was not decrypted for this record"
+msgstr "该记录仅有 QUIC Initial 元数据，SNI 未能解密"
+
+msgid "Domain not visible (encrypted DNS / ECH / undecrypted QUIC)"
+msgstr "域名不可见（加密 DNS / ECH / 未解密 QUIC）"
+
+msgid "HW offload"
+msgstr "硬件加速"
+
+msgid "IPv6 mapped"
+msgstr "IPv6 映射"
+
+msgid "DNS deduped"
+msgstr "DNS 去重"
+
+msgid "Truncated"
+msgstr "已截断"
+
+msgid "Forward"
+msgstr "转发"
+
+msgid "Audit"
+msgstr "审计"
+
+msgid "Drop"
+msgstr "丢弃"
+
+msgid "Unknown device"
+msgstr "未知设备"
+
+msgid "Filter by device"
+msgstr "按设备筛选"
+
+msgid "Search name / IP / MAC"
+msgstr "搜索设备、IP 或 MAC"
+
+msgid "%s devices"
+msgstr "%s 台设备"
+
+msgid "Audit entries"
+msgstr "审计条数"
+
+msgid "%s entries"
+msgstr "%s 条"
+
+msgid "Records in the audit ring"
+msgstr "审计环中的记录数"
+
+msgid "Last active"
+msgstr "最近活跃"
+
+msgid "Last audited traffic"
+msgstr "最近一条审计记录"
+
+msgid "active"
+msgstr "活跃"
+
+msgid "Hardware RX"
+msgstr "硬件接收"
+
+msgid "Hardware TX"
+msgstr "硬件发送"
+
+msgid "SQM read-only counter"
+msgstr "SQM 只读计数"
+
+msgid "RX %s / TX %s"
+msgstr "RX %s / TX %s"
+
+msgid "Packets: RX %s / TX %s"
+msgstr "报文：RX %s / TX %s"
+
+msgid "Queue %s"
+msgstr "队列 %s"
+
+msgid "Top applications for this device"
+msgstr "高频应用（次数）"
+
+msgid "Name, hits, bytes and POL2 queue"
+msgstr "名称、次数、字节与 POL2 队列"
+
+msgid "Top domains / SNI for this device"
+msgstr "高频域名 / SNI（次数）"
+
+msgid "Click a domain to filter the audit log"
+msgstr "点击域名跳转到审计日志并筛选"
+
+msgid "No domains recorded for this device"
+msgstr "该设备暂无域名记录"
+
+msgid "Hits"
+msgstr "次数"
+
+msgid "Bytes"
+msgstr "字节"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "Rename device"
+msgstr "重命名设备"
+
+msgid "Display name"
+msgstr "显示名称"
+
+msgid "The alias is stored by the audit daemon and shown in the log. Leave it empty to restore the default hostname."
+msgstr "别名由审计守护进程保存，并在审计日志中显示。留空可恢复默认主机名。"
+
+msgid "e.g. Living-room TV"
+msgstr "例如：客厅电视"
+
+msgid "Device renamed"
+msgstr "设备已重命名"
+
+msgid "Alias cleared; default hostname restored"
+msgstr "别名已清除，已恢复默认主机名"
+
+msgid "Rename failed: %s"
+msgstr "重命名失败：%s"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Select a device to view its profile"
+msgstr "在左侧选择设备以查看审计画像"
+
+msgid "No matching device"
+msgstr "没有匹配的设备"
+
+msgid "Try a different name, IP or MAC address."
+msgstr "请尝试其它名称、IP 或 MAC。"
+
+msgid "No device statistics yet"
+msgstr "该设备暂无审计记录"
+
+msgid "Devices appear after the audit engine records traffic."
+msgstr "该设备产生 HTTPS、HTTP 或 DNS 流量后会出现记录"
+
+msgid "The SQM statistics source is unavailable (read-only reuse). The audit log and audit counters are not affected."
+msgstr "SQM 统计源不可用（只读复用）；审计日志与审计统计不受影响。"
+
+msgid "Waiting for hardware stats"
+msgstr "硬件字节计数将在 P2 聚合中提供"
+
+msgid "Audit aggregation plus SQM read-only hardware counters; nothing is persisted by this page."
+msgstr "流量数据来自 NPU/POL2 硬件统计"
+
+msgid "Audit settings"
+msgstr "审计设置"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Enable hardware behavior audit engine"
+msgstr "启用硬件行为审计引擎"
+
+msgid "Record HTTP Host headers"
+msgstr "记录 HTTP Host 头"
+
+msgid "Record TLS SNI"
+msgstr "记录 TLS SNI"
+
+msgid "Record DNS queries (60 s dedup)"
+msgstr "记录 DNS 解析（60 秒去重）"
+
+msgid "Record QUIC Initial metadata"
+msgstr "记录 QUIC Initial 元数据"
+
+msgid "QUIC v1/v2 Initial SNI decryption (experimental)"
+msgstr "QUIC v1/v2 首包 SNI 解密（实验）"
+
+msgid "Experimental: needs the kernel sampling ring and libcrypto; may add a small CPU/memory cost."
+msgstr "实验特性：依赖内核采样环与 libcrypto，可能带来少量 CPU/内存开销。"
+
+msgid "Decrypts the first 2 UDP/443 packets of QUIC v1/v2 to extract SNI. On sampling/decryption failure it falls back to QUIC metadata (no domain); forwarding is not affected. Keep it off unless HTTP/3 domain auditing is required."
+msgstr "对 QUIC v1/v2 的 UDP/443 前 2 个包做 Initial 解密以提取 SNI。采样不足/解密失败时自动回退为 QUIC 元数据（不显示域名），不影响转发。仅在需要 HTTP/3 域名审计时建议开启。"
+
+msgid "The current firmware does not support QUIC SNI decryption; this option is hidden."
+msgstr "当前固件不支持 QUIC SNI 解密，该开关已隐藏。"
+
+msgid "Backend did not report this capability (read-only)"
+msgstr "后端未上报该能力（只读）"
+
+msgid "Hardware acceleration is disabled: software sampling may be slower and less complete"
+msgstr "硬件加速已关闭：软件采样可能更慢且覆盖不全"
+
+msgid "Refresh interval"
+msgstr "刷新间隔"
+
+msgid "5 seconds"
+msgstr "5 秒"
+
+msgid "10 seconds"
+msgstr "10 秒"
+
+msgid "30 seconds"
+msgstr "30 秒"
+
+msgid "Manual only"
+msgstr "仅手动"
+
+msgid "Applies to this browser page only"
+msgstr "仅对当前浏览器页面生效"
+
+msgid "Privacy"
+msgstr "隐私"
+
+msgid "Mask MAC addresses in exports"
+msgstr "导出时脱敏 MAC 地址"
+
+msgid "Mask IP addresses in exports"
+msgstr "导出时脱敏 IP 地址"
+
+msgid "Masking is applied by the audit service when exporting CSV"
+msgstr "脱敏由审计服务在生成 CSV 时执行"
+
+msgid "Ring buffer"
+msgstr "环形缓冲"
+
+msgid "Capacity"
+msgstr "容量"
+
+msgid "Used"
+msgstr "已使用"
+
+msgid "Dropped"
+msgstr "已丢弃"
+
+msgid "Clear all audit records? This cannot be undone."
+msgstr "确定清空全部审计记录？该操作不可撤销。"
+
+msgid "Audit buffer cleared"
+msgstr "审计缓冲已清空"
+
+msgid "Failed to clear buffer: %s"
+msgstr "清空缓冲失败：%s"
+
+msgid "Settings saved"
+msgstr "设置已保存"
+
+msgid "Failed to save settings: %s"
+msgstr "保存设置失败：%s"
+
+msgid "Some options require a service restart to take effect"
+msgstr "部分选项需要重启服务后生效"
+
+msgid "Audit service is not running: settings are read-only"
+msgstr "审计服务未运行：设置为只读"
+
+msgid "About"
+msgstr "关于"
+
+msgid "Backend version"
+msgstr "后端版本"
+
+msgid "Last update"
+msgstr "最近更新"
+
+msgid "Data source: NPU first-packet sampling + POL2 hardware counters. DoH/ECH domains cannot be resolved by design."
+msgstr "数据来源：NPU 首包采样 + POL2 硬件统计；DoH/ECH 域名在设计上无法解析。"
+
+msgid "Engine and collection"
+msgstr "引擎与采集"
+
+msgid "Audit service is not running. Built-in demo data is shown for development and screenshots only; it disappears automatically once zte-audit starts."
+msgstr "审计服务未运行。当前显示内置演示数据，仅用于开发与截图；zte-audit 启动后会自动消失。"
+
+msgid "Retry service"
+msgstr "重试服务"
+
+msgid "Hide demo data"
+msgstr "隐藏演示数据"
+
+msgid "Retry"
+msgstr "重试"
+
+msgid "Loading…"
+msgstr "加载中…"
+
+msgid "—"
+msgstr "—"
+
+msgid "Confirm"
+msgstr "确认"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "just now"
+msgstr "刚刚"
+
+msgid "%s s ago"
+msgstr "%s 秒前"
+
+msgid "%s min ago"
+msgstr "%s 分钟前"
+
+msgid "%s h ago"
+msgstr "%s 小时前"
+
+msgid "%s d ago"
+msgstr "%s 天前"
+
+msgid "History persistence"
+msgstr "历史持久化"
+
+msgid "Persist audit history to flash"
+msgstr "将审计历史持久化到闪存"
+
+msgid "Default off to protect NAND. When on, new audit records are appended as JSONL under /etc/zte-audit/history."
+msgstr "默认关闭以保护 NAND。开启后，新审计记录以 JSONL 追加写入 /etc/zte-audit/history。"
+
+msgid "Retention (days)"
+msgstr "保留天数"
+
+msgid "Daily files older than this are deleted (1–30 days)."
+msgstr "超过该天数的按日历史文件会被删除（1–30 天）。"
+
+msgid "Daily capacity (MiB)"
+msgstr "单日容量（MiB）"
+
+msgid "Hard cap for one day before records are dropped (1–128 MiB)."
+msgstr "单日文件达到该上限后丢弃新记录（1–128 MiB）。"
+
+msgid "Append-only, one fdatasync per batch (≤1 Hz); a power cut loses at most ~1 s. Enable only if history across reboots is needed."
+msgstr "仅追加，每批一次 fdatasync（≤1 Hz）；断电最多丢失约 1 秒。仅在需要跨重启历史时开启。"
+
+msgid "State"
+msgstr "状态"
+
+msgid "enabled"
+msgstr "已开启"
+
+msgid "Records written"
+msgstr "已写入记录"
+
+msgid "History files"
+msgstr "历史文件"
+
+msgid "Bytes written"
+msgstr "已写入字节"
+
+msgid "Dropped (capacity)"
+msgstr "丢弃（容量）"
+
+msgid "Write errors"
+msgstr "写入错误"
+
+msgid "Directory"
+msgstr "目录"
+
+msgid "Last persistence error"
+msgstr "最近持久化错误"
+
+msgid "Domain coverage"
+msgstr "域名覆盖率"
+
+msgid "%s of %s records with a visible domain/SNI"
+msgstr "%s / %s 条记录包含可见域名/SNI"
+
+msgid "QUIC decoded"
+msgstr "QUIC 解出率"
+
+msgid "%s / %s samples · %s failed"
+msgstr "%s / %s 个采样 · %s 个失败"
+
+msgid "No QUIC samples yet"
+msgstr "暂无 QUIC 采样"
+
+msgid "Visibility / blind spots"
+msgstr "可见性与盲区"
+
+msgid "DoH/DoT/DoQ contents and the inner ECH SNI are not decrypted by design; domain coverage counts only records with a visible domain/SNI. QUIC decoded = successfully decoded Initial SNI / sampled packets; failures fall back to metadata and do not affect forwarding. In pure L2 bridge mode traffic bypasses L3 nf_flow_table, so the audit list can stay empty."
+msgstr "DoH/DoT/DoQ 内容与 ECH 内层 SNI 按设计不解密；域名覆盖率只统计包含可见域名/SNI 的记录。QUIC 解出率 = 成功解码 Initial SNI / 采样包数，失败时回退到元数据，不影响转发。纯 L2 桥接模式下流量不经过 L3 nf_flow_table，审计列表可能为空。"

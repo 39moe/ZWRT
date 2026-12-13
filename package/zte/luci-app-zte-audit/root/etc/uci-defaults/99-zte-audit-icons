@@ -1,0 +1,23 @@
+#!/bin/sh
+# Optional application icon pack for luci-app-zte-audit.
+#
+# The icon pack is NOT the SQM/OAF rule database: it is only the small
+# ZOAF v3 "sprite.webp + apps.json" icon section extracted from the user's
+# oaf.db / v3.db by tools/extract-oaf-icons.py.  SQM rules are never applied
+# to the audit subsystem.
+#
+# Two supported sources:
+#   1. luci-app-zte-sqm / zte-core extracts the pack to /tmp/run/sqm-npu-icons
+#      and exposes it as /luci-static/resources/zte-sqm-icons (audit's second
+#      endpoint).
+#   2. standalone audit: put the extracted pack into /etc/zte-audit/icons/
+#      (two files, sprite.webp + apps.json); /etc/init.d/zte-audit copies it
+#      to /tmp/run/zte-audit-icons on start.
+#
+# No icon assets are shipped in the firmware/repository: without a pack the
+# path is empty and the UI silently falls back to text.
+[ -e /www/luci-static/resources/zte-audit-icons ] || {
+	mkdir -p /www/luci-static/resources
+	ln -sfn /tmp/run/zte-audit-icons /www/luci-static/resources/zte-audit-icons
+}
+exit 0

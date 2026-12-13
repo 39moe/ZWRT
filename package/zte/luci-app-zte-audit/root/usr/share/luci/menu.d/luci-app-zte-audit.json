@@ -1,0 +1,13 @@
+{
+	"admin/network/zte-audit": {
+		"title": "Network Behavior Audit",
+		"order": 59,
+		"action": {
+			"type": "view",
+			"path": "network/zte-audit-v2"
+		},
+		"depends": {
+			"acl": [ "luci-app-zte-audit" ]
+		}
+	}
+}
