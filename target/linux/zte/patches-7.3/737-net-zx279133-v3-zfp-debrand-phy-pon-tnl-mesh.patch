@@ -8031,3 +8031,110 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	 * PC 7304 trap62 reason=0x17 on PKT_TYPE_NORMAL).
  	 */
  	writel(ZTE_WOE_RX_SWAP_DEFAULT, w->base + ZX133_WOE_RX_BITMAP_EN);
+--- a/drivers/net/ethernet/zte/zx279133.h
++++ b/drivers/net/ethernet/zte/zx279133.h
+@@ -1772,7 +1772,8 @@
+ int zx279133_tun_apply_cmd(struct zx279133_eth *eth, const char *buf,
+ 			   size_t count);
+ int zx279133_tun_apply_cmd_rtnl(struct zx279133_eth *eth, const char *buf,
+-				size_t count);
++				size_t count,
++				struct zx279133_tun_ctx **sync_old_out);
+ void zx279133_tun_schedule_refresh(struct zx279133_eth *eth);
+ int zx279133_ppu_sqm_hooks_set(struct zx279133_eth *eth, bool arm);
+ int zx279133_np_sqm_runtime_sync(struct zx279133_eth *eth, bool enabled);
+--- a/drivers/net/ethernet/zte/zx279133-main.c
++++ b/drivers/net/ethernet/zte/zx279133-main.c
+@@ -1196,7 +1196,8 @@
+ }
+ 
+ int zx279133_tun_apply_cmd_rtnl(struct zx279133_eth *eth, const char *buf,
+-				size_t count)
++				size_t count,
++				struct zx279133_tun_ctx **sync_old_out)
+ {
+ 	struct zx279133_tun_ctx *sync_old = NULL;
+ 	struct zx279133_tun_cfg next_cfg;
+@@ -1205,6 +1206,8 @@
+ 	int ret = 0;
+ 
+ 	ASSERT_RTNL();
++	if (sync_old_out)
++		*sync_old_out = NULL;
+ 	if (!eth)
+ 		return -ENODEV;
+ 	if (eth->is_zx279132)
+@@ -1366,23 +1369,30 @@
+ 					  next_cfg.enabled ? NULL : &sync_old);
+ out_unlock:
+ 	mutex_unlock(&eth->datapath_lock);
+-	if (sync_old) {
++out_free:
++	kfree(text);
++	if (sync_old_out) {
++		*sync_old_out = sync_old;
++	} else if (sync_old) {
+ 		synchronize_rcu();
+ 		kfree(sync_old);
+ 	}
+-out_free:
+-	kfree(text);
+ 	return ret;
+ }
+ 
+ int zx279133_tun_apply_cmd(struct zx279133_eth *eth, const char *buf,
+ 			   size_t count)
+ {
++	struct zx279133_tun_ctx *sync_old = NULL;
+ 	int ret;
+ 
+ 	rtnl_lock();
+-	ret = zx279133_tun_apply_cmd_rtnl(eth, buf, count);
++	ret = zx279133_tun_apply_cmd_rtnl(eth, buf, count, &sync_old);
+ 	rtnl_unlock();
++	if (sync_old) {
++		synchronize_rcu();
++		kfree(sync_old);
++	}
+ 	return ret;
+ }
+ 
+--- a/drivers/net/ethernet/zte/zx279133-offload-api.c
++++ b/drivers/net/ethernet/zte/zx279133-offload-api.c
+@@ -3997,6 +3997,7 @@
+ {
+ 	struct zx279133_eth *eth;
+ 	struct zx279133_tun_ctx *ctx;
++	struct zx279133_tun_ctx *sync_old = NULL;
+ 	unsigned int g, start;
+ 	u64 xmit_pkts = 0, xmit_bytes = 0, csum_valid = 0;
+ 	u64 route_hits = 0, bypass_hits = 0, ring_drops = 0, fallbacks = 0;
+@@ -4030,12 +4031,16 @@
+ 			kfree(kcmd);
+ 			return -ENODEV;
+ 		}
+-		ret = zx279133_tun_apply_cmd_rtnl(eth, kcmd, clen);
++		ret = zx279133_tun_apply_cmd_rtnl(eth, kcmd, clen, &sync_old);
+ 		rtnl_unlock();
+ 		memzero_explicit(kcmd, clen);
+ 		kfree(kcmd);
+ 		if (ret) {
+ 			mutex_unlock(&np->access);
++			if (sync_old) {
++				synchronize_rcu();
++				kfree(sync_old);
++			}
+ 			return ret;
+ 		}
+ 	} else if (req->op == ZTE_NPU_TUN_OP_GET) {
+@@ -4095,6 +4100,10 @@
+ 	rcu_read_unlock();
+ 	mutex_unlock(&eth->datapath_lock);
+ 	mutex_unlock(&np->access);
++	if (sync_old) {
++		synchronize_rcu();
++		kfree(sync_old);
++	}
+ 	return 0;
+ }
+ EXPORT_SYMBOL_GPL(zte_nppt_tun_op);
