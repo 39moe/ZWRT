@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-pon-tools
 PKG_VERSION:=2.1
-PKG_RELEASE:=33
+PKG_RELEASE:=34
 PKG_FILE_DEPENDS:=$(CURDIR)/files
 PKG_LICENSE:=GPL-2.0-only
 
