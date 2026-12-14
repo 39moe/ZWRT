@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-pon-tools
 PKG_VERSION:=3.0
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 PKG_FILE_DEPENDS:=$(CURDIR)/files $(CURDIR)/src
 PKG_LICENSE:=GPL-2.0-only
 
@@ -53,6 +53,7 @@ define Package/zte-pon-tools/install
 	$(INSTALL_BIN) ./files/12-zte-pon-mac $(1)/etc/uci-defaults/12_zte-pon-mac
 	$(INSTALL_BIN) ./files/99-zte-onu-network $(1)/etc/uci-defaults/99-zte-onu-network
 	$(INSTALL_DATA) ./files/99_09_zte_onu_diag $(1)/lib/preinit/99_09_zte_onu_diag
+	$(INSTALL_DATA) ./files/82_zte_pon_optical_gate $(1)/lib/preinit/82_zte_pon_optical_gate
 	$(INSTALL_BIN) ./files/zte-onu-diag $(1)/usr/bin/zte-onu-diag
 	$(INSTALL_BIN) ./files/zte-pon-debug $(1)/usr/sbin/zte-pon-debug
 	$(INSTALL_BIN) ./files/zte-onu-bridge-test $(1)/usr/sbin/zte-onu-bridge-test

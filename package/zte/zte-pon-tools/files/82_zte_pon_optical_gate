@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Persistent PON optical module master switch (preinit gate).
+#
+# kmodloader autoloads npu-pon from /etc/modules.d/32-zte-npu-pon before
+# /etc/init.d/zte-pond (S45) runs, so the pon.main checks in zte-pond cannot
+# prevent the driver probe from enabling the optical transmitter.  Rewrite the
+# autoload line before kmodloader runs:
+#
+#   - optical off (pon.main.enabled=0 or pon.main.optical_enabled=0):
+#     load npu-pon with disable_tx=1 so the laser/TX stays off;
+#   - optical on: drop any stale disable_tx= argument again, keeping an
+#     existing initial_mode=... argument intact.
+#
+# This hook runs after mount_root (overlay mounted) and after config_generate,
+# i.e. /etc/config/pon is the persistent config and the modules.d rewrite lands
+# in the overlay before /etc/init.d/boot invokes /sbin/kmodloader.
+# A missing config or missing/empty option means the historical default
+# (enabled), so upgrading an old /etc/config/pon cannot cut the optical link.
+
+ZTE_PON_OPTICAL_CFG=/etc/config/pon
+ZTE_PON_OPTICAL_MOD_FILE=/etc/modules.d/32-zte-npu-pon
+
+zte_pon_optical_uci_get() {
+	local val=""
+
+	val="$(/sbin/uci -q get "$1" 2>/dev/null)" || val=""
+	printf '%s' "$val"
+}
+
+zte_pon_optical_off() {
+	local enabled optical
+
+	# No persistent config (initramfs/failsafe/first boot): keep default on.
+	[ -f "$ZTE_PON_OPTICAL_CFG" ] || return 1
+	enabled="$(zte_pon_optical_uci_get pon.main.enabled)"
+	optical="$(zte_pon_optical_uci_get pon.main.optical_enabled)"
+	[ "${enabled:-1}" = "0" ] && return 0
+	[ "${optical:-1}" = "0" ] && return 0
+	return 1
+}
+
+zte_pon_optical_mode_arg() {
+	local line="$1" arg=""
+
+	arg="$(printf '%s\n' "$line" | \
+		sed -n 's/.*[[:space:]]\(initial_mode=[^[:space:]]*\).*/\1/p')"
+	[ -n "$arg" ] && printf '%s\n' "$arg"
+}
+
+zte_pon_optical_write() {
+	local want="$1" tmp="${ZTE_PON_OPTICAL_MOD_FILE}.tmp" cur=""
+
+	cur="$(head -n 1 "$ZTE_PON_OPTICAL_MOD_FILE" 2>/dev/null)" || cur=""
+	[ "$cur" = "$want" ] && return 0
+	if ( printf '%s\n' "$want" > "$tmp" &&
+	     mv -f "$tmp" "$ZTE_PON_OPTICAL_MOD_FILE" ) 2>/dev/null; then
+		if [ -w /dev/kmsg ]; then
+			{
+				echo "zte-pon-optical: npu-pon autoload line set to '$want'" > /dev/kmsg
+			} 2>/dev/null || true
+		fi
+		return 0
+	fi
+	rm -f "$tmp" 2>/dev/null || true
+}
+
+zte_pon_optical_apply() {
+	local line="" mode_arg="" want="" new=""
+
+	[ -f "$ZTE_PON_OPTICAL_MOD_FILE" ] || return 0
+	line="$(head -n 1 "$ZTE_PON_OPTICAL_MOD_FILE" 2>/dev/null)" || line=""
+
+	if zte_pon_optical_off; then
+		mode_arg="$(zte_pon_optical_mode_arg "$line")"
+		want="npu-pon"
+		[ -n "$mode_arg" ] && want="$want $mode_arg"
+		zte_pon_optical_write "$want disable_tx=1"
+		return 0
+	fi
+
+	case " $line " in
+		*" disable_tx="*) ;;
+		*) return 0 ;;
+	esac
+	new="$(printf '%s\n' "$line" | \
+		sed -e 's/[[:space:]][[:space:]]*disable_tx=[^[:space:]]*//g' \
+		    -e 's/disable_tx=[^[:space:]]*[[:space:]]*//g' \
+		    -e 's/[[:space:]][[:space:]]*/ /g' \
+		    -e 's/[[:space:]]*$//')"
+	[ -n "$new" ] && zte_pon_optical_write "$new"
+}
+
+zte_pon_optical_preinit() {
+	zte_pon_optical_apply
+}
+
+boot_hook_add preinit_main zte_pon_optical_preinit

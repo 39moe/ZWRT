@@ -462,6 +462,12 @@ msgstr "启用 PON 光口子系统"
 msgid "Turn off to stop zte-pond and power down the optical TX laser."
 msgstr "关闭后将停止 zte-pond 守护进程并关断激光器发射。"
 
+msgid "Optical Module Master Switch"
+msgstr "光模块总开关"
+
+msgid "Master switch for the optical module. When off, the optical TX laser is kept off across reboots and zte-pond is not started. Takes effect on Save & Apply; default on."
+msgstr "关闭后发射激光器保持关断（重启后不会自动开启），且不启动 zte-pond 守护进程；保存并应用后生效，默认开启。"
+
 msgid "PON Operating Mode"
 msgstr "PON 工作制式"
 

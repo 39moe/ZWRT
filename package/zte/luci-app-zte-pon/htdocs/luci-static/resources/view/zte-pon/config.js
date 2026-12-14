@@ -275,6 +275,7 @@ return view.extend({
 	},
 
 	buildFactoryStrip: function(data) {
+		var self = this;
 		var fac = (data && data.factory) || {};
 		var netdevs = (data && data.netdevs) || {};
 		var ponName = (netdevs.pon && netdevs.pon.name) || 'pon';
@@ -307,15 +308,13 @@ return view.extend({
 						'click': function(ev) {
 							var btn = ev.currentTarget;
 							btn.disabled = true;
-							api.execMgr('apply').then(function() {
-								api.notify('info', _('Current PON configuration applied to kernel and zte-pond.'));
-							}).catch(function(err) {
-								api.notify('error', _('Apply failed: %s').format(err && err.message ? err.message : String(err)));
-							}).then(function() {
+							/* Commit the edited UCI values before applying, otherwise
+							 * Apply Now would apply the old /etc/config/pon. */
+							self.handleSaveApply(ev).then(function() {
 								btn.disabled = false;
 							});
 						}
-					}, _('Apply Now'))
+					}, _('Save & Apply'))
 				])
 			]),
 			E('div', { 'class': 'zpon-hero-stats' }, [
@@ -390,6 +389,11 @@ return view.extend({
 		/* Tab 1: Link & Hardware */
 		o = s.taboption('general', form.Flag, 'enabled', _('Enable PON Subsystem'),
 			_('Turn off to stop zte-pond and power down the optical TX laser.'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.taboption('general', form.Flag, 'optical_enabled', _('Optical Module Master Switch'),
+			_('Master switch for the optical module. When off, the optical TX laser is kept off across reboots and zte-pond is not started. Takes effect on Save & Apply; default on.'));
 		o.default = '1';
 		o.rmempty = false;
 

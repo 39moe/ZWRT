@@ -649,7 +649,7 @@ driver_current_pon_mode() {
 }
 
 apply_pon() {
-	local action="$1" force_reinit="$2" enabled auto_cal pon_dev=""
+	local action="$1" force_reinit="$2" enabled optical auto_cal pon_dev=""
 	local old_mac="" new_mac="" net_migrated=0
 	local raw_mode="" want_mode="" drv_mode="" mode_switch=0
 
@@ -663,13 +663,16 @@ apply_pon() {
 	fi
 
 	enabled="$(uci -q get pon.main.enabled || echo 1)"
+	optical="$(uci -q get pon.main.optical_enabled || echo 1)"
 	auto_cal="$(uci -q get pon.main.auto_calibrate || echo 1)"
 	pon_dev="$(find_pon_netdev 2>/dev/null || true)"
 	if [ -n "$pon_dev" ] && migrate_legacy_pon_mac "$pon_dev"; then
 		net_migrated=1
 	fi
 
-	if [ "$enabled" = "0" ]; then
+	# Optical master switch: never call zte-ponctl apply (which briefly clears
+	# the driver's disabled state) while the optical module must stay dark.
+	if [ "$enabled" = "0" ] || [ "$optical" = "0" ]; then
 		[ -x /etc/init.d/zte-pond ] && /etc/init.d/zte-pond stop 2>/dev/null || true
 		[ -n "$pon_dev" ] && ip link set dev "$pon_dev" down 2>/dev/null || true
 		[ -c /dev/zte-pon ] && /usr/sbin/zte-ponctl stop 2>/dev/null || true

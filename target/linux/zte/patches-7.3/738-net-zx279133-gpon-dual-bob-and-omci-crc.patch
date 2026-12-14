@@ -1937,3 +1937,42 @@ zte_gpon.ko and np.ko:
  			 (eth->uopc_saved[14] & ~BIT(0)),
  	       eth->base + ZX279133_UOPC_GAP_MODE);
  
+--- a/drivers/net/ethernet/zte/zx279133-pon.c
++++ b/drivers/net/ethernet/zte/zx279133-pon.c
+@@ -137,6 +137,11 @@
+ MODULE_PARM_DESC(epon_stall_recovery,
+ 		 "Enable EPON/10G-EPON offline MPCP stall L1/L2 auto-recovery (default true)");
+ 
++static bool disable_tx;
++module_param(disable_tx, bool, 0444);
++MODULE_PARM_DESC(disable_tx,
++		 "Keep PON TX laser off at boot until userspace enables it");
++
+ static __maybe_unused const char *zx279133_pon_rx_mode_name(uint mode)
+ {
+ 	return mode ? "pon_lp_legacy" : "idm_native";
+@@ -8761,7 +8766,8 @@
+ 		pon->has_gpon_serdes_a0 = true;
+ 
+ 	pon->txp = devm_gpiod_get_optional(dev, "txp",
+-		pon->defer_tx_until_configured ? GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
++		(pon->defer_tx_until_configured || disable_tx) ?
++		GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(pon->txp))
+ 		return dev_err_probe(dev, PTR_ERR(pon->txp),
+ 				     "cannot request TX power GPIO\n");
+@@ -8862,8 +8868,13 @@
+ 	pon->last_loid_auth_status = 0xff;
+ 	INIT_DELAYED_WORK(&pon->pon_work, zx279133_pon_work_fn);
+ 
++	/* disable_tx: hold TX off until userspace runs zte-ponctl apply */
++	if (disable_tx)
++		pon->disabled = true;
++
+ 	/* Keep laser & upstream SN silent until real board SN is configured */
+-	zx279133_pon_set_tx_power(pon, !pon->defer_tx_until_configured);
++	zx279133_pon_set_tx_power(pon, !pon->defer_tx_until_configured &&
++				  !disable_tx);
+ 
+ 	ndev = alloc_etherdev_mqs(sizeof(struct zx279133_pon *),
+ 				  ZX279133_CPU_TX_QUEUES,

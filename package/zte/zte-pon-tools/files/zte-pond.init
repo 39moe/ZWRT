@@ -103,6 +103,29 @@ has_pon_hardware() {
 	find_pon_netdev >/dev/null 2>&1
 }
 
+# PON optical master switch: both the PON subsystem switch (enabled) and the
+# optical module switch (optical_enabled) must be on for TX/laser activity.
+# Missing/empty options keep the historical default (enabled).
+pon_optical_on() {
+	local enabled="$1" optical="$2"
+
+	[ "${enabled:-1}" = "0" ] && return 1
+	[ "${optical:-1}" = "0" ] && return 1
+	return 0
+}
+
+# Keep the optical transmitter off: drop the PON netdev and cut laser power.
+pon_optical_quiesce() {
+	local pon_dev="$1"
+
+	if [ -n "$pon_dev" ] && [ -d "/sys/class/net/$pon_dev" ]; then
+		ip link set dev "$pon_dev" down >/dev/null 2>&1 || true
+	fi
+	if [ -c /dev/zte-pon ] && [ -x /usr/sbin/zte-ponctl ]; then
+		/usr/sbin/zte-ponctl stop >/dev/null 2>&1 || true
+	fi
+}
+
 migrate_pon_mac_to_network() {
 	local pon_dev="$1" raw_mac="$2" hex="" norm_mac="" sec pon_sec="" pon_cur="" new_sec
 
@@ -353,24 +376,28 @@ ensure_bosa_calibration() {
 }
 
 start_service() {
-	local enabled pon_dev
+	local enabled optical pon_dev
 
 	# Pure-Ethernet routers without PON DT node skip silently
 	has_pon_hardware || return 0
 
 	migrate_legacy_pon_uci
 
+	# Check the optical master switch before npu-pon is probed: preinit has
+	# already appended disable_tx=1 to the autoload line, this also covers a
+	# runtime reload after the switch was turned off.
+	enabled="$(uci -q get pon.main.enabled || echo 1)"
+	optical="$(uci -q get pon.main.optical_enabled || echo 1)"
+	if ! pon_optical_on "$enabled" "$optical"; then
+		pon_optical_quiesce "$(find_pon_netdev 2>/dev/null || echo pon)"
+		return 0
+	fi
+
 	if [ ! -c /dev/zte-pon ]; then
 		modprobe npu-pon >/dev/null 2>&1 || true
 	fi
 
 	pon_dev="$(find_pon_netdev 2>/dev/null || echo pon)"
-	enabled="$(uci -q get pon.main.enabled || echo 1)"
-	if [ "$enabled" = "0" ]; then
-		[ -d "/sys/class/net/$pon_dev" ] && ip link set dev "$pon_dev" down >/dev/null 2>&1 || true
-		[ -x /usr/sbin/zte-ponctl ] && /usr/sbin/zte-ponctl stop >/dev/null 2>&1 || true
-		return 0
-	fi
 
 	if [ -e /sys/firmware/devicetree/base/soc/ethernet@19000000/pon/zte,defer-tx-until-configured ] || \
 	   [ -e /proc/device-tree/soc/ethernet@19000000/pon/zte,defer-tx-until-configured ]; then
@@ -423,28 +450,28 @@ start_service() {
 }
 
 stop_service() {
-	local enabled pon_dev
+	local enabled optical pon_dev
 
 	has_pon_hardware || return 0
 	enabled="$(uci -q get pon.main.enabled || echo 1)"
-	if [ "$enabled" = "0" ]; then
+	optical="$(uci -q get pon.main.optical_enabled || echo 1)"
+	if ! pon_optical_on "$enabled" "$optical"; then
 		pon_dev="$(find_pon_netdev 2>/dev/null || echo pon)"
-		[ -d "/sys/class/net/$pon_dev" ] && ip link set dev "$pon_dev" down >/dev/null 2>&1 || true
-		[ -x /usr/sbin/zte-ponctl ] && /usr/sbin/zte-ponctl stop >/dev/null 2>&1 || true
+		pon_optical_quiesce "$pon_dev"
 	fi
 }
 
 reload_service() {
-	local enabled pon_dev
+	local enabled optical pon_dev
 
 	has_pon_hardware || return 0
 	migrate_legacy_pon_uci
 	pon_dev="$(find_pon_netdev 2>/dev/null || echo pon)"
 	enabled="$(uci -q get pon.main.enabled || echo 1)"
-	if [ "$enabled" = "0" ]; then
+	optical="$(uci -q get pon.main.optical_enabled || echo 1)"
+	if ! pon_optical_on "$enabled" "$optical"; then
 		stop
-		[ -d "/sys/class/net/$pon_dev" ] && ip link set dev "$pon_dev" down >/dev/null 2>&1 || true
-		[ -x /usr/sbin/zte-ponctl ] && /usr/sbin/zte-ponctl stop >/dev/null 2>&1 || true
+		pon_optical_quiesce "$pon_dev"
 		return 0
 	fi
 	prepare_pon_mode_switch "$pon_dev"
