@@ -16,6 +16,7 @@ on:
           - zte_g7615
           - star_sg350h
           - zte_zxslc-sr1010
+          - zte_f7005mv3
       with_iptv:
         description: '选装 luci-app-zte-iptv'
         required: false
