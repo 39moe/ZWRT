@@ -1,12 +1,8 @@
 name: Build ZWRT Firmware (G7615AV5 + MaoFan)
-
-# 每次运行都拉取 fxfall/ZWRT 上游 master 最新代码，不叠加旧 SQM 用户态。
-# 选装 luci-app-zte-iptv、luci-app-lumen 与 MaoFan 主题。
-
 on:
   workflow_dispatch:
     inputs:
-       upstream_branch:
+      upstream_branch:
         description: '上游分支'
         required: true
         default: 'next'
@@ -14,19 +10,17 @@ on:
         options:
           - 'next'
           - 'master'
-          # 如有其他分支，在此追加
       device:
         description: '目标机型'
         required: true
-        default: zte_g7615av5
+        default: 'zte_g7615av5'
         type: choice
-        
         options:
-          - zte_g7615av5
-          - zte_g7615
-          - star_sg350h
-          - zte_zxslc-sr1010
-          - zte_f7005mv3
+          - 'zte_g7615av5'
+          - 'zte_g7615'
+          - 'star_sg350h'
+          - 'zte_zxslc-sr1010'
+          - 'zte_f7005mv3'
       with_iptv:
         description: '选装 luci-app-zte-iptv'
         required: false
