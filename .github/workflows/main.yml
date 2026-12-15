@@ -6,11 +6,21 @@ name: Build ZWRT Firmware (G7615AV5 + MaoFan)
 on:
   workflow_dispatch:
     inputs:
+       upstream_branch:
+        description: '上游分支'
+        required: true
+        default: 'next'
+        type: choice
+        options:
+          - 'next'
+          - 'master'
+          # 如有其他分支，在此追加
       device:
         description: '目标机型'
         required: true
         default: zte_g7615av5
         type: choice
+        
         options:
           - zte_g7615av5
           - zte_g7615
