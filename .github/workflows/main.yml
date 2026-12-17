@@ -59,6 +59,7 @@ concurrency:
 env:
   TZ: Asia/Shanghai
   UPSTREAM_REPO: https://github.com/fxfall/ZWRT.git
+  UPSTREAM_BRANCH: ${{ github.event.inputs.upstream_branch || 'next' }}
   DEVICE: ${{ github.event.inputs.device || 'zte_g7615av5' }}
   WITH_INITRAMFS: ${{ github.event.inputs.with_initramfs || 'false' }}
   WITH_IPTV: ${{ github.event.inputs.with_iptv || 'true' }}
@@ -119,29 +120,45 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -e
+          set -euo pipefail
+          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+          git config --global advice.detachedHead false
+          export GIT_TERMINAL_PROMPT=0
+
+          BRANCH="${UPSTREAM_BRANCH}"
+          echo ">>> 使用上游分支: ${BRANCH}"
+
           git remote remove upstream 2>/dev/null || true
           git remote add upstream "${UPSTREAM_REPO}"
-          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
-          # 每次只拉上游 master 最新一条，不保留历史，保证每次都是最新代码
-          git fetch --no-tags --depth 1 upstream master
-          git checkout -f upstream/master
+
+          # 1) 只拉目标分支最新 1 条，不保留历史
+          git fetch --no-tags --depth 1 upstream "${BRANCH}"
+
+          # 2) 彻底清理工作区（-f 只覆盖 tracked 文件，必须加 -x/-d 清 untracked/ignored）
+          git checkout -f -B build "FETCH_HEAD"
+          git clean -fdx -e .ccache          # 保留 ccache 目录
+
+          # 3) 记录基线
           {
             echo "sha=$(git rev-parse HEAD)"
             echo "short=$(git rev-parse --short HEAD)"
             echo "commit_date=$(git log -1 --format=%cd --date=short)"
+            echo "branch=${BRANCH}"
           } >> "$GITHUB_OUTPUT"
-          echo "--- 源码基线（上游 master 最新）---"
+
+          echo "--- 源码基线（上游 ${BRANCH} 最新）---"
           git log -1 --format='%H%n%ad%n%s'
+          echo "当前分支: $(git branch --show-current)"
+          echo "当前 HEAD: $(git rev-parse HEAD)"
 
       - name: Restore ccache
         continue-on-error: true
         uses: actions/cache@v4
         with:
           path: .ccache
-          key: ccache-v2-${{ env.DEVICE }}-${{ hashFiles('feeds.conf.default', 'target/linux/zte/**', 'package/zte/**') }}-${{ github.run_id }}
+          key: ccache-v2-${{ env.DEVICE }}-${{ steps.base.outputs.short }}-${{ github.run_id }}
           restore-keys: |
-            ccache-v2-${{ env.DEVICE }}-${{ hashFiles('feeds.conf.default', 'target/linux/zte/**', 'package/zte/**') }}-
+            ccache-v2-${{ env.DEVICE }}-${{ steps.base.outputs.short }}-
             ccache-v2-${{ env.DEVICE }}-
 
       - name: Restore toolchain and host tools
@@ -152,9 +169,9 @@ jobs:
             staging_dir
             build_dir/host
             build_dir/toolchain-*
-          key: toolchain-v1-${{ env.DEVICE }}-${{ hashFiles('feeds.conf.default', 'target/linux/zte/**', 'package/zte/**') }}
+          key: toolchain-v2-${{ env.DEVICE }}-${{ steps.base.outputs.short }}
           restore-keys: |
-            toolchain-v1-${{ env.DEVICE }}-
+            toolchain-v2-${{ env.DEVICE }}-
 
       # 在 feeds install 之前克隆 MaoFan 主题源码到 package/ 目录
       - name: Clone MaoFan Theme
@@ -285,7 +302,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dl
-          key: dl-v2-${{ env.DEVICE }}-${{ hashFiles('feeds.conf.default', 'package/zte/**') }}
+          key: dl-v2-${{ env.DEVICE }}-${{ steps.base.outputs.short }}
           restore-keys: |
             dl-v2-${{ env.DEVICE }}-
 
@@ -379,6 +396,7 @@ jobs:
           BUILD_DATE: ${{ steps.date.outputs.date }}
           BASE_SHA: ${{ steps.base.outputs.short }}
           BASE_DATE: ${{ steps.base.outputs.commit_date }}
+          BRANCH: ${{ steps.base.outputs.branch }}
         run: |
           set -e
           cd "${GITHUB_WORKSPACE}/release"
@@ -394,7 +412,7 @@ jobs:
 
           MIX_TABLE="| 项目 | 内容 |
           | --- | --- |
-          | 源码基线 | 上游 master 最新（\`${BASE_SHA}\`，${BASE_DATE}） |
+          | 源码分支 | 上游 ${BRANCH} 最新（\`${BASE_SHA}\`，${BASE_DATE}） |
           | SQM 用户态 | 未叠加，使用上游最新 |"
 
           gh release create "zwrt-${DEVICE}-${STAMP}" \
