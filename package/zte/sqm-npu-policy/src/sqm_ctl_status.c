@@ -9,7 +9,7 @@ static void read_proc_sqm_v6_ext(uint64_t *quic_sni_out,
 
 	*quic_sni_out = 0ULL;
 	memset(pcq_kbps_out, 0, sizeof(uint64_t) * 4U);
-	fp = fopen(zc_rel_path("/proc/net/nf_flowtable_sqm", rel, sizeof(rel)), "r");
+	fp = fopen(zc_rel_path("/proc/net/nf_sqm_learn", rel, sizeof(rel)), "r");
 	if (!fp)
 		return;
 	for (int ln = 0; ln < 4 && fgets(line, sizeof(line), fp); ln++) {

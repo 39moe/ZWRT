@@ -877,16 +877,12 @@ static uint8_t parse_u8_mask_str(const char *s, uint8_t fallback)
 static uint8_t resolve_strict_mask_uci(const struct zc_uci_sec *wan, bool is_smart)
 {
 	const char *sm;
-	uint8_t mask;
 
 	if (!is_smart || !wan)
 		return 0U;
 	sm = zc_uci_get(wan, "strict_mask", NULL);
-	if (sm && *sm) {
-		mask = parse_u8_mask_str(sm, 0U);
-		if (mask != 0U || strcmp(sm, "0") != 0)
-			return mask;
-	}
+	if (sm && *sm)
+		return parse_u8_mask_str(sm, 0U);
 	return zc_uci_get_bool(wan, "strict_q0", false) ? 0x01U : 0U;
 }
 
@@ -1213,6 +1209,8 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 	uint32_t pcq_up_pir = zc_uci_get_u32(wan, "pcq_up_pir_kbps", 0U);
 	uint32_t pcq_dn_cir = zc_uci_get_u32(wan, "pcq_down_cir_kbps", 0U);
 	uint32_t pcq_dn_pir = zc_uci_get_u32(wan, "pcq_down_pir_kbps", 0U);
+	uint32_t q_caps_pct[8];
+	parse_q_caps_pct_uci(wan, q_caps_pct);
 
 	uint32_t ds_bt_mode_cfg = parse_ds_bt_mode_str(zc_uci_get(wan, "ds_bt_mode", "auto"));
 	uint32_t ds_bt_mode = is_smart ? ds_bt_mode_cfg : 0U;
@@ -1318,9 +1316,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 	/* 1. Stage/configure WAN upload shaper, Q0..Q7 per-queue caps, USCH scheduler & PON SECSCH */
 	if (wan_phys[0]) {
 		struct zte_npu_qos_op_req op;
-		uint32_t q_caps_pct[8];
 
-		parse_q_caps_pct_uci(wan, q_caps_pct);
 		memset(&op, 0, sizeof(op));
 		op.version = ZTE_NPU_CTL_VERSION;
 		snprintf(op.ifname, sizeof(op.ifname), "%s", wan_phys);
@@ -1388,7 +1384,8 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 		}
 
 		if (err == 0) {
-			if (is_smart && zc_uci_get_bool(wan, "pon_secsch_enable", false)) {
+			if (is_smart && strcmp(wan_phys, "pon") == 0 &&
+			    zc_uci_get_bool(wan, "pon_secsch_enable", false)) {
 				uint8_t sp_m = parse_u8_mask_str(
 					zc_uci_get(wan, "pon_sp_qmask", "0x03"), 0x03U);
 				uint32_t q_w[8];
@@ -1401,15 +1398,14 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 				op.op = ZTE_NPU_QOS_OP_SECSCH_SET;
 				snprintf(op.ifname, sizeof(op.ifname), "%s", wan_phys);
 				encode_pon_secsch_op(sp_m, q_w, &op);
-				/* Ignore -EOPNOTSUPP gracefully when WAN is Ethernet/USB */
 				rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
-				if (rc < 0 && rc != -EOPNOTSUPP) {
+				if (rc < 0) {
 					fprintf(stderr, "sqm-npu-ctl: pon secsch %s failed: %s\n",
 						wan_phys, strerror(-rc));
 					err = 1;
 				}
 			} else {
-				reset_pon_secsch_quiet(wan_phys);
+				reset_pon_secsch_quiet("pon");
 			}
 		}
 	}
@@ -1750,12 +1746,27 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 		const char *safe_wan_phys = (wan_phys[0] &&
 					     zc_valid_ifname(wan_phys)) ?
 					    wan_phys : "none";
-		uint32_t ar_q0_pct = is_smart ? zc_uci_get_u32(wan, "q0_cap_percent", 25U) : 0U;
+		uint32_t ar_q0_pct = is_smart ? q_caps_pct[0] : 0U;
 		if (ar_q0_pct > 100U)
 			ar_q0_pct = 100U;
+		char ar_caps_csv[64];
+		size_t ar_caps_len = 0U;
+		ar_caps_csv[0] = '\0';
+		for (int q = 0; q < 8; q++) {
+			uint32_t pct = is_smart ? q_caps_pct[q] : 0U;
+			if (pct > 100U)
+				pct = 100U;
+			int wn = snprintf(ar_caps_csv + ar_caps_len,
+					  sizeof(ar_caps_csv) - ar_caps_len,
+					  q ? " %u" : "%u", pct);
+			if (wn > 0 && (size_t)wn < sizeof(ar_caps_csv) - ar_caps_len)
+				ar_caps_len += (size_t)wn;
+			else
+				break;
+		}
 		FILE *af = fopen(ar_path, "w");
 		if (af) {
-			fprintf(af, "%s\n%s\n%u\n%u\n%s\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n",
+			fprintf(af, "%s\n%s\n%u\n%u\n%s\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%s\n",
 				safe_wan_phys,
 				(download > 0 && lan_csv[0]) ? lan_csv : "none",
 				upload, download,
@@ -1770,7 +1781,8 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 				ar_q0_pct,
 				dl_use_plcr ? 1U : 0U,
 				ecn_ce_mark ? 1U : 0U,
-				ecn_cir_pct);
+				ecn_cir_pct,
+				ar_caps_csv);
 			fclose(af);
 		}
 	} else {
@@ -2533,6 +2545,8 @@ int sqm_npu_ctl_main(int argc, char **argv)
 	int lock_fd = -1;
 	int rc = 2;
 	bool need_procd_notify = false;
+	const char *from_init_env = getenv("SQM_NPU_FROM_INIT");
+	bool from_init = (from_init_env && !strcmp(from_init_env, "1"));
 
 	if (sqm_ctl_cmd_is_mutating(sub, argc, argv)) {
 		lock_fd = sqm_ctl_lock_acquire();
@@ -2571,10 +2585,13 @@ int sqm_npu_ctl_main(int argc, char **argv)
 		need_procd_notify = (rc == 0);
 	} else if (!strcmp(sub, "start")) {
 		rc = cmd_apply_policy(true, true);
+		need_procd_notify = (rc == 0 && !from_init);
 	} else if (!strcmp(sub, "reload")) {
 		rc = cmd_apply_policy(false, false);
+		need_procd_notify = (rc == 0 && !from_init);
 	} else if (!strcmp(sub, "stop")) {
 		rc = cmd_stop_policy();
+		need_procd_notify = (rc == 0 && !from_init);
 	} else if (!strcmp(sub, "oaf-reload")) {
 		rc = cmd_oaf_reload();
 		need_procd_notify = (rc == 0);

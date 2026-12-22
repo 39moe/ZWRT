@@ -28,13 +28,13 @@ start_daemon_instances() {
 
 start_service() {
 	if [ "${SQM_NPU_SKIP_APPLY:-0}" != "1" ]; then
-		/usr/sbin/sqm-npu-ctl start || return 1
+		SQM_NPU_FROM_INIT=1 /usr/sbin/sqm-npu-ctl start || return 1
 	fi
 	start_daemon_instances
 }
 
 service_stopped() {
-	/usr/sbin/sqm-npu-ctl stop
+	SQM_NPU_FROM_INIT=1 /usr/sbin/sqm-npu-ctl stop
 }
 
 service_triggers() {

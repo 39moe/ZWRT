@@ -4072,21 +4072,15 @@ return view.extend({
 			? (document.getElementById('widget.cbid.sqm-npu.wan.strict_mask') ||
 			   document.querySelector('[name="cbid.sqm-npu.wan.strict_mask"]'))
 			: null;
-		var strictEl = (typeof document !== 'undefined')
-			? (document.getElementById('widget.cbid.sqm-npu.wan.strict_q0') ||
-			   document.querySelector('[name="cbid.sqm-npu.wan.strict_q0"]'))
-			: null;
 		var rawMask = (maskEl && maskEl.value !== '') ? String(maskEl.value).trim()
 			: String(uci.get('sqm-npu', 'wan', 'strict_mask') || '').trim();
+		if (rawMask === '')
+			rawMask = (uci.get('sqm-npu', 'wan', 'strict_q0') === '1') ? '1' : '0';
 		var strictMask = 0;
-		if (rawMask !== '' && /^(?:0x[0-9a-fA-F]{1,2}|[0-9]{1,3})$/.test(rawMask)) {
+		if (/^(?:0x[0-9a-fA-F]{1,2}|[0-9]{1,3})$/.test(rawMask)) {
 			var parsedMask = parseInt(rawMask, (rawMask.indexOf('0x') === 0 || rawMask.indexOf('0X') === 0) ? 16 : 10);
 			if (!isNaN(parsedMask) && parsedMask >= 0 && parsedMask <= 255)
 				strictMask = parsedMask;
-		} else {
-			strictMask = strictEl
-				? (strictEl.checked ? 1 : 0)
-				: (uci.get('sqm-npu', 'wan', 'strict_q0') === '1' ? 1 : 0);
 		}
 		var strictArg = String(strictMask);
 		var splitLive = !!(self.lastStatus && self.lastStatus.config && self.lastStatus.config.queue_split);
@@ -4292,6 +4286,61 @@ return view.extend({
 
 		var o;
 
+		var validateEightInts = function(value, min, max, label) {
+			var v = String(value == null ? '' : value).trim();
+			if (!v) return true;
+			var parts = v.split(/[\s,;]+/);
+			if (parts.length !== 8)
+				return label + ' 需要恰好 8 个整数（Q0–Q7）。';
+			for (var i = 0; i < parts.length; i++) {
+				if (!/^\d+$/.test(parts[i]))
+					return label + ' 只能包含整数。';
+				var nv = Number(parts[i]);
+				if (nv < min || nv > max)
+					return label + ' 每个值必须在 ' + min + '–' + max + ' 之间。';
+			}
+			return true;
+		};
+		var readFormNumber = function(optName) {
+			var el = (typeof document !== 'undefined')
+				? document.getElementById('widget.cbid.sqm-npu.wan.' + optName)
+				: null;
+			var raw = (el && String(el.value).trim() !== '') ? String(el.value).trim()
+				: String(uci.get('sqm-npu', 'wan', optName) || '').trim();
+			var n = Number(raw);
+			return isFinite(n) ? n : 0;
+		};
+		var pcqRevalidating = false;
+		var validatePcqPair = function(dir, which) {
+			return function(section_id, value) {
+				var v = Number(String(value == null ? '' : value).trim() || 0);
+				if (!isFinite(v) || v < 0)
+					return true;
+				var otherName = (which === 'cir') ? ('pcq_' + dir + '_pir_kbps') : ('pcq_' + dir + '_cir_kbps');
+				var other = readFormNumber(otherName);
+				var cir = (which === 'cir') ? v : other;
+				var pir = (which === 'pir') ? v : other;
+				var err = true;
+				if (pir <= 0 && cir > 0)
+					err = _('Peak PIR 必须大于 0（CIR 已配置时不能将 PIR 设为 0）。');
+				else if (pir > 0 && cir > pir)
+					err = _('Guaranteed CIR 不能大于 Peak PIR。');
+				/* Re-run the paired field so a previously flagged value recovers after the pair becomes valid. */
+				if (err === true && !pcqRevalidating && typeof document !== 'undefined') {
+					var otherEl = document.getElementById('widget.cbid.sqm-npu.wan.' + otherName);
+					if (otherEl && otherEl !== document.activeElement) {
+						pcqRevalidating = true;
+						try {
+							otherEl.dispatchEvent(new Event('blur'));
+						} finally {
+							pcqRevalidating = false;
+						}
+					}
+				}
+				return err;
+			};
+		};
+
 		/* --- Tab 1: Basic Setup (Zero Built-in Rules, Dual-Gated Queue Split) --- */
 		o = s.taboption('basic', form.Flag, 'enabled', _('Enable SQM'),
 			'未启用时保持八队列 4096 B 均匀硬件直通；启用后总带宽整形与主机限速生效，且仅在加载 OAF 规则 (>0 条) 时激活 Q0–Q7 队列划分。');
@@ -4372,10 +4421,6 @@ return view.extend({
 		o.depends('autorate', '1');
 
 		/* --- Tab 3: Advanced Parameters --- */
-		o = s.taboption('advanced', form.Flag, 'strict_q0', _('Enable Q0 Strict Priority (SP) scheduler'),
-			'仅在加载 OAF 规则并激活队列划分时生效。');
-		o.default = '0';
-
 		o = s.taboption('advanced', form.Value, 'q0_cap_percent', _('Q0 control queue safety cap (%)'),
 			'队列划分生效时防止异常 Q0 流量饿死 Q1–Q7 队列。');
 		o.datatype = 'range(5,80)';
@@ -4384,6 +4429,9 @@ return view.extend({
 		o = s.taboption('advanced', form.Value, 'wan_weights', _('WAN Q0–Q7 DWRR weights'),
 			'8 个空格分隔整数（范围 1–262143，仅在加载 OAF 规则划分队列后下发硬件；未划分时固定为 4096 均匀量子）。');
 		o.default = '245760 65536 65536 16384 16384 16384 4096 1536';
+		o.validate = function(section_id, value) {
+			return validateEightInts(value, 1, 262143, 'WAN Q0–Q7 DWRR weights');
+		};
 
 		o = s.taboption('advanced', form.Value, 'ds_bt_percent', _('Downstream Q7 BT shared cap (%)'),
 			'下行 Q7 (@bt/@q7) 共享硬件令牌桶占总下行带宽的百分比（10–95%，需设置「下载限速 > 0」）。');
@@ -4425,24 +4473,28 @@ return view.extend({
 		o.depends({ dl_pipe_mode: 'plcr', ecn_ce_mark: '1' });
 
 		o = s.taboption('hqos', form.Value, 'pcq_down_cir_kbps', _('Per-Client H-QoS Downlink Guaranteed CIR (kbit/s)'),
-			'单终端第一级色敏令牌桶（0x53540000）下行保底带宽 CIR，与第二级全局管道经硬件 in_yellow 位色敏级联（填 0 关闭动态单终端桶）。');
+			'单终端第一级色敏令牌桶（0x53540000）下行保底带宽 CIR；需 ≤ PIR（填 0 表示按下行 PIR 单速限速，仅 PIR=0 才关闭动态单终端桶）。');
 		o.datatype = 'range(0,10000000)';
 		o.default = '0';
+		o.validate = validatePcqPair('down', 'cir');
 
 		o = s.taboption('hqos', form.Value, 'pcq_down_pir_kbps', _('Per-Client H-QoS Downlink Peak PIR (kbit/s)'),
-			'单终端空闲借用峰值下行上限 PIR（需 ≥ CIR；填 0 关闭动态单终端下行限速）。');
+			'单终端空闲借用峰值下行上限 PIR（填 0 关闭动态单终端下行限速；配置 CIR 时必须 ≥ CIR 且 > 0）。');
 		o.datatype = 'range(0,10000000)';
 		o.default = '0';
+		o.validate = validatePcqPair('down', 'pir');
 
 		o = s.taboption('hqos', form.Value, 'pcq_up_cir_kbps', _('Per-Client H-QoS Uplink Guaranteed CIR (kbit/s)'),
-			'单终端第一级色敏令牌桶上行保底带宽 CIR（填 0 表示等同于上行 PIR）。');
+			'单终端第一级色敏令牌桶上行保底带宽 CIR（需 ≤ PIR；填 0 表示等同于上行 PIR）。');
 		o.datatype = 'range(0,10000000)';
 		o.default = '0';
+		o.validate = validatePcqPair('up', 'cir');
 
 		o = s.taboption('hqos', form.Value, 'pcq_up_pir_kbps', _('Per-Client H-QoS Uplink Peak PIR (kbit/s)'),
-			'单终端上行峰值带宽上限 PIR（填 0 关闭动态单终端上行限速）。');
+			'单终端上行峰值带宽上限 PIR（填 0 关闭动态单终端上行限速；配置 CIR 时必须 ≥ CIR 且 > 0）。');
 		o.datatype = 'range(0,10000000)';
 		o.default = '0';
+		o.validate = validatePcqPair('up', 'pir');
 
 		o = s.taboption('hqos', form.Value, 'strict_mask', _('Multi-Queue Strict Priority Bitmap (strict_mask)'),
 			'8 位硬件 SP 队列掩码（0=全 DWRR，1=仅 Q0 SP，3=Q0+Q1 双 SP 语音/EF，7=Q0–Q2 实时优先；支持 0–255 整数）。');
@@ -4452,6 +4504,21 @@ return view.extend({
 		o.value('7', '7 (0x07) — Q0–Q2 实时/会议三队列绝对优先 (SP)');
 		o.datatype = 'range(0,255)';
 		o.default = '0';
+		o.optional = false;
+		o.rmempty = false;
+		o.cfgvalue = function(section_id) {
+			var sm = uci.get('sqm-npu', section_id, 'strict_mask');
+			if (sm != null && String(sm).trim() !== '')
+				return String(sm).trim();
+			return uci.get('sqm-npu', section_id, 'strict_q0') === '1' ? '1' : '0';
+		};
+		o.write = function(section_id, formvalue) {
+			var v = String(formvalue == null ? '' : formvalue).trim();
+			if (v === '')
+				v = '0';
+			uci.set('sqm-npu', section_id, 'strict_mask', v);
+			uci.unset('sqm-npu', section_id, 'strict_q0');
+		};
 
 		o = s.taboption('hqos', form.Value, 'wan_q_caps_pct', _('Per-Queue Uplink Shaper Caps Q0–Q7 (% CSV)'),
 			'可选：8 个空格分隔百分比（0–100，如 "25 40 0 0 0 0 80 50"），分别限制 WAN 上行 Q0–Q7 单队列最大带宽占比（0 表示不限该队列，留空仅使用高级参数中的 Q0 上限）。');
@@ -4484,6 +4551,9 @@ return view.extend({
 			'8 个空格分隔整数（范围 0–127；SP 掩码命中的队列自动置 0，非 SP 队列自动保底 ≥1）。');
 		o.default = '0 0 64 32 16 16 8 4';
 		o.depends('pon_secsch_enable', '1');
+		o.validate = function(section_id, value) {
+			return validateEightInts(value, 0, 127, 'PON SECSCH WRR weights');
+		};
 
 		o = s.taboption('advanced', form.Flag, 'wash_dscp_up', _('Hardware Egress DSCP Wash (WAN Upload → CS0)'),
 			'通过 NPU 12 点位 6-bit 硬件微码零开销将上行高 6 位 DSCP 清零为 CS0，原生无损保留低 2 位 ECN (ECT/CE) 拥塞标记。');
