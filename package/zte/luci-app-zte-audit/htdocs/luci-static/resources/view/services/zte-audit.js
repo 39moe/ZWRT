@@ -182,8 +182,8 @@ var SETTING_FIELDS = {
 var ENTERPRISE_TEXT_FIELDS = {
 	device_id: { label: '设备标识 (device_id)', hint: '写入 JSONL / Prometheus 标签，留空时守护进程使用主机名。', placeholder: '例如 sg350h-01' },
 	site_id: { label: '站点 / 分组标识 (site_id)', hint: '集中管理时区分分支/园区/客户，作为导出标签。', placeholder: '例如 branch-a' },
-	syslog_host: { label: 'Syslog 服务器地址', hint: 'IPv4 或 IPv6 数字地址；开启 Syslog 外发时必填。', placeholder: '192.168.1.100' },
-	webhook_url: { label: 'Webhook URL (http://)', hint: '仅支持明文 http:// 数字地址 + 路径，无 TLS 依赖；开启 Webhook 时必填。', placeholder: 'http://192.168.1.100:8080/audit' },
+	syslog_host: { label: 'Syslog 服务器地址', hint: 'IPv4 或 IPv6 数字地址（IPv6 请勿加方括号）；开启 Syslog 外发时必填。', placeholder: '192.168.1.100' },
+	webhook_url: { label: 'Webhook URL (http://)', hint: '仅支持明文 http:// 数字地址（IPv4 或 [IPv6]）+ 可选端口 + 路径，无 TLS 依赖；开启 Webhook 时必填。', placeholder: 'http://192.168.1.100:8080/audit' },
 	webhook_token: { label: 'Webhook Token (可选)', hint: '作为 X-Audit-Token 请求头发送，供接收端鉴权。', placeholder: '可选' }
 };
 
@@ -446,6 +446,65 @@ function resolveAuditSection(createIfMissing) {
 		return 'global';
 	}
 	return 'global';
+}
+
+function isNumericIPv4(s) {
+	var parts = String(s || '').split('.');
+
+	if (parts.length !== 4)
+		return false;
+	for (var i = 0; i < 4; i++) {
+		if (!/^\d{1,3}$/.test(parts[i]) || Number(parts[i]) > 255)
+			return false;
+	}
+	return true;
+}
+
+function isNumericHost(s) {
+	s = String(s || '').trim();
+	if (!s || /[\s\/\[\]]/.test(s))
+		return false;
+	if (isNumericIPv4(s))
+		return true;
+	if (s.indexOf(':') >= 0 && /^[0-9a-fA-F:.]+$/.test(s)) {
+		if ((s.match(/::/g) || []).length > 1)
+			return false;
+		return true;
+	}
+	return false;
+}
+
+function isValidWebhookUrl(v) {
+	var s = String(v || '').trim();
+
+	if (!/^http:\/\//.test(s) || /[\s\x00-\x1f\x7f]/.test(s))
+		return false;
+	var rest = s.slice(7), m, host, port = '';
+
+	if (rest.charAt(0) === '[') {
+		m = /^\[([0-9a-fA-F:.]+)\](?::(\d{1,5}))?(\/.*)?$/.exec(rest);
+		if (!m)
+			return false;
+		host = m[1];
+		port = m[2] || '';
+		if (host.indexOf(':') < 0 || !isNumericHost(host))
+			return false;
+	} else {
+		m = /^([^:\/]+)(?::(\d{1,5}))?(\/.*)?$/.exec(rest);
+		if (!m)
+			return false;
+		host = m[1];
+		port = m[2] || '';
+		if (!isNumericIPv4(host))
+			return false;
+	}
+	if (port) {
+		var p = Number(port);
+
+		if (p < 1 || p > 65535)
+			return false;
+	}
+	return true;
 }
 
 function validateRuleEntry(r) {
@@ -975,7 +1034,7 @@ function reportKeyBadgeClass(dim, key) {
 		return 'zaudit-badge ' + (st ? st[1] : 'zaudit-b-l4');
 	}
 	if (dim === 'rule')
-		return 'zaudit-badge ' + (k === '(未命中规则)' ? 'zaudit-b-l4' : 'zaudit-b-warn');
+		return 'zaudit-badge ' + ((k === '(未命中规则)' || k === '(白名单例外)') ? 'zaudit-b-l4' : 'zaudit-b-warn');
 	return '';
 }
 
@@ -1005,8 +1064,24 @@ function reportToneClass(dim, key, metric) {
 		return 'zaudit-rfill-warn';
 	}
 	if (dim === 'rule')
-		return k === '(未命中规则)' ? 'zaudit-rfill-l4' : 'zaudit-rfill-rule';
+		return (k === '(未命中规则)' || k === '(白名单例外)') ? 'zaudit-rfill-l4' : 'zaudit-rfill-rule';
 	return 'zaudit-rfill-accent';
+}
+
+function reportHourSortValue(key, refTs) {
+	var m = /^(\d{2})-(\d{2}) (\d{2}):00$/.exec(String(key || ''));
+
+	if (!m)
+		return null;
+	var ref = new Date(Number(refTs || 0) ? Number(refTs) * 1000 : Date.now());
+	var year = ref.getFullYear();
+	var mo = Number(m[1]) - 1, day = Number(m[2]), hr = Number(m[3]);
+	var t = new Date(year, mo, day, hr, 0, 0, 0).getTime();
+
+	/* 跨年时间窗：明显晚于报表截止时间的月日归入上一年度 */
+	if (t > ref.getTime() + 86400000)
+		t = new Date(year - 1, mo, day, hr, 0, 0, 0).getTime();
+	return t;
 }
 
 function prepareReportRows(rep) {
@@ -1016,6 +1091,11 @@ function prepareReportRows(rep) {
 		return rows;
 	if (rep.dimension === 'hour') {
 		rows.sort(function(a, b) {
+			var ta = reportHourSortValue(a.key, rep.until);
+			var tb = reportHourSortValue(b.key, rep.until);
+
+			if (ta !== null && tb !== null && ta !== tb)
+				return ta - tb;
 			return String(a.key || '').localeCompare(String(b.key || ''));
 		});
 	} else {
@@ -1042,7 +1122,7 @@ function reportSummaryStats(rep, rows) {
 		s.rowRecords += rec;
 		s.rowHits += h;
 		s.rowBlocks += b;
-		if (!s.topHits || h > Number(s.topHits.hits || 0))
+		if (h > 0 && (!s.topHits || h > Number(s.topHits.hits || 0)))
 			s.topHits = r;
 		if (!s.topRecords || rec > Number(s.topRecords.records || 0))
 			s.topRecords = r;
@@ -1682,15 +1762,14 @@ return view.extend({
 					data.report = cached.report;
 					return data;
 				}
-				return L.resolveDefault(callAuditReport(this.reportWindow,
-								 this.reportDim, 48), null)
+				return callAuditReport(this.reportWindow, this.reportDim, 48)
 					.then(function(rep) {
-						if (rep) {
-							data.report = rep;
-							if (!self._reportCache)
-								self._reportCache = {};
-							self._reportCache[rkey] = { ts: Date.now(), report: rep };
-						}
+						if (!rep || !rep.dimension)
+							throw new Error('报表返回为空');
+						data.report = rep;
+						if (!self._reportCache)
+							self._reportCache = {};
+						self._reportCache[rkey] = { ts: Date.now(), report: rep };
 						return data;
 					});
 			}
@@ -1800,8 +1879,13 @@ return view.extend({
 			ui.addNotification(null, E('p', '开启 Syslog 外发前请填写 Syslog 服务器地址。'), 'danger');
 			return Promise.resolve();
 		}
-		if (settings.webhook_enable && !/^http:\/\//.test(txt(settings.webhook_url, 191))) {
-			ui.addNotification(null, E('p', '开启 Webhook 前请填写 http:// 开头的 URL。'), 'danger');
+		if (settings.syslog_enable && !isNumericHost(txt(settings.syslog_host, 63))) {
+			ui.addNotification(null, E('p', 'Syslog 服务器地址需为数字 IPv4 或 IPv6 地址（IPv6 不要加方括号）。'), 'danger');
+			return Promise.resolve();
+		}
+		if (settings.webhook_enable && !isValidWebhookUrl(txt(settings.webhook_url, 191))) {
+			ui.addNotification(null, E('p',
+				'Webhook URL 需为 http://IPv4 或 http://[IPv6] 数字地址，可带 1–65535 端口与路径。'), 'danger');
 			return Promise.resolve();
 		}
 
@@ -1862,6 +1946,7 @@ return view.extend({
 				} else {
 					ui.addTimeLimitedNotification(null, E('p', 'NPU 行为审计配置已生效。'), 3000, 'notice');
 				}
+				self._reportCache = null;
 				return self.refreshView(true);
 			})
 			.catch(function(err) {
@@ -2034,6 +2119,7 @@ return view.extend({
 				self._saving = false;
 				self._rulesDraft = null;
 				self._rulesRemoved = [];
+				self._reportCache = null;
 				ui.addTimeLimitedNotification(null, E('p', '审计规则已保存并下发。'), 3000, 'notice');
 				return self.refreshView(true);
 			})
@@ -2240,7 +2326,7 @@ return view.extend({
 		if (this._lastError) {
 			alerts.push({
 				level: 'error',
-				title: '审计状态获取失败',
+				title: '数据刷新失败',
 				detail: String(this._lastError),
 				actionLabel: '重试',
 				action: L.bind(function() { this.refreshView(true); }, this)
@@ -2761,6 +2847,7 @@ return view.extend({
 									L.resolveDefault(callAuditClear(), null).then(function() {
 										ui.addTimeLimitedNotification(null, E('p', '审计记录已清空。'), 2500, 'notice');
 										self.page = 1;
+										self._reportCache = null;
 										self.refreshView(true);
 									}).catch(function(err) {
 										ui.addNotification(null, E('p', '清空失败: ' + ((err && err.message) ? err.message : String(err))), 'danger');
@@ -3329,8 +3416,6 @@ return view.extend({
 	refreshReport: function(bustCache) {
 		if (bustCache)
 			this._reportCache = null;
-		if (this._loading)
-			return Promise.resolve();
 		return this.refreshView(true);
 	},
 
@@ -4127,12 +4212,12 @@ return view.extend({
 						E('button', {
 							'type': 'button',
 							'class': 'cbi-button zaudit-btn-ghost',
-							click: function() { self.exportText('logs', 'zte-audit-admission-events.jsonl'); }
-						}, '导出准入事件 JSONL')
+							click: function() { self.exportText('logs', 'zte-audit-logs.jsonl'); }
+						}, '导出审计日志 JSONL')
 					])
 				]),
 				E('div', { 'class': 'zaudit-hint' },
-					'在 UCI 中通过 config admission 段落登记 MAC / label / authorized；未登记或被列入拒绝名单的终端会产生准入告警，并按 Syslog / Webhook / JSONL 外发给集中平台，可联动 SQM 主机限速或防火墙策略实现准入处置。本插件保持被动审计，不修改或阻断流量。')
+					'在 UCI 中通过 config admission 段落登记 MAC / label / authorized；未登记或被列入拒绝名单的终端会产生准入告警并按 Syslog / Webhook / JSONL 外发。当前保持被动审计与观察模式，不修改或阻断流量；已预留准入维度、台账数据与外发接口，后续可联动 SQM 主机限速、防火墙准入策略与认证 / Portal 流程，强化内网准入与终端接入规范。')
 			])
 		]);
 	},
