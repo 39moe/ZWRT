@@ -1073,6 +1073,76 @@
 	min-width: 128px;
 }
 
+.zaudit-export-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.zaudit-export-actions .cbi-button {
+	font-size: 12px;
+	padding: 5px 10px;
+}
+
+.zaudit-setting-text .zaudit-setting-control input,
+.zaudit-setting-text .zaudit-setting-control select {
+	width: 100% !important;
+	min-width: 180px;
+}
+
+.zaudit-rule-wl {
+	white-space: nowrap;
+	font-size: 12px;
+	opacity: 0.86;
+}
+
+.zaudit-report-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 10px;
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--zaudit-border);
+}
+
+.zaudit-report-toolbar label {
+	display: inline-flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 12px;
+}
+
+.zaudit-report-toolbar select {
+	min-width: 140px;
+}
+
+.zaudit-report-meta {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+	gap: 6px 14px;
+	padding: 12px 14px;
+	border-bottom: 1px solid var(--zaudit-border);
+	font-size: 12px;
+}
+
+.zaudit-report-meta-item {
+	display: flex;
+	gap: 8px;
+	min-width: 0;
+}
+
+.zaudit-report-meta-key {
+	opacity: 0.68;
+	white-space: nowrap;
+}
+
+.zaudit-report-meta-val {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
 .zaudit-overview-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1372,8 +1442,29 @@
 		grid-template-columns: 1fr;
 	}
 
-	.zaudit-setting-control input {
+	.zaudit-setting-control input,
+	.zaudit-setting-control select,
+	.zaudit-setting-text .zaudit-setting-control input,
+	.zaudit-setting-text .zaudit-setting-control select {
 		width: 100% !important;
+		min-width: 0;
+	}
+
+	.zaudit-export-actions {
+		width: 100%;
+	}
+
+	.zaudit-export-actions .cbi-button {
+		flex: 1 1 auto;
+	}
+
+	.zaudit-report-toolbar label,
+	.zaudit-report-toolbar select {
+		width: 100%;
+	}
+
+	.zaudit-report-meta {
+		grid-template-columns: 1fr;
 	}
 
 	.zaudit-form-actions {
@@ -1417,5 +1508,1673 @@
 
 	.zaudit-b-l4 {
 		color: #cbd5e1;
+	}
+}
+
+/* ==================== 可视化增强层 (2026-12) ==================== */
+
+.zaudit-card {
+	background-color: var(--zaudit-surface);
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+	transition: box-shadow 0.2s ease, transform 0.2s ease;
+	animation: zaudit-rise 0.35s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.zaudit-card:hover {
+	box-shadow: 0 4px 14px rgba(15, 23, 42, 0.09);
+}
+
+.zaudit-kpi {
+	border-radius: var(--zaudit-radius);
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+	transition: box-shadow 0.2s ease, transform 0.15s ease;
+}
+
+.zaudit-kpi:hover {
+	box-shadow: 0 6px 18px rgba(59, 130, 246, 0.16);
+}
+
+@keyframes zaudit-rise {
+	from { opacity: 0; transform: translateY(6px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+
+.zaudit-seg {
+	display: inline-flex;
+	gap: 0;
+	margin: 2px 0 8px;
+	border: 1px solid var(--zaudit-border);
+	border-radius: 999px;
+	overflow: hidden;
+	background-color: var(--zaudit-surface-2);
+}
+
+.zaudit-seg-btn {
+	border: 0;
+	background: none;
+	padding: 4px 12px;
+	font-size: 11.5px;
+	cursor: pointer;
+	color: inherit;
+	opacity: 0.72;
+	transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.zaudit-seg-btn.is-active {
+	background-color: var(--zaudit-accent-soft);
+	color: var(--zaudit-accent);
+	font-weight: 600;
+	opacity: 1;
+}
+
+/* --- 趋势图：面积/柱状 --- */
+.zaudit-chart {
+	position: relative;
+}
+
+.zaudit-area {
+	stroke: none;
+	transition: opacity 0.2s ease;
+}
+
+.zaudit-line {
+	fill: none;
+	stroke-width: 1.6;
+	stroke-linejoin: round;
+	opacity: 0.9;
+}
+
+.zaudit-area-dns { fill: url(#zg-dns); }
+.zaudit-area-http { fill: url(#zg-http); }
+.zaudit-area-tls { fill: url(#zg-tls); }
+.zaudit-area-quic { fill: url(#zg-quic); }
+.zaudit-area-l4 { fill: url(#zg-l4); }
+
+.zaudit-line-dns { stroke: var(--zaudit-series-dns); }
+.zaudit-line-http { stroke: var(--zaudit-series-http); }
+.zaudit-line-tls { stroke: var(--zaudit-series-tls); }
+.zaudit-line-quic { stroke: var(--zaudit-series-quic); }
+.zaudit-line-l4 { stroke: var(--zaudit-series-l4); }
+
+.zg-stop-hi.zg-dns { stop-color: var(--zaudit-series-dns); }
+.zg-stop-hi.zg-http { stop-color: var(--zaudit-series-http); }
+.zg-stop-hi.zg-tls { stop-color: var(--zaudit-series-tls); }
+.zg-stop-hi.zg-quic { stop-color: var(--zaudit-series-quic); }
+.zg-stop-hi.zg-l4 { stop-color: var(--zaudit-series-l4); }
+
+.zg-stop-lo.zg-dns { stop-color: var(--zaudit-series-dns); stop-opacity: 0.04; }
+.zg-stop-lo.zg-http { stop-color: var(--zaudit-series-http); stop-opacity: 0.04; }
+.zg-stop-lo.zg-tls { stop-color: var(--zaudit-series-tls); stop-opacity: 0.04; }
+.zg-stop-lo.zg-quic { stop-color: var(--zaudit-series-quic); stop-opacity: 0.04; }
+.zg-stop-lo.zg-l4 { stop-color: var(--zaudit-series-l4); stop-opacity: 0.04; }
+
+.zg-stop-mid.zg-dns { stop-color: var(--zaudit-series-dns); stop-opacity: 0.85; }
+.zg-stop-mid.zg-http { stop-color: var(--zaudit-series-http); stop-opacity: 0.85; }
+.zg-stop-mid.zg-tls { stop-color: var(--zaudit-series-tls); stop-opacity: 0.85; }
+.zg-stop-mid.zg-quic { stop-color: var(--zaudit-series-quic); stop-opacity: 0.85; }
+.zg-stop-mid.zg-l4 { stop-color: var(--zaudit-series-l4); stop-opacity: 0.85; }
+
+.zaudit-trend-bar rect,
+.zaudit-series-group {
+	transition: opacity 0.18s ease;
+}
+
+.zaudit-trend-bar:hover rect,
+.zaudit-series-group:hover .zaudit-area {
+	opacity: 0.8;
+}
+
+.zaudit-hover-catch {
+	fill: transparent;
+	pointer-events: all;
+	cursor: crosshair;
+}
+
+.zaudit-hover-line {
+	stroke: var(--zaudit-accent);
+	stroke-width: 1;
+	stroke-dasharray: 3 3;
+	opacity: 0;
+	transition: opacity 0.12s ease;
+	pointer-events: none;
+}
+
+.zaudit-hover-line.is-visible {
+	opacity: 0.55;
+}
+
+.zaudit-grid-line.is-axis {
+	stroke-width: 1;
+}
+
+/* --- 悬停提示 --- */
+.zaudit-tooltip {
+	position: absolute;
+	z-index: 20;
+	min-width: 150px;
+	max-width: 240px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--zaudit-border-strong);
+	background-color: var(--zaudit-surface);
+	box-shadow: 0 6px 22px rgba(15, 23, 42, 0.16);
+	font-size: 11.5px;
+	line-height: 1.5;
+	pointer-events: none;
+	opacity: 0;
+	transform: translateY(2px);
+	transition: opacity 0.1s ease, transform 0.1s ease;
+}
+
+.zaudit-tooltip.is-visible {
+	opacity: 1;
+	transform: translateY(0);
+}
+
+.zaudit-tip-title {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	margin-bottom: 4px;
+}
+
+.zaudit-tip-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.zaudit-tip-row.is-total {
+	font-weight: 600;
+	border-top: 1px solid var(--zaudit-border);
+	margin-top: 3px;
+	padding-top: 3px;
+}
+
+.zaudit-tip-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	flex-shrink: 0;
+}
+
+.zaudit-tip-name {
+	flex: 1 1 auto;
+	opacity: 0.78;
+}
+
+.zaudit-tip-val {
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-tip-block {
+	margin-top: 3px;
+	color: var(--zaudit-danger);
+	font-weight: 600;
+}
+
+/* --- 环图 --- */
+.zaudit-donut-seg {
+	cursor: pointer;
+	transition: stroke-width 0.18s ease, opacity 0.18s ease;
+}
+
+.zaudit-donut-seg.zaudit-donut-dns { stroke: url(#dg-dns); }
+.zaudit-donut-seg.zaudit-donut-http { stroke: url(#dg-http); }
+.zaudit-donut-seg.zaudit-donut-tls { stroke: url(#dg-tls); }
+.zaudit-donut-seg.zaudit-donut-quic { stroke: url(#dg-quic); }
+.zaudit-donut-seg.zaudit-donut-l4 { stroke: url(#dg-l4); }
+
+.zaudit-donut-seg.is-hover {
+	stroke-width: 27;
+}
+
+.zaudit-donut-seg:not(.is-hover) {
+	opacity: 0.92;
+}
+
+.zaudit-donut-center-sub {
+	fill: currentColor;
+	opacity: 0.6;
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-legend-row {
+	border-radius: 6px;
+	padding: 3px 6px;
+	margin: -3px -6px;
+	transition: background-color 0.15s ease;
+}
+
+.zaudit-legend-row.is-active {
+	background-color: var(--zaudit-surface-2);
+}
+
+/* --- 排行进度条 --- */
+.zaudit-bar-fill {
+	position: relative;
+	transform-origin: left center;
+	animation: zaudit-bar-grow 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+@keyframes zaudit-bar-grow {
+	from { transform: scaleX(0); }
+	to { transform: scaleX(1); }
+}
+
+.zaudit-bar-fill-domain {
+	background-image: linear-gradient(90deg,
+		color-mix(in srgb, var(--zaudit-accent) 55%, transparent),
+		var(--zaudit-accent));
+}
+
+.zaudit-bar-fill-client {
+	background-image: linear-gradient(90deg,
+		color-mix(in srgb, var(--zaudit-info) 55%, transparent),
+		var(--zaudit-info));
+}
+
+/* --- 报表分布图 --- */
+.zaudit-report-chart {
+	position: relative;
+	margin: 6px 0 4px;
+	padding: 8px 4px 0;
+	border-bottom: 1px solid var(--zaudit-border);
+}
+
+.zaudit-report-svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.zaudit-report-bar {
+	cursor: pointer;
+}
+
+.zaudit-report-bar-label {
+	fill: currentColor;
+	font-size: 12px;
+	opacity: 0.8;
+}
+
+.zaudit-report-bar-track {
+	fill: var(--zaudit-surface-2);
+	transition: fill 0.15s ease;
+}
+
+.zaudit-report-bar-fill {
+	fill: var(--zaudit-accent);
+	fill-opacity: 0.85;
+	transition: fill-opacity 0.15s ease;
+}
+
+.zaudit-report-bar:hover .zaudit-report-bar-fill {
+	fill-opacity: 1;
+}
+
+.zaudit-report-bar:hover .zaudit-report-bar-track {
+	fill: var(--zaudit-surface);
+}
+
+.zaudit-report-bar-val {
+	fill: currentColor;
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* --- 移动端与弱动效 --- */
+@media (max-width: 720px) {
+	.zaudit-tooltip {
+		display: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.zaudit-card,
+	.zaudit-bar-fill {
+		animation: none;
+	}
+
+	.zaudit-donut-seg,
+	.zaudit-trend-bar rect,
+	.zaudit-series-group {
+		transition: none;
+	}
+}
+
+/* ==================== 多维度统计报表增强 ==================== */
+.zaudit-root.is-loading::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 2px;
+	background-image: linear-gradient(90deg, transparent, var(--zaudit-accent), var(--zaudit-purple), transparent);
+	background-size: 200% 100%;
+	animation: zaudit-report-progress 1.1s linear infinite;
+	pointer-events: none;
+	z-index: 30;
+}
+
+@keyframes zaudit-report-progress {
+	from { background-position: 100% 0; }
+	to { background-position: -100% 0; }
+}
+
+.zaudit-root.is-loading .zaudit-report-chart,
+.zaudit-root.is-loading .zaudit-report-table-wrap {
+	pointer-events: none;
+}
+
+.zaudit-root .cbi-button.zaudit-btn-accent {
+	background-color: var(--zaudit-accent) !important;
+	border: 1px solid var(--zaudit-accent) !important;
+	color: #ffffff !important;
+}
+
+.zaudit-root .cbi-button.zaudit-btn-accent:hover {
+	filter: brightness(1.06);
+}
+
+.zaudit-root input[type="search"] {
+	height: 36px !important;
+	min-height: 36px !important;
+	line-height: normal !important;
+	padding: 0 12px !important;
+	margin: 0 !important;
+	border: 1px solid var(--zaudit-border-strong) !important;
+	border-radius: var(--zaudit-radius-sm) !important;
+	background-color: transparent;
+	color: inherit;
+	font-size: 13px !important;
+	box-sizing: border-box !important;
+}
+
+.zaudit-root input[type="search"]:focus-visible {
+	outline: 2px solid var(--zaudit-accent);
+	outline-offset: 2px;
+}
+
+/* --- 报表头部与维度选择 --- */
+.zaudit-report-hero {
+	padding: 0;
+	overflow: hidden;
+}
+
+.zaudit-report-hero-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 16px 16px 12px;
+}
+
+.zaudit-report-hero-main {
+	flex: 1 1 320px;
+	min-width: 0;
+}
+
+.zaudit-report-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 9px;
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.3;
+}
+
+.zaudit-report-mode-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	height: 22px;
+	padding: 0 8px;
+	border: 1px solid color-mix(in srgb, var(--zaudit-ok) 28%, transparent);
+	border-radius: 999px;
+	background-color: var(--zaudit-ok-soft);
+	color: var(--zaudit-ok);
+	font-size: 10.5px;
+	font-weight: 600;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.zaudit-report-mode-dot {
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background-color: currentColor;
+	flex-shrink: 0;
+}
+
+.zaudit-report-title-mark {
+	width: 10px;
+	height: 10px;
+	border-radius: 3px;
+	background-image: linear-gradient(135deg, var(--zaudit-accent), var(--zaudit-purple));
+	box-shadow: 0 0 0 4px var(--zaudit-accent-soft);
+	flex-shrink: 0;
+}
+
+.zaudit-report-desc {
+	margin-top: 5px;
+	font-size: 12.5px;
+	opacity: 0.72;
+	line-height: 1.5;
+}
+
+.zaudit-report-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.zaudit-dim-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 0 16px 12px;
+}
+
+.zaudit-dim-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 32px;
+	padding: 0 12px;
+	border: 1px solid var(--zaudit-border);
+	border-radius: 999px;
+	background-color: var(--zaudit-surface);
+	color: inherit;
+	font-size: 12.5px;
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.zaudit-dim-chip:hover {
+	border-color: var(--zaudit-accent);
+	color: var(--zaudit-accent);
+}
+
+.zaudit-dim-chip:focus-visible {
+	outline: 2px solid var(--zaudit-accent);
+	outline-offset: 2px;
+}
+
+.zaudit-dim-chip .zaudit-chip-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background-color: currentColor;
+	opacity: 0.4;
+	flex-shrink: 0;
+}
+
+.zaudit-dim-chip.is-active {
+	background-color: var(--zaudit-accent);
+	border-color: var(--zaudit-accent);
+	color: #ffffff;
+	font-weight: 600;
+	box-shadow: 0 3px 10px rgba(37, 99, 235, 0.24);
+}
+
+.zaudit-dim-chip.is-active .zaudit-chip-dot {
+	opacity: 1;
+	background-color: #ffffff;
+}
+
+.zaudit-report-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 14px;
+	padding: 10px 16px;
+	border-top: 1px solid var(--zaudit-border);
+	background-color: var(--zaudit-surface);
+	font-size: 12px;
+}
+
+.zaudit-report-controls label {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+}
+
+.zaudit-report-controls select {
+	min-width: 132px !important;
+	max-width: 200px;
+}
+
+.zaudit-report-controls-note {
+	margin-left: auto;
+	opacity: 0.68;
+	font-variant-numeric: tabular-nums;
+}
+
+/* --- 报表 KPI --- */
+.zaudit-report-kpis {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+	gap: 10px;
+}
+
+.zaudit-report-kpi {
+	position: relative;
+	min-width: 0;
+	padding: 12px 14px 11px 16px;
+	border: 1px solid var(--zaudit-border);
+	border-radius: var(--zaudit-radius);
+	background-color: var(--zaudit-surface);
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+	overflow: hidden;
+	box-sizing: border-box;
+}
+
+.zaudit-report-kpi::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 0;
+	bottom: 0;
+	width: 3px;
+	background-color: var(--zaudit-accent);
+	opacity: 0.85;
+}
+
+.zaudit-report-kpi.is-warn::before { background-color: var(--zaudit-warn); }
+.zaudit-report-kpi.is-danger::before { background-color: var(--zaudit-danger); }
+.zaudit-report-kpi.is-ok::before { background-color: var(--zaudit-ok); }
+
+.zaudit-report-kpi-label {
+	font-size: 11.5px;
+	opacity: 0.68;
+	line-height: 1.35;
+}
+
+.zaudit-report-kpi-val {
+	margin-top: 4px;
+	font-size: 22px;
+	font-weight: 700;
+	line-height: 1.2;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.zaudit-report-kpi-val.is-mono {
+	font-family: var(--zaudit-mono);
+	font-size: 16px;
+	letter-spacing: 0.4px;
+}
+
+.zaudit-report-kpi-foot {
+	margin-top: 4px;
+	font-size: 11px;
+	opacity: 0.62;
+	line-height: 1.4;
+}
+
+/* --- 报表图表 --- */
+.zaudit-report-chart-card .zaudit-card-head {
+	align-items: flex-start;
+	margin-bottom: 4px;
+}
+
+.zaudit-report-chart-head {
+	flex: 1 1 280px;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.zaudit-report-chart-tools {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	flex-shrink: 0;
+}
+
+.zaudit-report-tools-label {
+	font-size: 11.5px;
+	opacity: 0.6;
+}
+
+.zaudit-report-chart-tools .zaudit-seg {
+	margin: 0;
+}
+
+.zaudit-report-chart {
+	position: relative;
+	margin: 4px 0 2px;
+	padding: 6px 2px 0;
+	border-bottom: 0;
+	background-image: linear-gradient(180deg, var(--zaudit-surface), transparent 72%);
+	border-radius: var(--zaudit-radius-sm);
+}
+
+.zaudit-report-chart-canvas {
+	min-height: 60px;
+}
+
+.zaudit-report-svg {
+	display: block;
+	width: 100%;
+	height: auto;
+	overflow: visible;
+}
+
+.zaudit-report-barsvg {
+	max-height: 460px;
+}
+
+.zaudit-report-hoursvg {
+	max-height: 300px;
+}
+
+.zaudit-report-grid-line {
+	stroke: currentColor;
+	stroke-opacity: 0.12;
+	stroke-width: 1;
+	stroke-dasharray: 2 4;
+}
+
+.zaudit-report-grid-line.is-axis {
+	stroke-opacity: 0.28;
+	stroke-dasharray: none;
+}
+
+.zaudit-report-axis-text {
+	fill: currentColor;
+	opacity: 0.55;
+	font-size: 10.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-report-bar,
+.zaudit-report-band {
+	cursor: pointer;
+	outline: none;
+}
+
+.zaudit-report-bar:focus-visible .zaudit-report-bar-track,
+.zaudit-report-band:focus-visible .zaudit-report-point-dot {
+	stroke: var(--zaudit-accent);
+	stroke-width: 2;
+}
+
+.zaudit-report-bar-label {
+	fill: currentColor;
+	opacity: 0.82;
+	font-size: 12px;
+}
+
+.zaudit-tip-key {
+	overflow-wrap: anywhere;
+}
+
+.zaudit-report-bar-track {
+	fill: var(--zaudit-surface-2);
+	transition: fill 0.15s ease;
+}
+
+.zaudit-report-bar-fill {
+	fill: var(--zaudit-accent);
+	fill-opacity: 0.92;
+	transition: fill-opacity 0.15s ease;
+}
+
+.zaudit-rfill-accent { fill: var(--zaudit-accent); }
+.zaudit-rfill-dns { fill: var(--zaudit-series-dns); }
+.zaudit-rfill-http { fill: var(--zaudit-series-http); }
+.zaudit-rfill-tls { fill: var(--zaudit-series-tls); }
+.zaudit-rfill-quic { fill: var(--zaudit-series-quic); }
+.zaudit-rfill-l4 { fill: var(--zaudit-series-l4); }
+.zaudit-rfill-block { fill: var(--zaudit-danger); }
+.zaudit-rfill-ok { fill: var(--zaudit-ok); }
+.zaudit-rfill-warn { fill: var(--zaudit-warn); }
+.zaudit-rfill-rule { fill: var(--zaudit-purple); }
+
+.zaudit-report-bar-blockcap {
+	fill: var(--zaudit-danger);
+	opacity: 0.86;
+	pointer-events: none;
+}
+
+.zaudit-report-bar:hover .zaudit-report-bar-fill,
+.zaudit-report-bar.is-active .zaudit-report-bar-fill {
+	fill-opacity: 1;
+}
+
+.zaudit-report-bar:hover .zaudit-report-bar-track,
+.zaudit-report-bar.is-active .zaudit-report-bar-track {
+	fill: var(--zaudit-accent-soft);
+}
+
+.zaudit-report-bar-val {
+	fill: currentColor;
+	font-size: 11.5px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-report-bar-pct {
+	fill: currentColor;
+	opacity: 0.55;
+	font-size: 10.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-report-hitrow {
+	fill: transparent;
+	pointer-events: all;
+}
+
+.zaudit-report-area {
+	fill: url(#zreport-area-grad);
+	stroke: none;
+	pointer-events: none;
+}
+
+.zaudit-report-grad-hi {
+	stop-color: var(--zaudit-accent);
+	stop-opacity: 0.24;
+}
+
+.zaudit-report-grad-lo {
+	stop-color: var(--zaudit-accent);
+	stop-opacity: 0.015;
+}
+
+.zaudit-report-line {
+	fill: none;
+	stroke: var(--zaudit-accent);
+	stroke-width: 2.2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	pointer-events: none;
+}
+
+.zaudit-report-point-dot {
+	fill: var(--zaudit-surface);
+	stroke: var(--zaudit-accent);
+	stroke-width: 2;
+	transition: fill 0.15s ease;
+}
+
+.zaudit-report-band:hover .zaudit-report-point-dot,
+.zaudit-report-band.is-active .zaudit-report-point-dot {
+	fill: var(--zaudit-accent);
+}
+
+.zaudit-report-guide {
+	stroke: var(--zaudit-accent);
+	stroke-width: 1;
+	stroke-dasharray: 3 3;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.zaudit-report-band:hover .zaudit-report-guide,
+.zaudit-report-band.is-active .zaudit-report-guide {
+	opacity: 0.55;
+}
+
+.zaudit-report-hit {
+	fill: transparent;
+	pointer-events: all;
+}
+
+.zaudit-report-chart-legend {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	margin-top: 4px;
+	font-size: 11px;
+	opacity: 0.62;
+}
+
+.zaudit-report-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.zaudit-report-chart-legend.is-hidden {
+	display: none;
+}
+
+.zaudit-report-swipe-hint {
+	display: none;
+	margin-top: 4px;
+	font-size: 10.5px;
+	opacity: 0.58;
+}
+
+@media (max-width: 720px) {
+	.zaudit-report-chart {
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		padding-bottom: 6px;
+	}
+
+	.zaudit-report-chart-canvas {
+		min-width: 620px;
+	}
+
+	.zaudit-report-swipe-hint {
+		display: inline-block;
+	}
+}
+
+.zaudit-legend-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 2px;
+	background-color: var(--zaudit-accent);
+	flex-shrink: 0;
+}
+
+.zaudit-legend-dot.is-danger {
+	background-color: var(--zaudit-danger);
+}
+
+.zaudit-report-insights {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 10px;
+}
+
+.zaudit-insight {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 5px;
+	max-width: 100%;
+	padding: 4px 9px;
+	border: 1px solid var(--zaudit-border);
+	border-radius: 7px;
+	background-color: var(--zaudit-surface);
+	font-size: 11.5px;
+	line-height: 1.45;
+}
+
+.zaudit-insight b {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.zaudit-insight-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background-color: var(--zaudit-accent);
+	flex-shrink: 0;
+}
+
+.zaudit-insight.is-danger {
+	border-color: color-mix(in srgb, var(--zaudit-danger) 35%, transparent);
+	background-color: var(--zaudit-danger-soft);
+}
+
+.zaudit-insight.is-danger .zaudit-insight-dot { background-color: var(--zaudit-danger); }
+
+.zaudit-insight.is-warn {
+	border-color: color-mix(in srgb, var(--zaudit-warn) 35%, transparent);
+	background-color: var(--zaudit-warn-soft);
+}
+
+.zaudit-insight.is-warn .zaudit-insight-dot { background-color: var(--zaudit-warn); }
+
+/* --- 报表提示气泡补充 --- */
+.zaudit-report-tooltip {
+	min-width: 172px;
+	max-width: 260px;
+	padding: 9px 11px;
+	background-color: #ffffff;
+	color: #0f172a;
+	border-color: rgba(15, 23, 42, 0.14);
+	box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+}
+
+:root[data-design-dark="true"] .zaudit-report-tooltip,
+:root[data-darkmode="true"] .zaudit-report-tooltip {
+	background-color: #111827;
+	color: #e5e7eb;
+	border-color: rgba(148, 163, 184, 0.34);
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.zaudit-report-tooltip .zaudit-tip-title {
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.zaudit-report-tooltip .zaudit-tip-name {
+	opacity: 0.72;
+}
+
+.zaudit-report-tooltip .zaudit-tip-val {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-tip-sub {
+	margin: -2px 0 5px;
+	font-family: var(--zaudit-mono);
+	font-size: 10.5px;
+	opacity: 0.58;
+	overflow-wrap: anywhere;
+}
+
+.zaudit-tip-val.is-danger {
+	color: var(--zaudit-danger);
+	font-weight: 600;
+}
+
+.zaudit-tip-hint {
+	margin-top: 5px;
+	padding-top: 5px;
+	border-top: 1px dashed var(--zaudit-border);
+	font-size: 10.5px;
+	opacity: 0.62;
+}
+
+/* --- 合规追溯 --- */
+.zaudit-trace-card .zaudit-card-head {
+	margin-bottom: 10px;
+}
+
+.zaudit-trace-flow {
+	display: flex;
+	align-items: stretch;
+	gap: 0;
+	margin-bottom: 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--zaudit-border);
+	border-radius: var(--zaudit-radius-sm);
+	background-color: var(--zaudit-surface);
+	overflow-x: auto;
+}
+
+.zaudit-trace-step {
+	position: relative;
+	flex: 1 1 0;
+	min-width: 140px;
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 2px 16px 2px 0;
+}
+
+.zaudit-trace-step:not(:last-child)::after {
+	content: "›";
+	position: absolute;
+	right: 4px;
+	top: 0;
+	font-size: 16px;
+	line-height: 1;
+	opacity: 0.32;
+}
+
+.zaudit-trace-idx {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background-color: var(--zaudit-accent-soft);
+	color: var(--zaudit-accent);
+	font-size: 10.5px;
+	font-weight: 700;
+	flex-shrink: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-trace-step-body {
+	min-width: 0;
+}
+
+.zaudit-trace-step-title {
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.35;
+}
+
+.zaudit-trace-step-desc {
+	margin-top: 2px;
+	font-size: 10.5px;
+	opacity: 0.62;
+	line-height: 1.45;
+}
+
+.zaudit-trace-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+	gap: 12px;
+}
+
+.zaudit-trace-panel {
+	min-width: 0;
+	padding: 12px;
+	border: 1px solid var(--zaudit-border);
+	border-radius: var(--zaudit-radius-sm);
+	background-color: var(--zaudit-surface);
+}
+
+.zaudit-trace-panel-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	margin-bottom: 9px;
+	font-size: 12px;
+	font-weight: 600;
+	opacity: 0.82;
+}
+
+.zaudit-trace-panel-sub {
+	font-size: 10.5px;
+	font-weight: 400;
+	opacity: 0.58;
+}
+
+.zaudit-trace-list {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px 12px;
+}
+
+.zaudit-trace-item {
+	min-width: 0;
+}
+
+.zaudit-trace-key {
+	display: block;
+	font-size: 10.5px;
+	opacity: 0.58;
+	line-height: 1.35;
+}
+
+.zaudit-trace-val {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-trace-val.is-mono {
+	font-family: var(--zaudit-mono);
+	font-size: 11px;
+}
+
+.zaudit-status-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 10.5px;
+	font-weight: 600;
+	line-height: 1.45;
+}
+
+.zaudit-status-pill.is-ok {
+	background-color: var(--zaudit-ok-soft);
+	color: var(--zaudit-ok);
+}
+
+.zaudit-status-pill.is-warn {
+	background-color: var(--zaudit-warn-soft);
+	color: var(--zaudit-warn);
+}
+
+.zaudit-crc-box {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 10px;
+	border: 1px dashed var(--zaudit-border-strong);
+	border-radius: 7px;
+	background-color: var(--zaudit-surface-2);
+}
+
+.zaudit-crc-main {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+
+.zaudit-crc-label {
+	font-size: 10.5px;
+	opacity: 0.62;
+	letter-spacing: 0.4px;
+}
+
+.zaudit-crc-val {
+	font-family: var(--zaudit-mono);
+	font-size: 14px;
+	font-weight: 700;
+	letter-spacing: 0.6px;
+	overflow-wrap: anywhere;
+}
+
+.zaudit-copy-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 24px;
+	padding: 0 8px;
+	border: 1px solid var(--zaudit-border);
+	border-radius: 5px;
+	background-color: transparent;
+	color: inherit;
+	font-size: 10.5px;
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.zaudit-copy-btn:hover {
+	border-color: var(--zaudit-accent);
+	color: var(--zaudit-accent);
+}
+
+.zaudit-trace-note {
+	margin-top: 9px;
+	font-size: 11px;
+	opacity: 0.64;
+	line-height: 1.5;
+}
+
+.zaudit-trace-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 7px;
+	margin-top: 10px;
+}
+
+.zaudit-trace-actions .cbi-button {
+	font-size: 12px !important;
+	height: 32px !important;
+	min-height: 32px !important;
+	padding: 0 11px !important;
+}
+
+.zaudit-extension-note {
+	margin-top: 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--zaudit-border);
+	border-left: 3px solid var(--zaudit-purple);
+	border-radius: 8px;
+	background-color: var(--zaudit-surface);
+	font-size: 11.5px;
+	line-height: 1.55;
+	opacity: 0.9;
+}
+
+.zaudit-extension-note strong {
+	font-weight: 600;
+	margin-right: 4px;
+}
+
+/* --- 报表明细表 --- */
+.zaudit-report-table-card .zaudit-card-head {
+	align-items: flex-end;
+	margin-bottom: 0;
+}
+
+.zaudit-report-filter {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 12px;
+	opacity: 1;
+}
+
+.zaudit-report-filter input {
+	width: 200px !important;
+	min-width: 140px !important;
+	height: 32px !important;
+	min-height: 32px !important;
+	padding: 0 9px !important;
+	flex: 0 1 200px;
+}
+
+.zaudit-report-filter-count {
+	font-size: 11px;
+	opacity: 0.6;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.zaudit-report-table-wrap {
+	max-height: 440px;
+	overflow: auto;
+	margin-top: 10px;
+	border: 1px solid var(--zaudit-border);
+	border-radius: var(--zaudit-radius-sm);
+}
+
+.zaudit-report-table-wrap .zaudit-table {
+	margin: 0;
+}
+
+.zaudit-report-table-wrap .zaudit-table > thead > tr > th {
+	z-index: 2;
+	background-color: var(--zaudit-surface);
+}
+
+.zaudit-report-row.is-hidden,
+.zaudit-report-no-match.is-hidden {
+	display: none;
+}
+
+.zaudit-report-key {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px 7px;
+	min-width: 0;
+	white-space: normal;
+}
+
+.zaudit-report-key-label {
+	font-weight: 500;
+}
+
+.zaudit-report-key-raw {
+	font-family: var(--zaudit-mono);
+	font-size: 10.5px;
+	opacity: 0.5;
+}
+
+.zaudit-report-keybtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 100%;
+	padding: 0 !important;
+	margin: 0 !important;
+	border: 0 !important;
+	background: none !important;
+	box-shadow: none !important;
+	color: var(--zaudit-accent) !important;
+	font: inherit !important;
+	line-height: inherit !important;
+	text-align: left;
+	cursor: pointer;
+	min-height: 0 !important;
+	height: auto !important;
+	white-space: normal;
+}
+
+.zaudit-report-keybtn:hover {
+	text-decoration: underline;
+	text-decoration-thickness: 1.5px;
+}
+
+.zaudit-report-keybtn:focus-visible {
+	outline: 2px solid var(--zaudit-accent);
+	outline-offset: 2px;
+	border-radius: 3px;
+}
+
+.zaudit-report-zero {
+	opacity: 0.42;
+}
+
+.zaudit-report-share-cell {
+	min-width: 108px;
+}
+
+.zaudit-report-share-num {
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-report-mini-track {
+	height: 4px;
+	margin-top: 3px;
+	border-radius: 2px;
+	background-color: var(--zaudit-surface-2);
+	overflow: hidden;
+}
+
+.zaudit-report-mini-fill {
+	display: block;
+	height: 100%;
+	border-radius: 2px;
+	background-color: var(--zaudit-accent);
+}
+
+.zaudit-report-mini-fill.is-danger {
+	background-color: var(--zaudit-danger);
+}
+
+.zaudit-report-tfoot td {
+	font-weight: 600;
+	background-color: var(--zaudit-surface);
+	border-top: 1px solid var(--zaudit-border-strong);
+	border-bottom: 0 !important;
+	font-variant-numeric: tabular-nums;
+}
+
+.zaudit-report-skeleton .zaudit-empty-state {
+	position: relative;
+}
+
+.zaudit-report-skeleton .zaudit-empty-title::after {
+	content: "";
+	display: inline-block;
+	width: 14px;
+	height: 14px;
+	margin-left: 8px;
+	border: 2px solid var(--zaudit-border-strong);
+	border-top-color: var(--zaudit-accent);
+	border-radius: 50%;
+	vertical-align: -2px;
+	animation: zaudit-report-spin 0.8s linear infinite;
+}
+
+@keyframes zaudit-report-spin {
+	to { transform: rotate(360deg); }
+}
+
+@media (max-width: 880px) {
+	.zaudit-report-kpis {
+		grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
+	}
+
+	.zaudit-trace-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.zaudit-report-controls-note {
+		margin-left: 0;
+		width: 100%;
+	}
+}
+
+@media (max-width: 720px) {
+	.zaudit-report-hero-head {
+		padding: 12px 12px 10px;
+	}
+
+	.zaudit-report-actions {
+		width: 100%;
+	}
+
+	.zaudit-report-actions .cbi-button {
+		flex: 1 1 auto;
+	}
+
+	.zaudit-dim-chips {
+		padding: 0 12px 10px;
+	}
+
+	.zaudit-dim-chip {
+		height: 30px;
+		padding: 0 10px;
+		font-size: 12px;
+	}
+
+	.zaudit-report-controls {
+		padding: 10px 12px;
+	}
+
+	.zaudit-report-controls label,
+	.zaudit-report-controls select {
+		width: 100%;
+		max-width: none;
+	}
+
+	.zaudit-report-chart-tools {
+		width: 100%;
+	}
+
+	.zaudit-trace-list {
+		grid-template-columns: 1fr;
+	}
+
+	.zaudit-trace-flow {
+		flex-direction: column;
+		gap: 8px;
+		overflow-x: visible;
+	}
+
+	.zaudit-trace-step {
+		min-width: 0;
+		padding: 0;
+	}
+
+	.zaudit-trace-step:not(:last-child)::after {
+		display: none;
+	}
+
+	.zaudit-report-table-card .zaudit-card-head {
+		align-items: stretch;
+	}
+
+	.zaudit-report-filter {
+		width: 100%;
+	}
+
+	.zaudit-report-filter input {
+		flex: 1 1 auto;
+		width: auto !important;
+		min-width: 0 !important;
+	}
+
+	.zaudit-report-kpis {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.zaudit-report-kpi:last-child:nth-child(odd) {
+		grid-column: 1 / -1;
+	}
+
+	.zaudit-report-kpi-val {
+		font-size: 19px;
+	}
+
+	.zaudit-report-kpi-val.is-mono {
+		font-size: 13px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.zaudit-root.is-loading::after,
+	.zaudit-report-skeleton .zaudit-empty-title::after {
+		animation: none;
+	}
+
+	.zaudit-report-bar-fill,
+	.zaudit-report-point-dot {
+		transition: none;
+	}
+}
+
+/* --- 视觉精修：层次、坐标轴与图表细节 --- */
+.zaudit-report-hero {
+	background-image: linear-gradient(135deg,
+		color-mix(in srgb, var(--zaudit-accent) 8%, transparent),
+		transparent 46%);
+}
+
+.zaudit-report-kpi-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.zaudit-report-kpi-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	background-color: var(--zaudit-accent-soft);
+	color: var(--zaudit-accent);
+	flex-shrink: 0;
+	transition: transform 0.18s ease;
+}
+
+.zaudit-report-kpi:hover .zaudit-report-kpi-icon {
+	transform: translateY(-1px);
+}
+
+.zaudit-report-kpi-icon svg {
+	width: 16px;
+	height: 16px;
+	display: block;
+}
+
+.zaudit-report-kpi.is-warn .zaudit-report-kpi-icon {
+	background-color: var(--zaudit-warn-soft);
+	color: var(--zaudit-warn);
+}
+
+.zaudit-report-kpi.is-danger .zaudit-report-kpi-icon {
+	background-color: var(--zaudit-danger-soft);
+	color: var(--zaudit-danger);
+}
+
+.zaudit-report-kpi.is-ok .zaudit-report-kpi-icon {
+	background-color: var(--zaudit-ok-soft);
+	color: var(--zaudit-ok);
+}
+
+.zaudit-report-kpi-val {
+	margin-top: 2px;
+}
+
+.zaudit-report-axis-head {
+	fill: currentColor;
+	opacity: 0.56;
+	font-size: 10.5px;
+	font-weight: 600;
+	letter-spacing: 0.3px;
+	pointer-events: none;
+}
+
+.zaudit-report-axis-tick {
+	fill: currentColor;
+	opacity: 0.42;
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+
+.zaudit-report-axis-text,
+.zaudit-report-peak {
+	pointer-events: none;
+}
+
+.zaudit-report-vgrid {
+	stroke: currentColor;
+	stroke-opacity: 0.09;
+	stroke-width: 1;
+	stroke-dasharray: 2 4;
+	pointer-events: none;
+}
+
+.zaudit-report-rowbg {
+	fill: transparent;
+	transition: fill 0.15s ease;
+	pointer-events: none;
+}
+
+.zaudit-report-bar:hover .zaudit-report-rowbg,
+.zaudit-report-bar.is-active .zaudit-report-rowbg {
+	fill: var(--zaudit-surface-2);
+}
+
+.zaudit-report-rank {
+	fill: currentColor;
+	opacity: 0.38;
+	font-family: var(--zaudit-mono);
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+
+.zaudit-report-peak {
+	fill: var(--zaudit-accent);
+	font-size: 11px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	paint-order: stroke;
+	stroke: var(--zaudit-surface);
+	stroke-width: 3px;
+	stroke-linejoin: round;
+}
+
+.zaudit-report-single-bar {
+	fill: var(--zaudit-accent);
+	fill-opacity: 0.16;
+	stroke: var(--zaudit-accent);
+	stroke-opacity: 0.28;
+	stroke-width: 1;
+	transform-box: fill-box;
+	transform-origin: center bottom;
+	animation: zaudit-report-col-in 0.4s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.zaudit-legend-dot.is-cat {
+	border-radius: 999px;
+	background-image: conic-gradient(var(--zaudit-series-dns), var(--zaudit-series-tls),
+		var(--zaudit-series-http), var(--zaudit-series-quic), var(--zaudit-series-l4),
+		var(--zaudit-series-dns));
+}
+
+.zaudit-report-barsvg .zaudit-report-bar-fill,
+.zaudit-report-barsvg .zaudit-report-bar-blockcap {
+	transform-box: fill-box;
+	transform-origin: left center;
+	animation: zaudit-report-bar-in 0.42s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+@keyframes zaudit-report-bar-in {
+	from { transform: scaleX(0.02); }
+	to { transform: scaleX(1); }
+}
+
+@keyframes zaudit-report-col-in {
+	from { transform: scaleY(0.02); opacity: 0.4; }
+	to { transform: scaleY(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.zaudit-report-barsvg .zaudit-report-bar-fill,
+	.zaudit-report-barsvg .zaudit-report-bar-blockcap,
+	.zaudit-report-single-bar {
+		animation: none;
+	}
+
+	.zaudit-report-kpi-icon {
+		transition: none;
 	}
 }

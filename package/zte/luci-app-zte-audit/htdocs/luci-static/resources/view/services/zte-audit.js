@@ -48,7 +48,39 @@ var callAuditRules = rpc.declare({
 var callAuditLogs = rpc.declare({
 	object: 'zte.audit',
 	method: 'logs',
-	params: [ 'limit' ],
+	params: [ 'limit', 'scope' ],
+	expect: { }
+});
+
+var callAuditExport = rpc.declare({
+	object: 'zte.audit',
+	method: 'export',
+	params: [ 'format', 'kind', 'limit', 'since', 'until' ],
+	expect: { }
+});
+
+var callAuditMetrics = rpc.declare({
+	object: 'zte.audit',
+	method: 'metrics',
+	expect: { }
+});
+
+var callAuditReport = rpc.declare({
+	object: 'zte.audit',
+	method: 'report',
+	params: [ 'window', 'dim', 'limit' ],
+	expect: { }
+});
+
+var callAuditAdmission = rpc.declare({
+	object: 'zte.audit',
+	method: 'admission',
+	expect: { }
+});
+
+var callAuditInventory = rpc.declare({
+	object: 'zte.audit',
+	method: 'inventory',
 	expect: { }
 });
 
@@ -122,15 +154,44 @@ var DEFAULT_SETTINGS = {
 	quic_budget_pps: 2000,
 	dedup_window_sec: 10,
 	max_records: 2048,
-	persist_interval_sec: 300
+	persist_interval_sec: 300,
+	syslog_enable: false,
+	syslog_json: true,
+	webhook_enable: false,
+	alert_min_severity: 'warn',
+	alert_silence_sec: 300,
+	export_max_lines: 256,
+	syslog_port: 514,
+	device_id: '',
+	site_id: '',
+	syslog_host: '',
+	webhook_url: '',
+	webhook_token: ''
 };
 
 var SETTING_FIELDS = {
 	quic_budget_pps: { label: 'QUIC 解密速率预算 (包/秒)', min: 100, max: 20000, hint: '100–20000，达到预算后暂停 QUIC 首包解密并计入预算跳过。' },
 	dedup_window_sec: { label: '并发连接聚合时间窗 (秒)', min: 0, max: 120, hint: '0 表示不合并；大于 0 时把时间窗内同终端同目标的记录合并计数。' },
 	max_records: { label: '内存保留聚合记录上限', min: 128, max: 4096, hint: '128–4096，环形缓冲上限，降低可减少内存占用。' },
-	persist_interval_sec: { label: '持久化快照写入间隔 (秒)', min: 60, max: 86400, hint: '60–86400，仅在开启持久化时按周期写入 ≤96 KiB 快照。' }
+	persist_interval_sec: { label: '持久化快照写入间隔 (秒)', min: 60, max: 86400, hint: '60–86400，仅在开启持久化时按周期写入 ≤96 KiB 快照。' },
+	alert_silence_sec: { label: '告警静默窗口 (秒)', min: 30, max: 3600, hint: '30–3600；同一规则在此窗口内只向 Syslog/Webhook 外发一次，防止告警风暴。' },
+	export_max_lines: { label: '单次导出最大行数', min: 1, max: 512, hint: '1–512，限制 JSONL 导出 RPC 的单次返回规模，避免大包阻塞 ubus。' },
+	syslog_port: { label: 'Syslog UDP 端口', min: 1, max: 65535, hint: '默认 514；服务端需为数字 IP（IPv4/IPv6），不需要域名解析。' }
 };
+
+var ENTERPRISE_TEXT_FIELDS = {
+	device_id: { label: '设备标识 (device_id)', hint: '写入 JSONL / Prometheus 标签，留空时守护进程使用主机名。', placeholder: '例如 sg350h-01' },
+	site_id: { label: '站点 / 分组标识 (site_id)', hint: '集中管理时区分分支/园区/客户，作为导出标签。', placeholder: '例如 branch-a' },
+	syslog_host: { label: 'Syslog 服务器地址', hint: 'IPv4 或 IPv6 数字地址；开启 Syslog 外发时必填。', placeholder: '192.168.1.100' },
+	webhook_url: { label: 'Webhook URL (http://)', hint: '仅支持明文 http:// 数字地址 + 路径，无 TLS 依赖；开启 Webhook 时必填。', placeholder: 'http://192.168.1.100:8080/audit' },
+	webhook_token: { label: 'Webhook Token (可选)', hint: '作为 X-Audit-Token 请求头发送，供接收端鉴权。', placeholder: '可选' }
+};
+
+var ALERT_SEVERITIES = [
+	[ 'info', '信息及以上' ],
+	[ 'warn', '警告及以上' ],
+	[ 'alert', '仅严重告警' ]
+];
 
 var RULE_FIELDS = [
 	[ 'host', '域名 / SNI' ],
@@ -140,14 +201,18 @@ var RULE_FIELDS = [
 	[ 'proto', 'L7 协议' ],
 	[ 'l4', 'L4 协议' ],
 	[ 'action', '审计动作' ],
-	[ 'port', '端口 (本地/远端)' ]
+	[ 'port', '端口 / 端口范围' ],
+	[ 'client', '终端主机名' ]
 ];
 
 var RULE_MATCHES = [
 	[ 'contains', '包含' ],
 	[ 'exact', '精确' ],
 	[ 'suffix', '后缀' ],
-	[ 'prefix', '前缀' ]
+	[ 'prefix', '前缀' ],
+	[ 'glob', '通配 (* / ?)' ],
+	[ 'cidr', 'CIDR 网段 (仅 IP)' ],
+	[ 'range', '端口范围 (仅端口)' ]
 ];
 
 var RULE_SEVERITIES = [
@@ -155,6 +220,65 @@ var RULE_SEVERITIES = [
 	[ 'warn', '警告' ],
 	[ 'alert', '告警' ]
 ];
+
+var REPORT_DIMS = [
+	[ 'proto', '协议分布' ],
+	[ 'client', '终端分布' ],
+	[ 'domain', '域名分布' ],
+	[ 'action', '动作 / 阻断' ],
+	[ 'port', '端口分布' ],
+	[ 'hour', '小时趋势' ],
+	[ 'admission', '准入状态' ],
+	[ 'rule', '规则命中' ]
+];
+
+var ADMISSION_STATES = {
+	authorized: [ '已授权', 'zaudit-b-tag' ],
+	unknown: [ '未登记', 'zaudit-b-warn' ],
+	denied: [ '拒绝名单', 'zaudit-b-alert' ]
+};
+
+var REPORT_DIM_META = {
+	proto: { label: '协议分布', desc: '按 L7 协议统计记录、命中与阻断占比，识别主要流量构成' },
+	client: { label: '终端分布', desc: '按终端主机名与 MAC 聚合活动，定位活跃或异常终端' },
+	domain: { label: '域名分布', desc: '按访问域名 / SNI 聚合，发现热点访问与可疑目标' },
+	action: { label: '动作 / 阻断', desc: '对比放行审计与 SQM 阻断动作，评估策略命中情况' },
+	port: { label: '端口分布', desc: '按远端端口聚合，识别常见服务与非标准端口' },
+	hour: { label: '小时趋势', desc: '按小时时间桶展示活动走势，建议配合较短时间范围查看' },
+	admission: { label: '准入状态', desc: '按已授权 / 未登记 / 拒绝名单聚合终端接入，联动准入台账' },
+	rule: { label: '规则命中', desc: '按命中的审计规则聚合，聚焦重点关注流量与告警' }
+};
+
+var REPORT_METRICS = [
+	[ 'hits', '命中' ],
+	[ 'records', '记录' ],
+	[ 'blocks', '阻断' ]
+];
+
+var REPORT_METRIC_NAMES = {
+	hits: '命中次数',
+	records: '聚合记录',
+	blocks: '阻断次数'
+};
+
+var REPORT_CHART_TOP = 12;
+
+var REPORT_PORT_HINTS = {
+	'21': 'FTP', '22': 'SSH', '25': 'SMTP', '53': 'DNS', '80': 'HTTP',
+	'110': 'POP3', '123': 'NTP', '143': 'IMAP', '443': 'HTTPS', '445': 'SMB',
+	'465': 'SMTPS', '587': 'SMTP', '853': 'DoT', '993': 'IMAPS', '995': 'POP3S',
+	'1883': 'MQTT', '3306': 'MySQL', '3478': 'STUN/TURN', '5222': 'XMPP',
+	'5353': 'mDNS', '6379': 'Redis', '8080': 'HTTP 代理', '8443': 'HTTPS 备选',
+	'8883': 'MQTT/TLS'
+};
+
+var REPORT_KPI_ICONS = {
+	scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v6c0 1.7 3.1 3 7 3s7-1.3 7-3V5"/><path d="M5 11v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg>',
+	dimension: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>',
+	hits: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12h4l2.6-7 4.8 14L17 12h4"/></svg>',
+	blocks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 5 6v6c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-3Z"/><path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6"/></svg>',
+	integrity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>'
+};
 
 var RULE_MAIN_TABS = [];
 
@@ -305,7 +429,9 @@ function emptyData(status) {
 		domains: { domains: [] },
 		rules: { rules: [], total: 0, enabled: 0, invalid: 0, total_hits: 0 },
 		logs: { logs: [], stored: 0, total: 0 },
-		summary: emptySummary()
+		summary: emptySummary(),
+		report: null,
+		admission: null
 	};
 }
 
@@ -331,9 +457,21 @@ function validateRuleEntry(r) {
 	}
 	if (value.length >= 128)
 		errs.value = '匹配值长度不能超过 127 个字符';
+	if (r.time_window && !/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(String(r.time_window).trim()))
+		errs.time_window = '时间窗需为 HH:MM-HH:MM';
 	if (r.field === 'port') {
-		if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535)
-			errs.value = '端口必须为 1–65535 的整数';
+		var pm = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(value);
+		if (!pm || Number(pm[1]) < 1 || Number(pm[1]) > 65535 ||
+		    (pm[2] !== undefined && (Number(pm[2]) < Number(pm[1]) || Number(pm[2]) > 65535)))
+			errs.value = '端口需为 1–65535 或 起-止 范围';
+	} else if (r.field === 'ip' && (r.match === 'cidr' || value.indexOf('/') >= 0)) {
+		if (!/^(\d{1,3}\.){3}\d{1,3}\/(?:[0-9]|[12]\d|3[0-2])$/.test(value) &&
+		    !/^[0-9a-fA-F:]+\/(?:[0-9]|[1-9]\d|1[01]\d|12[0-8])$/.test(value))
+			errs.value = 'CIDR 需为 A.B.C.D/N (0–32) 或 IPv6/N (0–128)';
+	} else if (r.match === 'cidr' || r.match === 'range') {
+		errs.value = r.match === 'cidr' ? 'CIDR 仅支持 IP 地址字段' : '范围匹配仅支持端口字段';
+	} else if (r.match === 'glob' && value.indexOf('*') < 0 && value.indexOf('?') < 0) {
+		errs.value = '通配匹配值需包含 * 或 ?';
 	} else if (r.field === 'mac' && r.match === 'exact') {
 		if (!/^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/.test(value))
 			errs.value = 'MAC 精确匹配格式应为 AA:BB:CC:DD:EE:FF';
@@ -358,6 +496,51 @@ function validateRuleEntry(r) {
 	if (!String(r.name || '').trim())
 		errs.name = '规则名称不能为空';
 	return errs;
+}
+
+function downloadTextFile(name, text, mime) {
+	var blob = new Blob([ text || '' ], { type: mime || 'text/plain;charset=utf-8' });
+	var url = URL.createObjectURL(blob);
+	var a = document.createElement('a');
+	a.href = url;
+	a.download = name;
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
+	setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+
+function copyToClipboard(text) {
+	var val = String(text == null ? '' : text);
+
+	if (!val)
+		return Promise.reject(new Error('empty content'));
+	if (navigator.clipboard && window.isSecureContext)
+		return navigator.clipboard.writeText(val);
+	return new Promise(function(resolve, reject) {
+		var ta = document.createElement('textarea');
+
+		ta.value = val;
+		ta.setAttribute('readonly', '');
+		ta.style.position = 'fixed';
+		ta.style.left = '-9999px';
+		ta.style.top = '0';
+		document.body.appendChild(ta);
+		ta.select();
+		ta.setSelectionRange(0, val.length);
+		var ok = false;
+
+		try {
+			ok = document.execCommand('copy');
+		} catch (e) {
+			ok = false;
+		}
+		document.body.removeChild(ta);
+		if (ok)
+			resolve();
+		else
+			reject(new Error('clipboard unavailable'));
+	});
 }
 
 function escHtml(s) {
@@ -395,18 +578,67 @@ function fmtAxis(v) {
 	return n.toFixed(1);
 }
 
-function buildTrendSvg(s) {
+function chartSmoothPath(points, closeFrom) {
+	var d = '';
+
+	if (!points.length)
+		return d;
+	if (points.length === 1)
+		return 'M' + points[0][0].toFixed(1) + ' ' + points[0][1].toFixed(1);
+	d = 'M' + points[0][0].toFixed(1) + ' ' + points[0][1].toFixed(1);
+	for (var i = 0; i < points.length - 1; i++) {
+		var p0 = points[Math.max(0, i - 1)];
+		var p1 = points[i];
+		var p2 = points[i + 1];
+		var p3 = points[Math.min(points.length - 1, i + 2)];
+		var c1x = p1[0] + (p2[0] - p0[0]) / 6;
+		var c1y = p1[1] + (p2[1] - p0[1]) / 6;
+		var c2x = p2[0] - (p3[0] - p1[0]) / 6;
+		var c2y = p2[1] - (p3[1] - p1[1]) / 6;
+
+		d += ' C' + c1x.toFixed(1) + ' ' + c1y.toFixed(1) +
+		     ' ' + c2x.toFixed(1) + ' ' + c2y.toFixed(1) +
+		     ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
+	}
+	if (closeFrom && closeFrom.length) {
+		for (var j = closeFrom.length - 1; j >= 0; j--) {
+			var q0 = closeFrom[Math.min(closeFrom.length - 1, j + 1)];
+			var q1 = closeFrom[j];
+			var q2 = closeFrom[Math.max(0, j - 1)];
+			var q3 = closeFrom[Math.max(0, j - 2)];
+			var e1x = q1[0] + (q2[0] - q0[0]) / 6;
+			var e1y = q1[1] + (q2[1] - q0[1]) / 6;
+			var e2x = q2[0] - (q3[0] - q1[0]) / 6;
+			var e2y = q2[1] - (q3[1] - q1[1]) / 6;
+
+			d += ' L' + q1[0].toFixed(1) + ' ' + q1[1].toFixed(1);
+			if (j > 0)
+				d += ' C' + e1x.toFixed(1) + ' ' + e1y.toFixed(1) +
+				     ' ' + e2x.toFixed(1) + ' ' + e2y.toFixed(1);
+		}
+		d += ' Z';
+	}
+	return d;
+}
+
+function buildTrendSvg(s, mode) {
 	var buckets = (s && s.buckets) || [];
 	var bucketSec = Number((s && s.bucket_sec) || 60);
-	var W = 640, H = 212, L = 46, R = 636, T = 18, B = 172, PH = B - T;
+	var W = 660, H = 224, L = 46, R = 652, T = 20, B = 178, PH = B - T;
 	var maxTotal = 0;
+	var seriesVals = [];
 
 	if (!buckets.length)
 		return '';
 	buckets.forEach(function(b) {
-		var total = Number(b.dns || 0) + Number(b.http || 0) + Number(b.tls || 0) +
-			Number(b.quic || 0) + Number(b.l4 || 0);
+		var vals = {
+			dns: Number(b.dns || 0), http: Number(b.http || 0),
+			tls: Number(b.tls || 0), quic: Number(b.quic || 0),
+			l4: Number(b.l4 || 0)
+		};
+		var total = vals.dns + vals.http + vals.tls + vals.quic + vals.l4;
 
+		seriesVals.push(vals);
 		if (total > maxTotal)
 			maxTotal = total;
 	});
@@ -414,65 +646,94 @@ function buildTrendSvg(s) {
 		maxTotal = 1;
 	var scaleMax = niceCeil(maxTotal);
 	var slot = (R - L) / buckets.length;
-	var bw = Math.max(4, slot * 0.64);
+	var defs = [ '<defs>' ];
+	CHART_SERIES.forEach(function(series) {
+		defs.push('<linearGradient id="zg-' + series.key +
+			'" x1="0" y1="0" x2="0" y2="1">' +
+			'<stop offset="0%" class="zg-stop-hi zg-' + series.key + '"/>' +
+			'<stop offset="100%" class="zg-stop-lo zg-' + series.key + '"/>' +
+			'</linearGradient>');
+	});
+	defs.push('</defs>');
+
 	var parts = [
 		'<svg class="zaudit-chart-svg" viewBox="0 0 ' + W + ' ' + H +
 		'" role="img" aria-label="协议活动趋势图" xmlns="http://www.w3.org/2000/svg">',
 		'<title>协议活动趋势</title>',
-		'<desc>按时间桶统计 DNS、HTTP、TLS、QUIC 与 L4 命中次数以及 SQM 阻断标记。</desc>'
+		'<desc>按时间桶统计 DNS、HTTP、TLS、QUIC 与 L4 命中次数以及 SQM 阻断标记；悬停查看分项。</desc>',
+		defs.join('')
 	];
 
-	[ 0, 0.5, 1 ].forEach(function(frac) {
+	[ 0, 0.25, 0.5, 0.75, 1 ].forEach(function(frac) {
 		var y = B - PH * frac;
 
-		parts.push('<line class="zaudit-grid-line" x1="' + L + '" y1="' + y +
-			   '" x2="' + R + '" y2="' + y + '"/>');
+		parts.push('<line class="zaudit-grid-line' + (frac === 0 ? ' is-axis' : '') +
+			   '" x1="' + L + '" y1="' + y + '" x2="' + R + '" y2="' + y + '"/>');
 		parts.push('<text class="zaudit-axis-text" x="' + (L - 6) + '" y="' +
 			   (y + 4) + '" text-anchor="end">' +
 			   escHtml(fmtAxis(scaleMax * frac)) + '</text>');
 	});
 
-	buckets.forEach(function(b, idx) {
-		var vals = {
-			dns: Number(b.dns || 0),
-			http: Number(b.http || 0),
-			tls: Number(b.tls || 0),
-			quic: Number(b.quic || 0),
-			l4: Number(b.l4 || 0)
-		};
-		var total = vals.dns + vals.http + vals.tls + vals.quic + vals.l4;
-		var x = L + idx * slot + (slot - bw) / 2;
-		var bottom = B;
-		var tip = fmtClock(b.ts, bucketSec < 60) + ' · 共 ' + fmtNum(total) +
-			' 次 · DNS ' + fmtNum(vals.dns) + ' / HTTP ' + fmtNum(vals.http) +
-			' / TLS ' + fmtNum(vals.tls) + ' / QUIC ' + fmtNum(vals.quic) +
-			' / L4 ' + fmtNum(vals.l4) +
-			(Number(b.block || 0) > 0 ? ' · 阻断 ' + fmtNum(b.block) : '');
+	if (mode === 'area') {
+		var cumul = buckets.map(function() { return 0; });
+		CHART_SERIES.forEach(function(series) {
+			var top = [], bottom = [];
+			seriesVals.forEach(function(vals, i) {
+				var lo = cumul[i];
 
-		parts.push('<g class="zaudit-trend-bar"><title>' + escHtml(tip) + '</title>');
-		if (total > 0) {
-			CHART_SERIES.forEach(function(series) {
-				var v = vals[series.key];
-
-				if (!v)
-					return;
-				var h = Math.max(0.7, (v / scaleMax) * PH);
-
-				bottom -= h;
-				parts.push('<rect class="' + series.cls + '" x="' + x.toFixed(1) +
-					   '" y="' + bottom.toFixed(1) + '" width="' + bw.toFixed(1) +
-					   '" height="' + h.toFixed(1) + '" rx="1"/>');
+				cumul[i] += vals[series.key];
+				bottom.push([ L + i * slot + slot / 2,
+					      B - Math.max(0, (lo / scaleMax) * PH) ]);
+				top.push([ L + i * slot + slot / 2,
+					   B - Math.max(0, (cumul[i] / scaleMax) * PH) ]);
 			});
-		}
-		parts.push('</g>');
-		if (Number(b.block || 0) > 0) {
-			var topY = B - Math.max(1, (total / scaleMax) * PH) - 4;
+			parts.push('<g class="zaudit-series-group zaudit-sg-' + series.key + '">' +
+				   '<path class="zaudit-area zaudit-area-' + series.key +
+				   '" d="' + chartSmoothPath(top, bottom) + '"/>' +
+				   '<path class="zaudit-line zaudit-line-' + series.key +
+				   '" d="' + chartSmoothPath(top, null) + '"/>' +
+				   '</g>');
+		});
+	} else {
+		var bw = Math.max(4, slot * 0.64);
+		buckets.forEach(function(b, idx) {
+			var vals = seriesVals[idx];
+			var total = vals.dns + vals.http + vals.tls + vals.quic + vals.l4;
+			var x = L + idx * slot + (slot - bw) / 2;
+			var bottom = B;
 
-			parts.push('<circle class="zaudit-bar-block" cx="' + (x + bw / 2).toFixed(1) +
-				   '" cy="' + Math.max(T - 1, topY).toFixed(1) +
-				   '" r="2.6"><title>阻断 ' + escHtml(fmtNum(b.block)) +
-				   ' 次</title></circle>');
-		}
+			parts.push('<g class="zaudit-trend-bar">');
+			if (total > 0) {
+				CHART_SERIES.forEach(function(series) {
+					var v = vals[series.key];
+
+					if (!v)
+						return;
+					var h = Math.max(0.7, (v / scaleMax) * PH);
+
+					bottom -= h;
+					parts.push('<rect class="' + series.cls +
+						   '" x="' + x.toFixed(1) + '" y="' + bottom.toFixed(1) +
+						   '" width="' + bw.toFixed(1) + '" height="' +
+						   h.toFixed(1) + '" rx="1"/>');
+				});
+			}
+			parts.push('</g>');
+		});
+	}
+
+	buckets.forEach(function(b, idx) {
+		if (Number(b.block || 0) <= 0)
+			return;
+		var vals = seriesVals[idx];
+		var total = vals.dns + vals.http + vals.tls + vals.quic + vals.l4;
+		var x = L + idx * slot + slot / 2;
+		var topY = B - Math.max(1, (total / scaleMax) * PH) - 5;
+
+		parts.push('<circle class="zaudit-bar-block" cx="' + x.toFixed(1) +
+			   '" cy="' + Math.max(T - 1, topY).toFixed(1) +
+			   '" r="2.8"><title>阻断 ' + escHtml(fmtNum(b.block)) +
+			   ' 次</title></circle>');
 	});
 
 	var step = Math.max(1, Math.ceil(buckets.length / 6));
@@ -483,44 +744,132 @@ function buildTrendSvg(s) {
 			   '" y="' + (B + 18) + '" text-anchor="middle">' +
 			   escHtml(fmtClock(buckets[i].ts, bucketSec < 60)) + '</text>');
 	}
+	parts.push('<line class="zaudit-hover-line" x1="0" y1="' + T + '" x2="0" y2="' + B + '"/>');
+	parts.push('<rect class="zaudit-hover-catch" x="' + L + '" y="' + T +
+		   '" width="' + (R - L) + '" height="' + PH + '"/>');
 	parts.push('</svg>');
 	return parts.join('');
 }
 
+function trendBucketTip(s, idx) {
+	var buckets = (s && s.buckets) || [];
+	var b = buckets[idx];
+	var bucketSec = Number((s && s.bucket_sec) || 60);
+	var out;
+
+	if (!b)
+		return '';
+	out = '<div class="zaudit-tip-title">' + escHtml(fmtClock(b.ts, bucketSec < 60)) + '</div>';
+	CHART_SERIES.forEach(function(series) {
+		var v = Number(b[series.key] || 0);
+
+		out += '<div class="zaudit-tip-row">' +
+		       '<span class="zaudit-tip-dot zaudit-bg-' + series.key + '"></span>' +
+		       '<span class="zaudit-tip-name">' + escHtml(series.label) + '</span>' +
+		       '<span class="zaudit-tip-val">' + escHtml(fmtNum(v)) + '</span></div>';
+	});
+	out += '<div class="zaudit-tip-row is-total"><span class="zaudit-tip-name">合计</span>' +
+	       '<span class="zaudit-tip-val">' + escHtml(fmtNum(
+			Number(b.dns || 0) + Number(b.http || 0) + Number(b.tls || 0) +
+			Number(b.quic || 0) + Number(b.l4 || 0))) + '</span></div>';
+	if (Number(b.block || 0) > 0)
+		out += '<div class="zaudit-tip-block">SQM 阻断 ' + escHtml(fmtNum(b.block)) + ' 次</div>';
+	return out;
+}
+
+function attachChartInteractions(chartEl, s) {
+	if (!chartEl || !s || !(s.buckets || []).length)
+		return;
+	var svg = chartEl.querySelector('svg');
+	var line = chartEl.querySelector('.zaudit-hover-line');
+	var catchEl = chartEl.querySelector('.zaudit-hover-catch');
+	var tip = chartEl.querySelector('.zaudit-tooltip');
+	var buckets = s.buckets || [];
+
+	if (!tip) {
+		tip = document.createElement('div');
+		tip.className = 'zaudit-tooltip';
+		chartEl.appendChild(tip);
+	}
+	if (!catchEl)
+		return;
+	catchEl.addEventListener('mousemove', function(ev) {
+		var rect = catchEl.getBoundingClientRect();
+		var rel = (ev.clientX - rect.left) / Math.max(1, rect.width);
+		var idx = Math.max(0, Math.min(buckets.length - 1,
+			Math.floor(rel * buckets.length)));
+
+		tip.innerHTML = trendBucketTip(s, idx);
+		tip.classList.add('is-visible');
+		var tw = tip.offsetWidth, th = tip.offsetHeight;
+		var left = ev.clientX - chartEl.getBoundingClientRect().left + 12;
+		if (left + tw > chartEl.clientWidth - 4)
+			left = Math.max(4, ev.clientX - chartEl.getBoundingClientRect().left - tw - 12);
+		tip.style.left = left + 'px';
+		tip.style.top = Math.max(4, ev.clientY - chartEl.getBoundingClientRect().top - th - 8) + 'px';
+		if (line && svg) {
+			var L = 46, R = 652, slot = (R - L) / buckets.length;
+			var x = L + idx * slot + slot / 2;
+
+			line.setAttribute('x1', x.toFixed(1));
+			line.setAttribute('x2', x.toFixed(1));
+			line.classList.add('is-visible');
+		}
+	});
+	catchEl.addEventListener('mouseleave', function() {
+		tip.classList.remove('is-visible');
+		if (line)
+			line.classList.remove('is-visible');
+	});
+}
+
 function buildDonutSvg(s) {
 	var values = [
-		{ key: 'dns_hits', label: 'DNS', cls: 'zaudit-donut-dns' },
-		{ key: 'http_hits', label: 'HTTP', cls: 'zaudit-donut-http' },
-		{ key: 'tls_hits', label: 'TLS', cls: 'zaudit-donut-tls' },
-		{ key: 'quic_hits', label: 'QUIC', cls: 'zaudit-donut-quic' },
-		{ key: 'l4_hits', label: 'L4', cls: 'zaudit-donut-l4' }
+		{ key: 'dns_hits', label: 'DNS', cls: 'zaudit-donut-dns', grad: 'dg-dns' },
+		{ key: 'http_hits', label: 'HTTP', cls: 'zaudit-donut-http', grad: 'dg-http' },
+		{ key: 'tls_hits', label: 'TLS', cls: 'zaudit-donut-tls', grad: 'dg-tls' },
+		{ key: 'quic_hits', label: 'QUIC', cls: 'zaudit-donut-quic', grad: 'dg-quic' },
+		{ key: 'l4_hits', label: 'L4', cls: 'zaudit-donut-l4', grad: 'dg-l4' }
 	];
 	var total = 0, offset = 0, r = 62, circ = 2 * Math.PI * r;
-	var parts = [
-		'<svg class="zaudit-donut-svg" viewBox="0 0 180 180" role="img" aria-label="协议分布环形图" xmlns="http://www.w3.org/2000/svg">',
-		'<title>协议分布</title>',
-		'<desc>按命中次数统计各协议占比。</desc>',
-		'<circle class="zaudit-donut-track" cx="90" cy="90" r="' + r +
-		'" fill="none" stroke-width="22"/>'
-	];
+	var defs = [ '<defs>' ];
 
 	values.forEach(function(v) {
 		total += Number(s && s[v.key] ? s[v.key] : 0);
 	});
+	[ 'dns', 'http', 'tls', 'quic', 'l4' ].forEach(function(key) {
+		defs.push('<linearGradient id="' + ('dg-' + key) +
+			'" x1="0" y1="0" x2="1" y2="1">' +
+			'<stop offset="0%" class="zg-stop-hi zg-' + key + '"/>' +
+			'<stop offset="100%" class="zg-stop-mid zg-' + key + '"/>' +
+			'</linearGradient>');
+	});
+	defs.push('</defs>');
+
+	var parts = [
+		'<svg class="zaudit-donut-svg" viewBox="0 0 180 180" role="img" aria-label="协议分布环形图" xmlns="http://www.w3.org/2000/svg">',
+		'<title>协议分布</title>',
+		'<desc>按命中次数统计各协议占比。</desc>',
+		defs.join(''),
+		'<circle class="zaudit-donut-track" cx="90" cy="90" r="' + r +
+		'" fill="none" stroke-width="22"/>'
+	];
+
 	if (total <= 0) {
 		parts.push('<text class="zaudit-donut-center-val" x="90" y="90" text-anchor="middle">0</text>');
 		parts.push('<text class="zaudit-donut-center-label" x="90" y="109" text-anchor="middle">命中</text>');
 		parts.push('</svg>');
 		return parts.join('');
 	}
-	values.forEach(function(v) {
+	values.forEach(function(v, idx) {
 		var val = Number(s && s[v.key] ? s[v.key] : 0);
 
 		if (!val)
 			return;
 		var len = (val / total) * circ;
 
-		parts.push('<circle class="' + v.cls + '" cx="90" cy="90" r="' + r +
+		parts.push('<circle class="zaudit-donut-seg ' + v.cls +
+			   '" data-donut-idx="' + idx + '" cx="90" cy="90" r="' + r +
 			   '" fill="none" stroke-width="22" stroke-dasharray="' +
 			   len.toFixed(2) + ' ' + (circ - len).toFixed(2) +
 			   '" stroke-dashoffset="' + (-offset).toFixed(2) +
@@ -529,15 +878,575 @@ function buildDonutSvg(s) {
 				    (val * 100 / total).toFixed(1) + '%)') + '</title></circle>');
 		offset += len;
 	});
-	parts.push('<text class="zaudit-donut-center-val" x="90" y="90" text-anchor="middle">' +
+	parts.push('<text class="zaudit-donut-center-val" x="90" y="86" text-anchor="middle">' +
 		   escHtml(fmtCompact(total)) + '</text>');
-	parts.push('<text class="zaudit-donut-center-label" x="90" y="109" text-anchor="middle">命中</text>');
+	parts.push('<text class="zaudit-donut-center-label" x="90" y="106" text-anchor="middle">命中</text>');
+	parts.push('<text class="zaudit-donut-center-sub" x="90" y="122" text-anchor="middle"></text>');
 	parts.push('</svg>');
 	return parts.join('');
 }
 
+function attachDonutInteractions(wrap, s, legendRows) {
+	if (!wrap || !s)
+		return;
+	var segs = wrap.querySelectorAll('.zaudit-donut-seg');
+	var centerVal = wrap.querySelector('.zaudit-donut-center-val');
+	var centerSub = wrap.querySelector('.zaudit-donut-center-sub');
+	var total = 0;
+	var series = [
+		{ key: 'dns_hits', label: 'DNS' }, { key: 'http_hits', label: 'HTTP' },
+		{ key: 'tls_hits', label: 'TLS' }, { key: 'quic_hits', label: 'QUIC' },
+		{ key: 'l4_hits', label: 'L4' }
+	];
+
+	series.forEach(function(v) { total += Number(s[v.key] || 0); });
+	segs.forEach(function(seg) {
+		var idx = Number(seg.getAttribute('data-donut-idx'));
+		var v = series[idx];
+		var val = Number(s[v.key] || 0);
+
+		seg.addEventListener('mouseenter', function() {
+			seg.classList.add('is-hover');
+			if (centerVal)
+				centerVal.textContent = fmtCompact(val);
+			if (centerSub)
+				centerSub.textContent = v.label + ' ' +
+					(total > 0 ? (val * 100 / total).toFixed(1) + '%' : '');
+			(legendRows || []).forEach(function(r, i) {
+				r.classList.toggle('is-active', i === idx);
+			});
+		});
+		seg.addEventListener('mouseleave', function() {
+			seg.classList.remove('is-hover');
+			if (centerVal)
+				centerVal.textContent = fmtCompact(total);
+			if (centerSub)
+				centerSub.textContent = '';
+			(legendRows || []).forEach(function(r) {
+				r.classList.remove('is-active');
+			});
+		});
+	});
+}
+
+function reportKeyLabel(dim, key) {
+	var k = String(key == null ? '' : key);
+
+	if (!k)
+		return '-';
+	if (dim === 'admission') {
+		var st = ADMISSION_STATES[k];
+
+		return st ? st[0] : k;
+	}
+	if (dim === 'action') {
+		if (k === 'SQM_BLOCK')
+			return 'SQM 阻断';
+		if (k === 'ALLOW')
+			return '放行（审计）';
+	}
+	if (dim === 'port') {
+		var hint = REPORT_PORT_HINTS[k];
+
+		return hint ? k + ' · ' + hint : k;
+	}
+	return k;
+}
+
+function reportKeyBadgeClass(dim, key) {
+	var k = String(key || '');
+
+	if (dim === 'proto') {
+		if (k.indexOf('QUIC') === 0)
+			return 'zaudit-badge zaudit-b-quic';
+		if (k === 'TLS')
+			return 'zaudit-badge zaudit-b-tls';
+		if (k === 'HTTP')
+			return 'zaudit-badge zaudit-b-http';
+		if (k === 'DNS')
+			return 'zaudit-badge zaudit-b-dns';
+		return 'zaudit-badge zaudit-b-l4';
+	}
+	if (dim === 'action')
+		return 'zaudit-badge ' + (k === 'SQM_BLOCK' ? 'zaudit-b-blk' : 'zaudit-b-tag');
+	if (dim === 'admission') {
+		var st = ADMISSION_STATES[k];
+
+		return 'zaudit-badge ' + (st ? st[1] : 'zaudit-b-l4');
+	}
+	if (dim === 'rule')
+		return 'zaudit-badge ' + (k === '(未命中规则)' ? 'zaudit-b-l4' : 'zaudit-b-warn');
+	return '';
+}
+
+function reportToneClass(dim, key, metric) {
+	var k = String(key || '');
+
+	if (metric === 'blocks')
+		return 'zaudit-rfill-block';
+	if (dim === 'proto') {
+		if (k.indexOf('QUIC') === 0)
+			return 'zaudit-rfill-quic';
+		if (k === 'TLS')
+			return 'zaudit-rfill-tls';
+		if (k === 'HTTP')
+			return 'zaudit-rfill-http';
+		if (k === 'DNS')
+			return 'zaudit-rfill-dns';
+		return 'zaudit-rfill-l4';
+	}
+	if (dim === 'action')
+		return k === 'SQM_BLOCK' ? 'zaudit-rfill-block' : 'zaudit-rfill-accent';
+	if (dim === 'admission') {
+		if (k === 'authorized')
+			return 'zaudit-rfill-ok';
+		if (k === 'denied')
+			return 'zaudit-rfill-block';
+		return 'zaudit-rfill-warn';
+	}
+	if (dim === 'rule')
+		return k === '(未命中规则)' ? 'zaudit-rfill-l4' : 'zaudit-rfill-rule';
+	return 'zaudit-rfill-accent';
+}
+
+function prepareReportRows(rep) {
+	var rows = (rep && rep.table ? rep.table : []).slice();
+
+	if (!rows.length)
+		return rows;
+	if (rep.dimension === 'hour') {
+		rows.sort(function(a, b) {
+			return String(a.key || '').localeCompare(String(b.key || ''));
+		});
+	} else {
+		rows.sort(function(a, b) {
+			return (Number(b.hits || 0) - Number(a.hits || 0)) ||
+			       (Number(b.records || 0) - Number(a.records || 0)) ||
+			       String(a.key || '').localeCompare(String(b.key || ''));
+		});
+	}
+	return rows;
+}
+
+function reportSummaryStats(rep, rows) {
+	var s = {
+		rowRecords: 0, rowHits: 0, rowBlocks: 0,
+		totalHits: Number(rep && rep.total_hits || 0),
+		topHits: null, topBlocks: null, topRecords: null,
+		blockRate: 0
+	};
+
+	(rows || []).forEach(function(r) {
+		var rec = Number(r.records || 0), h = Number(r.hits || 0), b = Number(r.blocks || 0);
+
+		s.rowRecords += rec;
+		s.rowHits += h;
+		s.rowBlocks += b;
+		if (!s.topHits || h > Number(s.topHits.hits || 0))
+			s.topHits = r;
+		if (!s.topRecords || rec > Number(s.topRecords.records || 0))
+			s.topRecords = r;
+		if (b > 0 && (!s.topBlocks || b > Number(s.topBlocks.blocks || 0)))
+			s.topBlocks = r;
+	});
+	if (!s.totalHits)
+		s.totalHits = s.rowHits;
+	s.blockRate = s.rowRecords > 0 ? (s.rowBlocks * 100 / s.rowRecords) : 0;
+	return s;
+}
+
+function reportChartData(rows, dim, metric) {
+	var out = [];
+
+	(rows || []).forEach(function(r, idx) {
+		var v = Number(r[metric] || 0);
+
+		if (dim === 'hour' || v > 0)
+			out.push({ row: r, idx: idx, val: v });
+	});
+	if (dim !== 'hour')
+		out = out.slice(0, REPORT_CHART_TOP);
+	return out;
+}
+
+function truncateReportLabel(s, max) {
+	s = String(s == null ? '' : s);
+	if (s.length <= max)
+		return s;
+	return s.slice(0, max - 1) + '…';
+}
+
+function reportCrcHex(v) {
+	if (v == null || v === '')
+		return '';
+	return (Number(v) >>> 0).toString(16).padStart(8, '0').toUpperCase();
+}
+
+function reportNiceAxis(maxVal) {
+	maxVal = Math.max(1, Number(maxVal) || 0);
+	var step, axisMax, raw, exp, bases, i;
+
+	if (maxVal <= 10) {
+		step = Math.max(1, Math.ceil(maxVal / 4));
+	} else {
+		raw = maxVal / 4;
+		exp = Math.pow(10, Math.floor(Math.log10(raw)));
+		bases = [ 1, 2, 2.5, 5, 10 ];
+		step = 10 * exp;
+		for (i = 0; i < bases.length; i++) {
+			if (bases[i] * exp * 4 >= maxVal) {
+				step = bases[i] * exp;
+				break;
+			}
+		}
+	}
+	axisMax = Math.ceil(maxVal / step) * step;
+	return { max: axisMax, step: step };
+}
+
+function buildReportBarChart(rows, dim, metric) {
+	var list = reportChartData(rows, dim, metric);
+	var rawMax = 1, total = 0;
+	var W = 720, barX = 188, barW = 360, valueX = 556, pctX = 708;
+	var barH = 26, gap = 8, axisH = 26, padB = 4;
+
+	if (!list.length)
+		return '';
+	list.forEach(function(it) {
+		if (it.val > rawMax)
+			rawMax = it.val;
+		total += it.val;
+	});
+	var axis = reportNiceAxis(rawMax);
+	var scaleMax = axis.max;
+	var H = axisH + list.length * (barH + gap) - gap + padB;
+	var dimLabel = REPORT_DIM_META[dim] ? REPORT_DIM_META[dim].label : dim;
+	var parts = [
+		'<svg class="zaudit-report-svg zaudit-report-barsvg" viewBox="0 0 ' + W + ' ' + H +
+		'" role="img" aria-label="' + escHtml(dimLabel + '分布条形图，共 ' + list.length + ' 项') +
+		'" xmlns="http://www.w3.org/2000/svg">',
+		'<desc>' + escHtml('按' + (REPORT_METRIC_NAMES[metric] || metric) + '排序的' + dimLabel + '分布，可点击条形下钻。') + '</desc>',
+		'<text class="zaudit-report-axis-head" x="0" y="11">维度取值</text>',
+		'<text class="zaudit-report-axis-head" x="' + pctX + '" y="11" text-anchor="end">占比</text>'
+	];
+
+	for (var tickVal = 0; tickVal <= scaleMax + axis.step / 1000; tickVal += axis.step) {
+		var frac = tickVal / scaleMax;
+		var tx = barX + barW * frac;
+		var anchor = frac <= 0.001 ? 'start' : (frac >= 0.999 ? 'end' : 'middle');
+
+		parts.push('<line class="zaudit-report-vgrid" x1="' + tx.toFixed(1) + '" y1="16" x2="' +
+			   tx.toFixed(1) + '" y2="' + (H - 2) + '"/>');
+		parts.push('<text class="zaudit-report-axis-tick" x="' + tx.toFixed(1) + '" y="11" text-anchor="' +
+			   anchor + '">' + escHtml(fmtCompact(tickVal)) + '</text>');
+	}
+	list.forEach(function(it, di) {
+		var r = it.row, v = it.val;
+		var y = axisH + di * (barH + gap);
+		var w = Math.max(3, Math.min(barW, (v / scaleMax) * barW));
+		var pct = total > 0 ? (v * 100 / total) : 0;
+		var fullLabel = reportKeyLabel(dim, r.key);
+		var label = truncateReportLabel(fullLabel, 20);
+		var tone = reportToneClass(dim, r.key, metric);
+		var blocks = Number(r.blocks || 0), recs = Number(r.records || 0);
+		var blockCap = '';
+
+		if (metric !== 'blocks' && blocks > 0 && recs > 0) {
+			var ratio = Math.min(1, blocks / recs);
+			var capW = Math.max(3, w * ratio);
+
+			blockCap = '<rect class="zaudit-report-bar-blockcap" x="' + barX + '" y="' + y +
+				  '" width="' + capW.toFixed(1) + '" height="' + barH + '" rx="7"/>';
+		}
+		parts.push(
+			'<g class="zaudit-report-bar" data-report-idx="' + it.idx +
+			'" tabindex="0" role="button" aria-label="' +
+			escHtml(fullLabel + '，' + (REPORT_METRIC_NAMES[metric] || metric) + ' ' + fmtNum(v) + '，占比 ' + pct.toFixed(1) + '%') + '">' +
+			'<title>' + escHtml(fullLabel + ' · ' + fmtNum(v) + ' · ' + pct.toFixed(1) + '%') + '</title>' +
+			'<rect class="zaudit-report-rowbg" x="0" y="' + (y - gap / 2) +
+			'" width="' + W + '" height="' + (barH + gap) + '" rx="7"/>' +
+			'<text class="zaudit-report-rank" x="0" y="' + (y + barH / 2 + 4).toFixed(1) + '">' +
+			(di < 9 ? '0' : '') + (di + 1) + '</text>' +
+			'<text class="zaudit-report-bar-label" x="24" y="' + (y + barH / 2 + 4).toFixed(1) + '">' +
+			escHtml(label) + '</text>' +
+			'<rect class="zaudit-report-bar-track" x="' + barX + '" y="' + y +
+			'" width="' + barW + '" height="' + barH + '" rx="7"/>' +
+			'<rect class="zaudit-report-bar-fill ' + tone + '" x="' + barX + '" y="' + y +
+			'" width="' + w.toFixed(1) + '" height="' + barH + '" rx="7"/>' +
+			blockCap +
+			'<text class="zaudit-report-bar-val" x="' + valueX + '" y="' + (y + barH / 2 + 4).toFixed(1) + '">' +
+			escHtml(fmtNum(v)) + '</text>' +
+			'<text class="zaudit-report-bar-pct" x="' + pctX + '" y="' + (y + barH / 2 + 4).toFixed(1) +
+			'" text-anchor="end">' + pct.toFixed(1) + '%</text>' +
+			'<rect class="zaudit-report-hitrow" x="0" y="' + (y - gap / 2) + '" width="' + W +
+			'" height="' + (barH + gap) + '"/>' +
+			'</g>'
+		);
+	});
+	parts.push('</svg>');
+	return parts.join('');
+}
+
+function buildReportHourChart(rows, dim, metric) {
+	var list = (rows || []).map(function(r, idx) {
+		return { row: r, idx: idx, val: Number(r[metric] || 0) };
+	});
+	var maxVal = 1;
+	var W = 720, H = 286, L = 58, R = 696, T = 30, B = 216, PH = B - T;
+	var n = list.length;
+
+	if (!n)
+		return '';
+	list.forEach(function(it) {
+		if (it.val > maxVal)
+			maxVal = it.val;
+	});
+	var axis = reportNiceAxis(maxVal);
+	var scaleMax = axis.max;
+	var slotW = (R - L) / n;
+	var points = list.map(function(it, i) {
+		return [ L + (i + 0.5) * slotW, B - (it.val / scaleMax) * PH ];
+	});
+	var baseline = points.map(function(p) { return [ p[0], B ]; });
+	var peak = 0;
+
+	list.forEach(function(it, i) {
+		if (it.val > list[peak].val)
+			peak = i;
+	});
+	var parts = [
+		'<svg class="zaudit-report-svg zaudit-report-hoursvg" viewBox="0 0 ' + W + ' ' + H +
+		'" role="img" aria-label="小时趋势折线图，共 ' + n + ' 个时间点" xmlns="http://www.w3.org/2000/svg">',
+		'<desc>' + escHtml('按小时聚合的' + (REPORT_METRIC_NAMES[metric] || metric) + '趋势，悬停查看明细。') + '</desc>',
+		'<defs><linearGradient id="zreport-area-grad" x1="0" y1="0" x2="0" y2="1">' +
+		'<stop offset="0%" class="zaudit-report-grad-hi"/>' +
+		'<stop offset="100%" class="zaudit-report-grad-lo"/>' +
+		'</linearGradient></defs>'
+	];
+	for (var tickVal = 0; tickVal <= scaleMax + axis.step / 1000; tickVal += axis.step) {
+		var ty = B - PH * (tickVal / scaleMax);
+
+		parts.push('<line class="zaudit-report-grid-line' + (tickVal === 0 ? ' is-axis' : '') +
+			   '" x1="' + L + '" y1="' + ty.toFixed(1) + '" x2="' + R + '" y2="' + ty.toFixed(1) + '"/>');
+		parts.push('<text class="zaudit-report-axis-text" x="' + (L - 8) + '" y="' +
+			   (ty + 4).toFixed(1) + '" text-anchor="end">' +
+			   escHtml(fmtAxis(tickVal)) + '</text>');
+	}
+	if (n === 1) {
+		var sx = points[0][0], sy = points[0][1];
+		var barTop = Math.min(sy, B - 2);
+		var barH = Math.max(0, B - barTop);
+
+		if (barH > 0)
+			parts.push('<rect class="zaudit-report-single-bar" x="' + (sx - 20).toFixed(1) +
+				   '" y="' + barTop.toFixed(1) + '" width="40" height="' + barH.toFixed(1) +
+				   '" rx="8"/>');
+	} else {
+		parts.push('<path class="zaudit-report-area" d="' + chartSmoothPath(points, baseline) + '"/>');
+		parts.push('<path class="zaudit-report-line" d="' + chartSmoothPath(points, null) + '"/>');
+	}
+	if (maxVal > 0) {
+		var px = points[peak][0], py = points[peak][1];
+
+		parts.push('<text class="zaudit-report-peak" x="' + px.toFixed(1) + '" y="' +
+			   Math.max(T + 12, py - 11).toFixed(1) + '" text-anchor="middle">' +
+			   escHtml(fmtCompact(list[peak].val)) + '</text>');
+	}
+
+	var labelStep = Math.max(1, Math.ceil(n / 6));
+
+	list.forEach(function(it, i) {
+		var x = points[i][0], y = points[i][1];
+		var fullLabel = reportKeyLabel(dim, it.row.key);
+		var val = Number(it.row[metric] || 0);
+
+		parts.push('<g class="zaudit-report-band" data-report-idx="' + it.idx +
+			   '" tabindex="0" role="button" aria-label="' +
+			   escHtml(fullLabel + '，' + (REPORT_METRIC_NAMES[metric] || metric) + ' ' + fmtNum(val)) + '">' +
+			   '<title>' + escHtml(fullLabel + ' · ' + fmtNum(val)) + '</title>' +
+			   '<line class="zaudit-report-guide" x1="' + x.toFixed(1) + '" y1="' + T +
+			   '" x2="' + x.toFixed(1) + '" y2="' + B + '"/>' +
+			   '<circle class="zaudit-report-point-dot" cx="' + x.toFixed(1) + '" cy="' +
+			   y.toFixed(1) + '" r="' + (n === 1 ? '4.4' : '3.2') + '"/>' +
+			   '<rect class="zaudit-report-hit" x="' + (L + i * slotW).toFixed(1) + '" y="' + T +
+			   '" width="' + slotW.toFixed(1) + '" height="' + PH + '"/>' +
+			   '</g>');
+		if (i % labelStep === 0 || i === n - 1) {
+			var tick = n > 8 ? fullLabel.slice(-5) : fullLabel;
+
+			parts.push('<text class="zaudit-report-axis-text" x="' + x.toFixed(1) + '" y="' +
+				   (B + 18) + '" text-anchor="middle">' + escHtml(tick) + '</text>');
+		}
+	});
+	parts.push('</svg>');
+	return parts.join('');
+}
+
+function buildReportChart(rows, dim, metric) {
+	if (!rows || !rows.length)
+		return '';
+	if (dim === 'hour')
+		return buildReportHourChart(rows, dim, metric);
+	return buildReportBarChart(rows, dim, metric);
+}
+
+function reportChartTipHtml(dim, row, metric, sharePct, drillable) {
+	var label = reportKeyLabel(dim, row.key);
+	var raw = String(row.key == null ? '' : row.key);
+	var blocks = Number(row.blocks || 0);
+	var html = '<div class="zaudit-tip-title zaudit-tip-key">' + escHtml(label) + '</div>';
+
+	if (label !== raw)
+		html += '<div class="zaudit-tip-sub">' + escHtml(raw) + '</div>';
+	html += '<div class="zaudit-tip-row"><span class="zaudit-tip-name">聚合记录</span>' +
+		'<span class="zaudit-tip-val">' + escHtml(fmtNum(row.records)) + '</span></div>' +
+		'<div class="zaudit-tip-row"><span class="zaudit-tip-name">命中次数</span>' +
+		'<span class="zaudit-tip-val">' + escHtml(fmtNum(row.hits)) + '</span></div>' +
+		'<div class="zaudit-tip-row"><span class="zaudit-tip-name">阻断次数</span>' +
+		'<span class="zaudit-tip-val' + (blocks > 0 ? ' is-danger' : '') + '">' +
+		escHtml(fmtNum(blocks)) + '</span></div>' +
+		'<div class="zaudit-tip-row is-total"><span class="zaudit-tip-name">' +
+		escHtml(REPORT_METRIC_NAMES[metric] || metric) + '占比</span>' +
+		'<span class="zaudit-tip-val">' + Number(sharePct || 0).toFixed(1) + '%</span></div>';
+	if (drillable)
+		html += '<div class="zaudit-tip-hint">点击下钻查看明细</div>';
+	return html;
+}
+
+function attachReportChartInteractions(wrap, self) {
+	if (!wrap || wrap.getAttribute('data-report-bound') === '1')
+		return;
+	wrap.setAttribute('data-report-bound', '1');
+
+	var tip = wrap.querySelector('.zaudit-report-tooltip');
+
+	if (!tip) {
+		tip = document.createElement('div');
+		tip.className = 'zaudit-tooltip zaudit-report-tooltip';
+		wrap.appendChild(tip);
+	}
+	var closest = function(el) {
+		return (el && el.closest) ? el.closest('[data-report-idx]') : null;
+	};
+	var hide = function() {
+		tip.classList.remove('is-visible');
+		wrap.querySelectorAll('[data-report-idx].is-active').forEach(function(n) {
+			n.classList.remove('is-active');
+		});
+	};
+	var show = function(t, clientX, clientY) {
+		var rep = self.lastData && self.lastData.report;
+		var rows = self._reportRows || [];
+		var idx = Number(t.getAttribute('data-report-idx'));
+		var row = rows[idx];
+
+		if (!rep || !row)
+			return;
+		var dim = rep.dimension || self.reportDim || 'proto';
+		var metric = self.reportMetric || 'hits';
+		var list = reportChartData(rows, dim, metric);
+		var total = 0;
+
+		list.forEach(function(it) { total += it.val; });
+		var val = Number(row[metric] || 0);
+		var pct = total > 0 ? val * 100 / total : 0;
+		var drillable = !!dimDrillKey(dim, row.key) || dim === 'rule' || dim === 'admission';
+
+		wrap.querySelectorAll('[data-report-idx].is-active').forEach(function(n) {
+			if (n !== t)
+				n.classList.remove('is-active');
+		});
+		t.classList.add('is-active');
+		tip.innerHTML = reportChartTipHtml(dim, row, metric, pct, drillable);
+		tip.classList.add('is-visible');
+
+		var rect = wrap.getBoundingClientRect();
+		var tw = tip.offsetWidth, th = tip.offsetHeight;
+		var x = clientX - rect.left + 14;
+		var y = clientY - rect.top - th - 12;
+
+		if (x + tw > rect.width - 6)
+			x = Math.max(6, clientX - rect.left - tw - 14);
+		if (y < 6)
+			y = Math.min(rect.height - th - 6, clientY - rect.top + 16);
+		if (y < 6)
+			y = 6;
+		tip.style.left = x + 'px';
+		tip.style.top = y + 'px';
+	};
+
+	wrap.addEventListener('mousemove', function(ev) {
+		var t = closest(ev.target);
+
+		if (!t) {
+			hide();
+			return;
+		}
+		show(t, ev.clientX, ev.clientY);
+	});
+	wrap.addEventListener('mouseleave', hide);
+	wrap.addEventListener('focusin', function(ev) {
+		var t = closest(ev.target);
+
+		if (!t)
+			return;
+		var rect = t.getBoundingClientRect();
+
+		show(t, rect.left + rect.width / 2, rect.top + 8);
+	});
+	wrap.addEventListener('focusout', function(ev) {
+		if (!wrap.contains(ev.relatedTarget))
+			hide();
+	});
+	var activate = function(ev) {
+		var t = closest(ev.target);
+
+		if (!t)
+			return;
+		var rows = self._reportRows || [];
+		var row = rows[Number(t.getAttribute('data-report-idx'))];
+		var rep = self.lastData && self.lastData.report;
+
+		if (row && rep)
+			self.drillReportRow(rep, row);
+	};
+
+	wrap.addEventListener('click', activate);
+	wrap.addEventListener('keydown', function(ev) {
+		if (ev.key !== 'Enter' && ev.key !== ' ')
+			return;
+		var t = closest(ev.target);
+
+		if (!t)
+			return;
+		ev.preventDefault();
+		activate(ev);
+	});
+}
+
+function dimDrillKey(dim, key) {
+	if (dim === 'client') {
+		var m = /\(([0-9A-Fa-f:]{17})\)\s*$/.exec(key || '');
+
+		return m ? { mac: m[1] } : null;
+	}
+	if (dim === 'domain')
+		return { q: key === '(无域名)' ? '' : key };
+	if (dim === 'proto')
+		return { proto: key };
+	if (dim === 'action')
+		return { action: key };
+	return null;
+}
+
 return view.extend({
 	activeTab: 'overview',
+	logScope: 'all',
+	reportDim: 'proto',
+	reportWindow: 3600,
+	reportMetric: 'hits',
+	reportFilter: '',
+	trendMode: 'area',
 	filterMac: '',
 	filterProto: '',
 	filterAction: '',
@@ -562,6 +1471,8 @@ return view.extend({
 	_rulesDraft: null,
 	_rulesRemoved: [],
 	_newRuleSeq: 0,
+	_reportRows: null,
+	_reportCache: null,
 
 	parseSqmApps: function(raw) {
 		var map = {};
@@ -613,7 +1524,19 @@ return view.extend({
 			quic_budget_pps: num('quic_budget_pps', 2000),
 			dedup_window_sec: num('dedup_window_sec', 10),
 			max_records: num('max_records', 2048),
-			persist_interval_sec: num('persist_interval_sec', 300)
+			persist_interval_sec: num('persist_interval_sec', 300),
+			syslog_enable: uci.get('zte_audit', sid, 'syslog_enable') === '1',
+			syslog_json: uci.get('zte_audit', sid, 'syslog_json') !== '0',
+			webhook_enable: uci.get('zte_audit', sid, 'webhook_enable') === '1',
+			alert_min_severity: String(uci.get('zte_audit', sid, 'alert_min_severity') || 'warn'),
+			alert_silence_sec: num('alert_silence_sec', 300),
+			export_max_lines: num('export_max_lines', 256),
+			syslog_port: num('syslog_port', 514),
+			device_id: String(uci.get('zte_audit', sid, 'device_id') || ''),
+			site_id: String(uci.get('zte_audit', sid, 'site_id') || ''),
+			syslog_host: String(uci.get('zte_audit', sid, 'syslog_host') || ''),
+			webhook_url: String(uci.get('zte_audit', sid, 'webhook_url') || ''),
+			webhook_token: String(uci.get('zte_audit', sid, 'webhook_token') || '')
 		};
 	},
 
@@ -627,7 +1550,19 @@ return view.extend({
 			quic_budget_pps: String(s.quic_budget_pps),
 			dedup_window_sec: String(s.dedup_window_sec),
 			max_records: String(s.max_records),
-			persist_interval_sec: String(s.persist_interval_sec)
+			persist_interval_sec: String(s.persist_interval_sec),
+			syslog_enable: !!s.syslog_enable,
+			syslog_json: !!s.syslog_json,
+			webhook_enable: !!s.webhook_enable,
+			alert_min_severity: String(s.alert_min_severity || 'warn'),
+			alert_silence_sec: String(s.alert_silence_sec),
+			export_max_lines: String(s.export_max_lines),
+			syslog_port: String(s.syslog_port),
+			device_id: String(s.device_id || ''),
+			site_id: String(s.site_id || ''),
+			syslog_host: String(s.syslog_host || ''),
+			webhook_url: String(s.webhook_url || ''),
+			webhook_token: String(s.webhook_token || '')
 		};
 	},
 
@@ -670,7 +1605,19 @@ return view.extend({
 			quic_budget_pps: parseLooseInt(draft.quic_budget_pps),
 			dedup_window_sec: parseLooseInt(draft.dedup_window_sec),
 			max_records: parseLooseInt(draft.max_records),
-			persist_interval_sec: parseLooseInt(draft.persist_interval_sec)
+			persist_interval_sec: parseLooseInt(draft.persist_interval_sec),
+			syslog_enable: !!draft.syslog_enable,
+			syslog_json: !!draft.syslog_json,
+			webhook_enable: !!draft.webhook_enable,
+			alert_min_severity: String(draft.alert_min_severity || 'warn'),
+			alert_silence_sec: parseLooseInt(draft.alert_silence_sec),
+			export_max_lines: parseLooseInt(draft.export_max_lines),
+			syslog_port: parseLooseInt(draft.syslog_port),
+			device_id: String(draft.device_id || ''),
+			site_id: String(draft.site_id || ''),
+			syslog_host: String(draft.syslog_host || ''),
+			webhook_url: String(draft.webhook_url || ''),
+			webhook_token: String(draft.webhook_token || '')
 		};
 	},
 
@@ -679,7 +1626,7 @@ return view.extend({
 			var link = document.createElement('link');
 			link.id = 'zaudit-css';
 			link.rel = 'stylesheet';
-			link.href = L.resource('zte-audit/zte-audit.css') + '?v=1.0.0-r7';
+			link.href = L.resource('zte-audit/zte-audit.css') + '?v=1.0.0-r9';
 			document.head.appendChild(link);
 		}
 		return Promise.all([
@@ -724,6 +1671,35 @@ return view.extend({
 				data.rules = this.lastData.rules || data.rules;
 				data.logs = this.lastData.logs || data.logs;
 				data.summary = this.lastData.summary || data.summary;
+				data.report = this.lastData.report || data.report;
+				data.admission = this.lastData.admission || data.admission;
+			}
+			if (this.activeTab === 'report') {
+				var rkey = String(this.reportDim || 'proto') + ':' + Number(this.reportWindow || 0);
+				var cached = this._reportCache && this._reportCache[rkey];
+
+				if (cached && Date.now() - cached.ts < 15000) {
+					data.report = cached.report;
+					return data;
+				}
+				return L.resolveDefault(callAuditReport(this.reportWindow,
+								 this.reportDim, 48), null)
+					.then(function(rep) {
+						if (rep) {
+							data.report = rep;
+							if (!self._reportCache)
+								self._reportCache = {};
+							self._reportCache[rkey] = { ts: Date.now(), report: rep };
+						}
+						return data;
+					});
+			}
+			if (this.activeTab === 'admission') {
+				return L.resolveDefault(callAuditAdmission(), null)
+					.then(function(adm) {
+						if (adm) data.admission = adm;
+						return data;
+					});
 			}
 			if (this.activeTab === 'overview') {
 				return L.resolveDefault(callAuditSummary(this.overviewWindow), null)
@@ -742,7 +1718,8 @@ return view.extend({
 			];
 			if (this.activeTab === 'rules') {
 				jobs.push(L.resolveDefault(callAuditRules(), null));
-				jobs.push(L.resolveDefault(callAuditLogs(64), null));
+				jobs.push(L.resolveDefault(callAuditLogs(64,
+					this.logScope === 'all' ? '' : this.logScope), null));
 			}
 			return Promise.all(jobs).then(L.bind(function(sub) {
 				if (sub[0]) data.list = sub[0];
@@ -755,6 +1732,34 @@ return view.extend({
 				return data;
 			}, this));
 		}, this));
+	},
+
+	exportText: function(kind, name) {
+		var since = this.filterWindow > 0 ?
+			Math.max(0, Math.floor(Date.now() / 1000) - Number(this.filterWindow)) : 0;
+		return callAuditExport('jsonl', kind, 0, since, 0).then(function(res) {
+			if (!res || !res.text)
+				throw new Error('导出返回为空');
+			downloadTextFile(name, res.text, res.content_type || 'application/x-ndjson');
+			ui.addTimeLimitedNotification(null, E('p', '已导出 ' + fmtNum(res.lines) + ' 行 ' +
+				(res.truncated ? '（已按上限截断）' : '')), 3000, 'notice');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', '导出失败: ' +
+				((err && err.message) ? err.message : String(err))), 'danger');
+		});
+	},
+
+	exportMetrics: function() {
+		return callAuditMetrics().then(function(res) {
+			if (!res || !res.text)
+				throw new Error('指标返回为空');
+			downloadTextFile('zte-audit-metrics.txt', res.text,
+				res.content_type || 'text/plain;charset=utf-8');
+			ui.addTimeLimitedNotification(null, E('p', 'Prometheus 指标已导出。'), 3000, 'notice');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', '指标导出失败: ' +
+				((err && err.message) ? err.message : String(err))), 'danger');
+		});
 	},
 
 	waitAuditState: function(wantEnabled, triesLeft) {
@@ -783,7 +1788,22 @@ return view.extend({
 		var dedup = clampInt(settings.dedup_window_sec, 0, 120, 10);
 		var maxr = clampInt(settings.max_records, 128, 4096, 2048);
 		var pinter = clampInt(settings.persist_interval_sec, 60, 86400, 300);
+		var alSilence = clampInt(settings.alert_silence_sec, 30, 3600, 300);
+		var expLines = clampInt(settings.export_max_lines, 1, 512, 256);
+		var sysPort = clampInt(settings.syslog_port, 1, 65535, 514);
+		var sev = String(settings.alert_min_severity || 'warn');
+		if (ALERT_SEVERITIES.map(function(o) { return o[0]; }).indexOf(sev) < 0)
+			sev = 'warn';
+		var txt = function(v, max) { return String(v == null ? '' : v).trim().slice(0, max); };
 		var wantEn = !!settings.enabled;
+		if (settings.syslog_enable && !txt(settings.syslog_host, 63)) {
+			ui.addNotification(null, E('p', '开启 Syslog 外发前请填写 Syslog 服务器地址。'), 'danger');
+			return Promise.resolve();
+		}
+		if (settings.webhook_enable && !/^http:\/\//.test(txt(settings.webhook_url, 191))) {
+			ui.addNotification(null, E('p', '开启 Webhook 前请填写 http:// 开头的 URL。'), 'danger');
+			return Promise.resolve();
+		}
 
 		if (this._saving)
 			return Promise.resolve();
@@ -799,6 +1819,18 @@ return view.extend({
 		uci.set('zte_audit', sid, 'dedup_window_sec', String(dedup));
 		uci.set('zte_audit', sid, 'max_records', String(maxr));
 		uci.set('zte_audit', sid, 'persist_interval_sec', String(pinter));
+		uci.set('zte_audit', sid, 'syslog_enable', settings.syslog_enable ? '1' : '0');
+		uci.set('zte_audit', sid, 'syslog_json', settings.syslog_json ? '1' : '0');
+		uci.set('zte_audit', sid, 'webhook_enable', settings.webhook_enable ? '1' : '0');
+		uci.set('zte_audit', sid, 'alert_min_severity', sev);
+		uci.set('zte_audit', sid, 'alert_silence_sec', String(alSilence));
+		uci.set('zte_audit', sid, 'export_max_lines', String(expLines));
+		uci.set('zte_audit', sid, 'syslog_port', String(sysPort));
+		uci.set('zte_audit', sid, 'device_id', txt(settings.device_id, 47));
+		uci.set('zte_audit', sid, 'site_id', txt(settings.site_id, 47));
+		uci.set('zte_audit', sid, 'syslog_host', txt(settings.syslog_host, 63));
+		uci.set('zte_audit', sid, 'webhook_url', txt(settings.webhook_url, 191));
+		uci.set('zte_audit', sid, 'webhook_token', txt(settings.webhook_token, 63));
 
 		return uci.save()
 			.then(function() {
@@ -859,6 +1891,8 @@ return view.extend({
 				match: sec.match || 'contains',
 				value: sec.value || '',
 				severity: sec.severity || 'warn',
+				whitelist: sec.whitelist === '1',
+				time_window: sec.time_window || '',
 				_new: false
 			};
 		});
@@ -879,7 +1913,9 @@ return view.extend({
 				field: sec.field || 'host',
 				match: sec.match || 'contains',
 				value: sec.value || '',
-				severity: sec.severity || 'warn'
+				severity: sec.severity || 'warn',
+				whitelist: sec.whitelist === '1',
+				time_window: sec.time_window || ''
 			};
 		});
 		var cur = this._rulesDraft.map(function(r) {
@@ -890,7 +1926,9 @@ return view.extend({
 				field: r.field || 'host',
 				match: r.match || 'contains',
 				value: r.value || '',
-				severity: r.severity || 'warn'
+				severity: r.severity || 'warn',
+				whitelist: !!r.whitelist,
+				time_window: r.time_window || ''
 			};
 		});
 		return JSON.stringify(saved) !== JSON.stringify(cur);
@@ -911,6 +1949,8 @@ return view.extend({
 			match: 'contains',
 			value: '',
 			severity: 'warn',
+			whitelist: false,
+			time_window: '',
 			_new: true
 		});
 		this.refreshDomOnly();
@@ -965,9 +2005,16 @@ return view.extend({
 			uci.set('zte_audit', sid, 'name', String(r.name || '').trim());
 			uci.set('zte_audit', sid, 'enabled', r.enabled ? '1' : '0');
 			uci.set('zte_audit', sid, 'field', r.field);
-			uci.set('zte_audit', sid, 'match', r.field === 'port' ? 'exact' : r.match);
+			var matchVal = r.match || 'contains';
+			if (r.field === 'port')
+				matchVal = value.indexOf('-') >= 0 ? 'range' : 'exact';
+			else if (r.field === 'ip' && value.indexOf('/') >= 0)
+				matchVal = 'cidr';
+			uci.set('zte_audit', sid, 'match', matchVal);
 			uci.set('zte_audit', sid, 'value', value);
 			uci.set('zte_audit', sid, 'severity', r.severity || 'warn');
+			uci.set('zte_audit', sid, 'whitelist', r.whitelist ? '1' : '0');
+			uci.set('zte_audit', sid, 'time_window', String(r.time_window || '').trim());
 		});
 
 		return uci.save()
@@ -1317,6 +2364,23 @@ return view.extend({
 			E('label', { 'class': 'zaudit-overview-window' }, [
 				E('span', {}, '统计窗口'),
 				windowSel
+			]),
+			E('div', { 'class': 'zaudit-export-actions' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button zaudit-btn-ghost',
+					click: function() { self.exportText('records', 'zte-audit-records.jsonl'); }
+				}, '导出 JSONL'),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button zaudit-btn-ghost',
+					click: function() { self.exportText('logs', 'zte-audit-logs.jsonl'); }
+				}, '导出日志'),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button zaudit-btn-ghost',
+					click: function() { self.exportMetrics(); }
+				}, 'Prometheus')
 			])
 		]);
 
@@ -1333,6 +2397,19 @@ return view.extend({
 			])
 		]);
 
+		var modeBtns = [ [ 'area', '面积趋势' ], [ 'bar', '柱状对比' ] ].map(function(m) {
+			return E('button', {
+				'type': 'button',
+				'class': 'zaudit-seg-btn' + (self.trendMode === m[0] ? ' is-active' : ''),
+				click: function() {
+					if (self.trendMode === m[0])
+						return;
+					self.trendMode = m[0];
+					self.refreshDomOnly();
+				}
+			}, m[1]);
+		});
+
 		var trendCard = E('div', { 'class': 'zaudit-card zaudit-chart-card zaudit-span-2' }, [
 			E('div', { 'class': 'zaudit-card-head' }, [
 				E('span', {}, '协议活动趋势'),
@@ -1340,8 +2417,9 @@ return view.extend({
 					'按时间桶聚合（每桶约 ' + fmtNum(Math.round(Number(sum.bucket_sec || 60) / 60 * 10) / 10) +
 					' 分钟）· 悬停查看分项')
 			]),
+			E('div', { 'class': 'zaudit-seg' }, modeBtns),
 			E('div', { 'class': 'zaudit-chart' }, hasHits ?
-				buildTrendSvg(sum) :
+				buildTrendSvg(sum, self.trendMode) :
 				'<div class="zaudit-chart-empty">当前统计窗口内暂无协议活动记录</div>'),
 			E('div', { 'class': 'zaudit-legend' }, legendItems)
 		]);
@@ -1355,7 +2433,7 @@ return view.extend({
 			[ 'QUIC', 'quic_hits', 'zaudit-bg-quic' ],
 			[ 'L4', 'l4_hits', 'zaudit-bg-l4' ]
 		];
-		var donutLegend = E('div', { 'class': 'zaudit-donut-legend' }, protoRows.map(function(row) {
+		var donutLegendRows = protoRows.map(function(row) {
 			var val = Number(sum[row[1]] || 0);
 			var pct = protoTotal > 0 ? (val * 100 / protoTotal).toFixed(1) + '%' : '0.0%';
 
@@ -1365,7 +2443,8 @@ return view.extend({
 				E('span', { 'class': 'zaudit-legend-val' }, fmtNum(val)),
 				E('span', { 'class': 'zaudit-legend-pct' }, pct)
 			]);
-		}));
+		});
+		var donutLegend = E('div', { 'class': 'zaudit-donut-legend' }, donutLegendRows);
 
 		var donutCard = E('div', { 'class': 'zaudit-card' }, [
 			E('div', { 'class': 'zaudit-card-head' }, [
@@ -1373,10 +2452,11 @@ return view.extend({
 				E('span', { 'class': 'zaudit-card-sub' }, '按命中次数占比')
 			]),
 			E('div', { 'class': 'zaudit-donut-wrap' }, [
-				E('div', { 'class': 'zaudit-donut-chart' }, buildDonutSvg(sum)),
+				E('div', { 'class': 'zaudit-donut-chart', 'data-role': 'donut' }, buildDonutSvg(sum)),
 				donutLegend
 			])
 		]);
+		self._donutLegendRows = donutLegendRows;
 
 		var domains = sum.top_domains || [];
 		var maxDomHits = 1;
@@ -2103,6 +3183,22 @@ return view.extend({
 					selected: (r.severity || 'warn') === opt[0] ? 'selected' : null
 				}, opt[1]);
 			}));
+			var whitelistCb = E('input', {
+				type: 'checkbox',
+				checked: r.whitelist ? 'checked' : null,
+				change: function(ev) { r.whitelist = ev.target.checked; syncChrome(); }
+			});
+			var timeWinIn = E('input', {
+				type: 'text',
+				value: r.time_window || '',
+				placeholder: 'HH:MM-HH:MM（留空不限）',
+				maxlength: '11',
+				input: function(ev) {
+					r.time_window = ev.target.value;
+					syncRuleError(r, idx);
+					syncChrome();
+				}
+			});
 			var statChip = stats ? E('div', { 'class': 'zaudit-rule-stat' }, nonNull([
 				E('span', { 'class': 'zaudit-badge ' + (Number(stats.hits) > 0 ? 'zaudit-b-tag' : 'zaudit-b-l4') }, '命中 ' + fmtNum(stats.hits)),
 				stats.last_ts ? E('span', { 'class': 'zaudit-rule-stat-text' }, '最近 ' + fmtTime(stats.last_ts) + (stats.last_target ? ' · ' + stats.last_target : '')) : null,
@@ -2118,6 +3214,10 @@ return view.extend({
 						E('span', {}, '启用')
 					]),
 					E('span', { 'class': 'zaudit-rule-idx' }, '#' + (idx + 1)),
+					E('label', { 'class': 'zaudit-rule-enable zaudit-rule-wl' }, [
+						whitelistCb,
+						E('span', {}, '白名单例外')
+					]),
 					nameIn,
 					E('button', {
 						'type': 'button',
@@ -2129,7 +3229,8 @@ return view.extend({
 					E('label', { 'class': 'zaudit-rule-field' }, [ E('span', {}, '匹配字段'), fieldSel ]),
 					E('label', { 'class': 'zaudit-rule-field' }, [ E('span', {}, '匹配方式'), matchSel ]),
 					E('label', { 'class': 'zaudit-rule-field zaudit-rule-value' }, [ E('span', {}, '匹配值'), valueIn ]),
-					E('label', { 'class': 'zaudit-rule-field' }, [ E('span', {}, '级别'), sevSel ])
+					E('label', { 'class': 'zaudit-rule-field' }, [ E('span', {}, '级别'), sevSel ]),
+					E('label', { 'class': 'zaudit-rule-field' }, [ E('span', {}, '生效时间窗'), timeWinIn ])
 				]),
 				errEl,
 				statChip
@@ -2156,7 +3257,7 @@ return view.extend({
 				dirtyBadge
 			]),
 			E('div', { 'class': 'zaudit-hint' },
-				'最多 ' + MAX_RULES + ' 条规则；支持按域名/SNI、扩展信息、IP、MAC、协议、动作与端口做包含/精确/前缀/后缀匹配。匹配命中后计入规则告警并写入运行追踪日志（同规则 60 秒内合并日志防止刷屏）。'),
+				'最多 ' + MAX_RULES + ' 条规则；支持包含/精确/前缀/后缀/通配(glob)、IP CIDR 网段、端口范围、终端主机名、生效时间窗与白名单例外。白名单命中的记录不再触发其他规则；匹配命中后计入规则告警、按级别外发并按 60 秒节流写入追踪日志。'),
 			rowCards.length ? E('div', { 'class': 'zaudit-rule-list' }, rowCards) :
 				E('div', { 'class': 'zaudit-empty-inline' }, '尚未配置规则。点击“添加规则”创建关注域名、阻断动作或特定终端告警。'),
 			E('div', { 'class': 'zaudit-form-actions' }, [
@@ -2177,18 +3278,28 @@ return view.extend({
 			return E('tr', {}, [
 				E('td', { 'class': 'zaudit-mono' }, fmtTime(le.ts)),
 				E('td', {}, E('span', { 'class': 'zaudit-log-level is-' + lv }, lv.toUpperCase())),
+				E('td', {}, E('span', { 'class': 'zaudit-badge ' +
+					(le.scope === 'audit' ? 'zaudit-b-warn' : 'zaudit-b-tag') },
+					le.scope === 'audit' ? '操作审计' : '运行追踪')),
 				E('td', { 'class': 'zaudit-log-msg' }, le.msg || '')
 			]);
 		});
 		if (!rendered.length)
-			rendered.push(E('tr', {}, [ E('td', { colspan: 3, 'class': 'zaudit-empty' }, '暂无运行追踪日志。') ]));
+			rendered.push(E('tr', {}, [ E('td', { colspan: 4, 'class': 'zaudit-empty' }, '暂无运行追踪日志。') ]));
+		var scopeSel = E('select', {
+			'aria-label': '日志范围',
+			change: function(ev) { self.logScope = ev.target.value; self.refreshView(true); }
+		}, [ [ 'all', '全部日志' ], [ 'trace', '仅运行追踪' ], [ 'audit', '仅操作审计' ] ].map(function(opt) {
+			return E('option', { value: opt[0], selected: self.logScope === opt[0] ? 'selected' : null }, opt[1]);
+		}));
 
 		return E('div', { 'class': 'zaudit-card' }, [
 			E('div', { 'class': 'zaudit-card-head' }, [
 				E('span', {}, '运行日志与追踪'),
 				E('span', { 'class': 'zaudit-card-sub' },
 					'最近 ' + fmtNum(logs.length) + ' 条 / 保留上限 64 条' +
-					((data.logs && data.logs.total) ? ' · 启动以来共 ' + fmtNum(data.logs.total) + ' 条' : ''))
+					((data.logs && data.logs.total) ? ' · 启动以来共 ' + fmtNum(data.logs.total) + ' 条' : '')),
+				scopeSel
 			]),
 			E('div', { 'class': 'zaudit-table-wrap' }, [
 				E('table', { 'class': 'zaudit-table zaudit-log-table' }, [
@@ -2196,13 +3307,14 @@ return view.extend({
 						E('tr', {}, [
 							E('th', { scope: 'col' }, '时间'),
 							E('th', { scope: 'col' }, '级别'),
+							E('th', { scope: 'col' }, '类型'),
 							E('th', { scope: 'col' }, '事件')
 						])
 					]),
 					E('tbody', {}, rendered)
 				])
 			]),
-			E('div', { 'class': 'zaudit-hint' }, '同时输出到系统日志（logread | grep zte-auditd）；包含启动、配置重载、持久化、读取错误与规则命中等低频追踪事件。')
+			E('div', { 'class': 'zaudit-hint' }, '同时输出到系统日志（logread | grep zte-auditd）；包含启动、配置重载、持久化、读取错误与规则命中等低频追踪事件。操作审计记录清空、重载、导出等管理动作，便于集中管理侧追溯。')
 		]);
 	},
 
@@ -2211,6 +3323,817 @@ return view.extend({
 			this.renderRulesStats(data.status, data.rules || {}, null),
 			this.renderRulesEditor(),
 			this.renderLogsSection(data)
+		]);
+	},
+
+	refreshReport: function(bustCache) {
+		if (bustCache)
+			this._reportCache = null;
+		if (this._loading)
+			return Promise.resolve();
+		return this.refreshView(true);
+	},
+
+	setReportDimension: function(dim) {
+		if (!dim || this.reportDim === dim)
+			return;
+		this.reportDim = dim;
+		this.reportFilter = '';
+		this.reportMetric = 'hits';
+		this.refreshReport(false);
+	},
+
+	setReportWindow: function(win) {
+		win = Number(win) || 0;
+		if (this.reportWindow === win)
+			return;
+		this.reportWindow = win;
+		this.reportFilter = '';
+		this.refreshReport(false);
+	},
+
+	setReportMetric: function(metric) {
+		if (!metric || this.reportMetric === metric)
+			return;
+		this.reportMetric = metric;
+		var rep = this.lastData && this.lastData.report;
+		var rows = this._reportRows || [];
+
+		if (!rep || !this.rootEl)
+			return;
+		var dim = rep.dimension || this.reportDim || 'proto';
+		var canvas = this.rootEl.querySelector('[data-role="report-chart-canvas"]');
+		var tip = this.rootEl.querySelector('.zaudit-report-tooltip');
+
+		if (tip)
+			tip.classList.remove('is-visible');
+		this.rootEl.querySelectorAll('.zaudit-report-bar.is-active, .zaudit-report-band.is-active').forEach(function(n) {
+			n.classList.remove('is-active');
+		});
+		if (canvas) {
+			var blocksTotal = 0;
+
+			rows.forEach(function(r) { blocksTotal += Number(r.blocks || 0); });
+			if (metric === 'blocks' && blocksTotal === 0)
+				canvas.innerHTML = '<div class="zaudit-chart-empty">所选维度在当前时间范围内没有阻断事件，可切换“命中 / 记录”查看分布。</div>';
+			else
+				canvas.innerHTML = buildReportChart(rows, dim, metric, rep) ||
+					'<div class="zaudit-chart-empty">当前指标暂无数据，可切换其他指标查看。</div>';
+		}
+		this.rootEl.querySelectorAll('[data-report-metric]').forEach(function(btn) {
+			var active = btn.getAttribute('data-report-metric') === metric;
+
+			btn.classList.toggle('is-active', active);
+			btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+		});
+		var legend = this.rootEl.querySelector('[data-role="report-chart-legend"]');
+
+		if (legend)
+			legend.classList.toggle('is-hidden', metric === 'blocks');
+		var legendMain = this.rootEl.querySelector('[data-role="legend-main"]');
+
+		if (legendMain) {
+			var multiColor = dim === 'proto' || dim === 'action' || dim === 'admission' || dim === 'rule';
+
+			legendMain.textContent = multiColor ? '颜色区分维度取值' :
+				'条形长度表示' + (REPORT_METRIC_NAMES[metric] || '指标');
+		}
+	},
+
+	applyReportFilter: function() {
+		if (!this.rootEl)
+			return;
+		var q = String(this.reportFilter || '').trim().toLowerCase();
+		var rows = this.rootEl.querySelectorAll('.zaudit-report-row');
+		var shown = 0;
+
+		rows.forEach(function(tr) {
+			var hay = ((tr.getAttribute('data-report-label') || '') + ' ' +
+				   (tr.getAttribute('data-report-key') || '')).toLowerCase();
+			var match = !q || hay.indexOf(q) >= 0;
+
+			tr.classList.toggle('is-hidden', !match);
+			if (match)
+				shown++;
+		});
+		var countEl = this.rootEl.querySelector('[data-role="report-filter-count"]');
+
+		if (countEl)
+			countEl.textContent = q ? ('匹配 ' + fmtNum(shown) + ' / ' + fmtNum(rows.length)) :
+						   ('共 ' + fmtNum(rows.length) + ' 项');
+		var noMatch = this.rootEl.querySelector('.zaudit-report-no-match');
+
+		if (noMatch)
+			noMatch.classList.toggle('is-hidden', !(q && shown === 0));
+	},
+
+	drillReportRow: function(rep, row) {
+		if (!rep || !row)
+			return;
+		var dim = rep.dimension || 'proto';
+		var drill = dimDrillKey(dim, row.key);
+
+		if (drill) {
+			this.activeTab = 'stream';
+			this.filterMac = '';
+			this.filterProto = '';
+			this.filterAction = '';
+			this.filterQuery = '';
+			this.filterSort = 'time_desc';
+			this.filterWindow = Number(rep.window_sec || this.reportWindow || 0);
+			this.applyFilter(drill);
+			return;
+		}
+		if (dim === 'rule') {
+			this.switchTab('rules');
+			return;
+		}
+		if (dim === 'admission') {
+			this.switchTab('admission');
+			return;
+		}
+		ui.addTimeLimitedNotification(null, E('p',
+			dim === 'hour' ? '小时趋势维度不支持下钻，可切换到协议 / 终端 / 域名等维度查看明细。' :
+			'当前维度暂不支持下钻到行为流，可使用报表导出或切换其他维度。'), 3000, 'notice');
+	},
+
+	exportReportCsv: function(rep) {
+		rep = rep || (this.lastData && this.lastData.report);
+		if (!rep || !rep.csv) {
+			ui.addTimeLimitedNotification(null, E('p', '暂无可导出的报表 CSV。'), 2500, 'notice');
+			return;
+		}
+		downloadTextFile('zte-audit-report-' + (rep.report_id || (rep.dimension || 'proto')) + '.csv',
+			rep.csv, 'text/csv;charset=utf-8');
+		ui.addTimeLimitedNotification(null, E('p',
+			'合规报表 CSV 已导出（' + fmtNum(rep.rows) + ' 行，含设备 / 站点与 CRC32 校验字段）。'), 3000, 'notice');
+	},
+
+	exportReportJson: function(rep) {
+		rep = rep || (this.lastData && this.lastData.report);
+		if (!rep) {
+			ui.addTimeLimitedNotification(null, E('p', '暂无可导出的报表摘要。'), 2500, 'notice');
+			return;
+		}
+		var dim = rep.dimension || 'proto';
+		var rows = (this._reportRows || prepareReportRows(rep)).map(function(r, idx) {
+			return {
+				rank: idx + 1,
+				key: r.key,
+				label: reportKeyLabel(dim, r.key),
+				records: Number(r.records || 0),
+				hits: Number(r.hits || 0),
+				blocks: Number(r.blocks || 0)
+			};
+		});
+		var stats = reportSummaryStats(rep, rows);
+		var payload = {
+			schema: 'zte-audit.report.v1',
+			generated_by: 'luci-app-zte-audit',
+			report_id: rep.report_id || null,
+			generated_ts: Number(rep.generated_ts || 0),
+			generated_time: rep.generated_ts ? fmtTime(rep.generated_ts) : null,
+			dimension: dim,
+			dimension_label: REPORT_DIM_META[dim] ? REPORT_DIM_META[dim].label : dim,
+			window_sec: Number(rep.window_sec || 0),
+			since: Number(rep.since || 0),
+			until: Number(rep.until || 0),
+			device_id: rep.device_id || '',
+			site_id: rep.site_id || '',
+			records_scanned: Number(rep.records_scanned || 0),
+			rows: Number(rep.rows || rows.length),
+			total_hits: stats.totalHits,
+			displayed_records: stats.rowRecords,
+			displayed_hits: stats.rowHits,
+			displayed_blocks: stats.rowBlocks,
+			block_rate_pct: Number(stats.blockRate.toFixed(2)),
+			crc32: reportCrcHex(rep.crc32) ? ('0x' + reportCrcHex(rep.crc32)) : null,
+			truncated: !!rep.truncated,
+			table: rows
+		};
+		downloadTextFile('zte-audit-report-' + (rep.report_id || dim) + '.json',
+			JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+		ui.addTimeLimitedNotification(null, E('p',
+			'报表追溯摘要 JSON 已导出（' + fmtNum(rows.length) + ' 项）。'), 3000, 'notice');
+	},
+
+	copyReportField: function(label, text) {
+		var val = String(text == null ? '' : text);
+
+		if (!val) {
+			ui.addTimeLimitedNotification(null, E('p', label + ' 为空，无可复制内容。'), 2500, 'notice');
+			return;
+		}
+		copyToClipboard(val).then(function() {
+			ui.addTimeLimitedNotification(null, E('p', label + ' 已复制到剪贴板。'), 2200, 'notice');
+		}).catch(function() {
+			ui.addTimeLimitedNotification(null, E('p',
+				'浏览器限制了剪贴板访问，请手动复制 ' + label + '：' + val), 3500, 'notice');
+		});
+	},
+
+	viewReportAuditLogs: function() {
+		this.logScope = 'audit';
+		this.switchTab('rules');
+	},
+
+	renderReportTab: function(data) {
+		var self = this;
+		var rep = data.report || null;
+		var running = !!(data.status && data.status.running);
+		var dim = (rep && rep.dimension) || this.reportDim || 'proto';
+		var meta = REPORT_DIM_META[dim] || REPORT_DIM_META.proto;
+		var metric = this.reportMetric || 'hits';
+		var rows = rep ? prepareReportRows(rep) : [];
+
+		this._reportRows = rows;
+
+		var dimChips = REPORT_DIMS.map(function(opt) {
+			var active = dim === opt[0];
+			var m = REPORT_DIM_META[opt[0]] || { desc: opt[1] };
+
+			return E('button', {
+				'type': 'button',
+				'class': 'zaudit-dim-chip' + (active ? ' is-active' : ''),
+				'aria-pressed': active ? 'true' : 'false',
+				title: m.desc,
+				click: function() { self.setReportDimension(opt[0]); }
+			}, [
+				E('span', { 'class': 'zaudit-chip-dot', 'aria-hidden': 'true' }),
+				opt[1]
+			]);
+		});
+		var winSel = E('select', {
+			'aria-label': '报表时间范围',
+			change: function(ev) { self.setReportWindow(Number(ev.target.value) || 0); }
+		}, OVERVIEW_WINDOWS.map(function(opt) {
+			return E('option', {
+				value: String(opt[0]),
+				selected: Number(self.reportWindow) === Number(opt[0]) ? 'selected' : null
+			}, opt[0] === 0 ? '全部记录' : '最近 ' + opt[1]);
+		}));
+		var refreshBtn = E('button', {
+			'type': 'button',
+			'class': 'cbi-button zaudit-btn-ghost',
+			title: '重新生成当前维度报表',
+			click: function() { self.refreshReport(true); }
+		}, '刷新报表');
+		var csvBtn = E('button', {
+			'type': 'button',
+			'class': 'cbi-button zaudit-btn-accent',
+			disabled: rep && rep.csv ? null : 'disabled',
+			click: function() { self.exportReportCsv(rep); }
+		}, '导出 CSV');
+
+		var hero = E('div', { 'class': 'zaudit-card zaudit-report-hero' }, [
+			E('div', { 'class': 'zaudit-report-hero-head' }, [
+				E('div', { 'class': 'zaudit-report-hero-main' }, [
+					E('div', { 'class': 'zaudit-report-title' }, [
+						E('span', { 'class': 'zaudit-report-title-mark', 'aria-hidden': 'true' }),
+						'多维度统计报表',
+						E('span', { 'class': 'zaudit-report-mode-pill' }, [
+							E('span', { 'class': 'zaudit-report-mode-dot', 'aria-hidden': 'true' }),
+							'只读观测 · 不阻断'
+						])
+					]),
+					E('div', { 'class': 'zaudit-report-desc' },
+						'按维度聚合内存审计记录，提供可校验、可归档的安全合规追溯视图；报表按需生成，不随自动刷新轮询。')
+				]),
+				E('div', { 'class': 'zaudit-report-actions' }, [ refreshBtn, csvBtn ])
+			]),
+			E('div', { 'class': 'zaudit-dim-chips', role: 'group', 'aria-label': '统计维度' }, dimChips),
+			E('div', { 'class': 'zaudit-report-controls' }, [
+				E('label', {}, [ E('span', {}, '时间范围'), winSel ]),
+				E('span', { 'class': 'zaudit-report-controls-note' },
+					rep && rep.generated_ts ?
+						('最近生成 ' + fmtTime(rep.generated_ts) + ' · ' + (meta.label || dim)) :
+						'选择统计维度与时间范围后生成报表')
+			])
+		]);
+
+		if (!running) {
+			return E('div', { 'class': 'zaudit-stack' }, [
+				hero,
+				E('div', { 'class': 'zaudit-card' }, [
+					E('div', { 'class': 'zaudit-empty-state' }, [
+						E('div', { 'class': 'zaudit-empty-title' }, '审计守护进程未运行'),
+						E('p', { 'class': 'zaudit-empty-desc' },
+							'请先在“引擎与 NPU 协同设置”中启用审计服务，再生成多维度统计报表。'),
+						E('div', { 'style': 'margin-top:12px;' }, [
+							E('button', {
+								'type': 'button',
+								'class': 'cbi-button zaudit-btn-ghost',
+								click: function() { self.switchTab('settings'); }
+							}, '前往设置')
+						])
+					])
+				])
+			]);
+		}
+		if (!rep) {
+			var errMsg = this._lastError;
+
+			return E('div', { 'class': 'zaudit-stack' }, [
+				hero,
+				E('div', { 'class': 'zaudit-card' + (errMsg ? '' : ' zaudit-report-skeleton') }, [
+					E('div', { 'class': 'zaudit-empty-state' }, nonNull([
+						E('div', { 'class': 'zaudit-empty-title' },
+							errMsg ? '报表生成失败' : '正在生成多维度统计报表…'),
+						E('p', { 'class': 'zaudit-empty-desc' },
+							errMsg ? String(errMsg) : '按所选维度聚合内存审计记录并计算完整性校验，请稍候。'),
+						errMsg ? E('div', { 'style': 'margin-top:12px;' }, [
+							E('button', {
+								'type': 'button',
+								'class': 'cbi-button zaudit-btn-ghost',
+								click: function() { self.refreshReport(true); }
+							}, '重试')
+						]) : null
+					]))
+				])
+			]);
+		}
+
+		var stats = reportSummaryStats(rep, rows);
+		var hasRows = rows.length > 0;
+		var truncated = !!rep.truncated;
+		var crcHex = reportCrcHex(rep.crc32);
+		var filterQ = String(this.reportFilter || '').trim().toLowerCase();
+		var shownCount = 0;
+
+		var kpiDefs = [
+			{
+				label: '扫描记录',
+				icon: 'scan',
+				val: fmtNum(rep.records_scanned),
+				foot: '时间范围：' + (rep.window_sec ? '最近 ' + overviewWindowLabel(rep.window_sec) : '全部记录'),
+				tone: ''
+			},
+			{
+				label: '维度取值',
+				icon: 'dimension',
+				val: fmtNum(rep.rows),
+				foot: truncated ? '已达 48 项上限，仅保留前 48 项' : '当前维度共 ' + fmtNum(rows.length) + ' 个取值',
+				tone: truncated ? 'is-warn' : ''
+			},
+			{
+				label: '累计命中',
+				icon: 'hits',
+				val: fmtNum(rep.total_hits),
+				foot: stats.rowHits < stats.totalHits ?
+					'展示行合计 ' + fmtNum(stats.rowHits) + ' 次，其余未入表' :
+					'当前维度命中已全部归入报表行',
+				tone: ''
+			},
+			{
+				label: '阻断记录',
+				icon: 'blocks',
+				val: fmtNum(stats.rowBlocks),
+				foot: '占展示行记录 ' + stats.blockRate.toFixed(1) + '%',
+				tone: stats.rowBlocks > 0 ? 'is-danger' : 'is-ok'
+			},
+			{
+				label: '完整性校验',
+				icon: 'integrity',
+				val: crcHex ? crcHex.slice(0, 4) + ' ' + crcHex.slice(4) : '—',
+				foot: truncated ? '已按上限截断 · 需注意' : '完整 · CRC32 指纹可复核',
+				tone: truncated ? 'is-warn' : 'is-ok',
+				mono: true
+			}
+		];
+		var kpis = E('div', { 'class': 'zaudit-report-kpis' }, kpiDefs.map(function(k) {
+			return E('div', { 'class': 'zaudit-report-kpi ' + k.tone }, [
+				E('div', { 'class': 'zaudit-report-kpi-head' }, [
+					E('div', { 'class': 'zaudit-report-kpi-label' }, k.label),
+					E('span', { 'class': 'zaudit-report-kpi-icon', 'aria-hidden': 'true' },
+						REPORT_KPI_ICONS[k.icon] || '')
+				]),
+				E('div', { 'class': 'zaudit-report-kpi-val' + (k.mono ? ' is-mono' : '') }, k.val),
+				E('div', { 'class': 'zaudit-report-kpi-foot' }, k.foot)
+			]);
+		}));
+
+		var metricBtns = REPORT_METRICS.map(function(m) {
+			var active = metric === m[0];
+
+			return E('button', {
+				'type': 'button',
+				'class': 'zaudit-seg-btn' + (active ? ' is-active' : ''),
+				'data-report-metric': m[0],
+				'aria-pressed': active ? 'true' : 'false',
+				click: function() { self.setReportMetric(m[0]); }
+			}, m[1]);
+		});
+
+		var chartSub = meta.desc;
+		if (dim !== 'hour' && rows.length > REPORT_CHART_TOP)
+			chartSub += ' · 图表展示前 ' + REPORT_CHART_TOP + ' 项，完整 ' + rows.length + ' 项见下表';
+		if (dim === 'hour' && rows.length === 1)
+			chartSub += ' · 当前仅 1 个活动小时，多个小时后将展示连续走势';
+
+		var chartBody;
+		if (!hasRows) {
+			chartBody = E('div', { 'class': 'zaudit-chart-empty' },
+				'当前时间范围内没有可统计的审计记录，可尝试扩大时间范围或等待审计数据产生。');
+		} else {
+			var canvasEl = E('div', {
+				'class': 'zaudit-report-chart-canvas',
+				'data-role': 'report-chart-canvas'
+			});
+
+			if (metric === 'blocks' && stats.rowBlocks === 0)
+				canvasEl.innerHTML = '<div class="zaudit-chart-empty">所选维度在当前时间范围内没有阻断事件，可切换“命中 / 记录”查看分布。</div>';
+			else
+				canvasEl.innerHTML = buildReportChart(rows, dim, metric, rep) ||
+					'<div class="zaudit-chart-empty">当前指标暂无数据，可切换其他指标查看。</div>';
+			chartBody = E('div', {
+				'class': 'zaudit-report-chart',
+				'data-role': 'report-chart'
+			}, [
+				canvasEl,
+				E('div', { 'class': 'zaudit-tooltip zaudit-report-tooltip' })
+			]);
+		}
+
+		var insights = [];
+		if (hasRows) {
+			if (stats.topHits) {
+				var topShare = stats.rowHits > 0 ? Number(stats.topHits.hits || 0) * 100 / stats.rowHits : 0;
+
+				insights.push(E('span', { 'class': 'zaudit-insight' }, [
+					E('span', { 'class': 'zaudit-insight-dot', 'aria-hidden': 'true' }),
+					E('span', {}, '命中最高 '),
+					E('b', {}, reportKeyLabel(dim, stats.topHits.key)),
+					E('span', {}, ' · ' + fmtNum(stats.topHits.hits) + ' 次（' + topShare.toFixed(1) + '%）')
+				]));
+			}
+			if (stats.topBlocks && Number(stats.topBlocks.blocks || 0) > 0)
+				insights.push(E('span', { 'class': 'zaudit-insight is-danger' }, [
+					E('span', { 'class': 'zaudit-insight-dot', 'aria-hidden': 'true' }),
+					E('span', {}, '阻断最多 '),
+					E('b', {}, reportKeyLabel(dim, stats.topBlocks.key)),
+					E('span', {}, ' · ' + fmtNum(stats.topBlocks.blocks) + ' 次')
+				]));
+			if (truncated)
+				insights.push(E('span', { 'class': 'zaudit-insight is-warn' }, [
+					E('span', { 'class': 'zaudit-insight-dot', 'aria-hidden': 'true' }),
+					E('span', {}, '维度取值超过上限，明细仅保留前 ' + fmtNum(rows.length) + ' 项')
+				]));
+		}
+		var insightRow = insights.length ? E('div', { 'class': 'zaudit-report-insights' }, insights) : null;
+		var multiColor = dim === 'proto' || dim === 'action' || dim === 'admission' || dim === 'rule';
+		var legendItems = [
+			E('span', { 'class': 'zaudit-report-legend-item' }, [
+				E('span', { 'class': 'zaudit-legend-dot' + (multiColor ? ' is-cat' : ''), 'aria-hidden': 'true' }),
+				E('span', { 'data-role': 'legend-main' }, multiColor ? '颜色区分维度取值' :
+					'条形长度表示' + (REPORT_METRIC_NAMES[metric] || '指标'))
+			])
+		];
+
+		if (stats.rowBlocks > 0) {
+			legendItems.push(E('span', { 'class': 'zaudit-report-legend-item' }, [
+				E('span', { 'class': 'zaudit-legend-dot is-danger', 'aria-hidden': 'true' }),
+				'红色段示意阻断记录占比'
+			]));
+		}
+		var chartLegend = (hasRows && dim !== 'hour') ?
+			E('div', {
+				'class': 'zaudit-report-chart-legend' + (metric === 'blocks' ? ' is-hidden' : ''),
+				'data-role': 'report-chart-legend'
+			}, legendItems) : null;
+
+		var chartCard = E('div', { 'class': 'zaudit-card zaudit-report-chart-card' }, nonNull([
+			E('div', { 'class': 'zaudit-card-head' }, [
+				E('div', { 'class': 'zaudit-report-chart-head' }, [
+					E('span', {}, '分布可视化 · ' + (meta.label || dim)),
+					E('span', { 'class': 'zaudit-card-sub' }, chartSub)
+				]),
+				E('div', { 'class': 'zaudit-report-chart-tools' }, [
+					E('span', { 'class': 'zaudit-report-tools-label' }, '指标'),
+					E('div', { 'class': 'zaudit-seg', role: 'group', 'aria-label': '可视化指标' }, metricBtns)
+				])
+			]),
+			chartBody,
+			hasRows ? E('span', { 'class': 'zaudit-report-swipe-hint' }, '左右滑动查看完整图表') : null,
+			chartLegend,
+			insightRow
+		]));
+
+		var traceItems = [
+			[ '报表编号', rep.report_id || '-', true, rep.report_id || '' ],
+			[ '生成时间', rep.generated_ts ? fmtTime(rep.generated_ts) : '-', false, '' ],
+			[ '统计维度', (meta.label || dim) + '（' + dim + '）', false, '' ],
+			[ '时间范围', rep.window_sec ? '最近 ' + overviewWindowLabel(rep.window_sec) : '全部记录', false, '' ],
+			[ '统计区间', (rep.since ? fmtTime(rep.since) : '最早记录') + ' ~ ' +
+				(rep.until ? fmtTime(rep.until) : '-'), false, '' ],
+			[ '设备 / 站点', (rep.device_id || '未设置') + ' / ' + (rep.site_id || '未设置'), false, '' ],
+			[ '扫描记录', fmtNum(rep.records_scanned) + ' 条', false, '' ],
+			[ '报表行数', fmtNum(rep.rows) + ' 行' + (truncated ? '（已达上限）' : ''), false, '' ],
+			[ '累计命中', fmtNum(rep.total_hits) + ' 次', false, '' ],
+			[ '阻断记录', fmtNum(stats.rowBlocks) + ' 条（' + stats.blockRate.toFixed(1) + '%）', false, '' ]
+		].map(function(it) {
+			var val = [ E('span', {}, it[1]) ];
+
+			if (it[3])
+				val.push(E('button', {
+					'type': 'button',
+					'class': 'zaudit-copy-btn',
+					title: '复制' + it[0],
+					click: function() { self.copyReportField(it[0], it[3]); }
+				}, '复制'));
+			return E('div', { 'class': 'zaudit-trace-item' }, [
+				E('span', { 'class': 'zaudit-trace-key' }, it[0]),
+				E('span', { 'class': 'zaudit-trace-val' + (it[2] ? ' is-mono' : '') }, val)
+			]);
+		});
+
+		var traceSteps = [
+			[ '01', '内核 / NPU 采集', '零轮询读取审计事件，聚合记录保存在内存环形缓冲' ],
+			[ '02', '多维聚合校验', '按“' + (meta.label || dim) + '”聚合记录、命中与阻断并生成 CRC32 指纹' ],
+			[ '03', '操作审计留痕', '生成报表动作写入操作审计日志，可按时间与范围回查' ],
+			[ '04', '归档与外发', 'CSV / JSON 摘要 / JSONL / Prometheus 对接 SIEM 与内审归档' ]
+		].map(function(s) {
+			return E('div', { 'class': 'zaudit-trace-step' }, [
+				E('span', { 'class': 'zaudit-trace-idx' }, s[0]),
+				E('div', { 'class': 'zaudit-trace-step-body' }, [
+					E('div', { 'class': 'zaudit-trace-step-title' }, s[1]),
+					E('div', { 'class': 'zaudit-trace-step-desc' }, s[2])
+				])
+			]);
+		});
+
+		var traceCard = E('div', { 'class': 'zaudit-card zaudit-trace-card' }, [
+			E('div', { 'class': 'zaudit-card-head' }, [
+				E('span', {}, '安全合规追溯'),
+				E('span', { 'class': 'zaudit-card-sub' }, '报表要素、完整性指纹与操作审计链路')
+			]),
+			E('div', { 'class': 'zaudit-trace-flow', 'aria-label': '合规追溯链路' }, traceSteps),
+			E('div', { 'class': 'zaudit-trace-grid' }, [
+				E('div', { 'class': 'zaudit-trace-panel' }, [
+					E('div', { 'class': 'zaudit-trace-panel-title' }, [
+						E('span', {}, '追溯要素'),
+						E('span', { 'class': 'zaudit-trace-panel-sub' }, '与 CSV 字段保持一致')
+					]),
+					E('div', { 'class': 'zaudit-trace-list' }, traceItems)
+				]),
+				E('div', { 'class': 'zaudit-trace-panel' }, [
+					E('div', { 'class': 'zaudit-trace-panel-title' }, [
+						E('span', {}, '完整性校验与归档'),
+						E('span', { 'class': 'zaudit-status-pill ' + (truncated ? 'is-warn' : 'is-ok') },
+							truncated ? '已截断' : '数据完整')
+					]),
+					E('div', { 'class': 'zaudit-crc-box' }, [
+						E('div', { 'class': 'zaudit-crc-main' }, [
+							E('span', { 'class': 'zaudit-crc-label' }, 'CRC32'),
+							E('span', { 'class': 'zaudit-crc-val' }, crcHex || '—')
+						]),
+						E('button', {
+							'type': 'button',
+							'class': 'zaudit-copy-btn',
+							disabled: crcHex ? null : 'disabled',
+							click: function() { self.copyReportField('CRC32', crcHex); }
+						}, '复制')
+					]),
+					E('div', { 'class': 'zaudit-trace-note' },
+						'CRC32 覆盖完整 CSV 文本，可与归档 CSV 重新核对；报表生成与导出动作均写入操作审计日志，便于集中管理侧追溯。'),
+					E('div', { 'class': 'zaudit-trace-actions' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button zaudit-btn-ghost',
+							click: function() { self.exportReportJson(rep); }
+						}, '导出摘要 JSON'),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button zaudit-btn-ghost',
+							click: function() { self.viewReportAuditLogs(); }
+						}, '查看操作审计'),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button zaudit-btn-ghost',
+							disabled: crcHex ? null : 'disabled',
+							click: function() {
+								self.copyReportField('报表校验摘要',
+									'report_id=' + (rep.report_id || '-') +
+									' dimension=' + dim +
+									' window=' + Number(rep.window_sec || 0) +
+									' crc32=' + (crcHex || '-'));
+							}
+						}, '复制校验摘要')
+					])
+				])
+			]),
+			E('div', { 'class': 'zaudit-extension-note' }, [
+				E('strong', {}, '安全能力联动（预留扩展）：'),
+				'当前报表保持被动审计与观察模式，不修改或阻断流量；已预留终端准入（admission）维度、准入台账数据以及 Syslog / Webhook / JSONL / Prometheus 外发接口。后续可在同一数据面联动 SQM 主机限速、防火墙准入策略与认证 / Portal 流程，强化内网准入与终端接入规范。'
+			])
+		]);
+
+		var filterInput = E('input', {
+			'type': 'search',
+			'placeholder': '筛选维度取值或原始键…',
+			'aria-label': '筛选维度取值',
+			value: String(this.reportFilter || ''),
+			input: function(ev) {
+				self.reportFilter = ev.target.value;
+				self.applyReportFilter();
+			}
+		});
+		var filterWrap = E('div', { 'class': 'zaudit-report-filter' }, [
+			E('span', {}, '筛选'),
+			filterInput,
+			E('span', {
+				'class': 'zaudit-report-filter-count',
+				'data-role': 'report-filter-count',
+				'aria-live': 'polite'
+			}, filterQ ? ('匹配 ' + fmtNum(shownCount) + ' / ' + fmtNum(rows.length)) : ('共 ' + fmtNum(rows.length) + ' 项'))
+		]);
+
+		var bodyRows = rows.map(function(r, idx) {
+			var label = reportKeyLabel(dim, r.key);
+			var raw = String(r.key == null ? '' : r.key);
+			var badgeCls = reportKeyBadgeClass(dim, r.key);
+			var drill = !!dimDrillKey(dim, r.key) || dim === 'rule' || dim === 'admission';
+			var matched = !filterQ || ((label + ' ' + raw).toLowerCase().indexOf(filterQ) >= 0);
+			var share = stats.rowHits > 0 ? Number(r.hits || 0) * 100 / stats.rowHits : 0;
+			var blocks = Number(r.blocks || 0), recs = Number(r.records || 0);
+			var keyText = badgeCls ? E('span', { 'class': badgeCls }, label) :
+						 E('span', { 'class': 'zaudit-report-key-label' }, label);
+
+			if (matched)
+				shownCount++;
+			var keyMain = drill ? E('button', {
+				'type': 'button',
+				'class': 'zaudit-report-keybtn',
+				title: '点击下钻查看明细',
+				click: function(ev) {
+					if (ev && ev.stopPropagation)
+						ev.stopPropagation();
+					self.drillReportRow(rep, r);
+				}
+			}, keyText) : keyText;
+			var keyParts = [ keyMain ];
+			if (label !== raw && dim !== 'port')
+				keyParts.push(E('span', { 'class': 'zaudit-report-key-raw' }, raw));
+			var rowAttrs = {
+				'class': 'zaudit-report-row' + (drill ? ' zaudit-row-click' : '') +
+					   (matched ? '' : ' is-hidden'),
+				'data-report-label': label,
+				'data-report-key': raw
+			};
+			if (drill)
+				rowAttrs.click = function() { self.drillReportRow(rep, r); };
+			var miniW = share > 0 ? Math.max(2, Math.min(100, share)) : 0;
+
+			return E('tr', rowAttrs, [
+				E('td', { 'class': 'num-col zaudit-mono' }, String(idx + 1)),
+				E('td', {}, E('div', { 'class': 'zaudit-report-key' }, keyParts)),
+				E('td', { 'class': 'num-col' }, fmtNum(r.records)),
+				E('td', { 'class': 'num-col' }, fmtNum(r.hits)),
+				E('td', { 'class': 'num-col' }, blocks > 0 ?
+					E('span', { 'class': 'zaudit-badge zaudit-b-blk' }, fmtNum(blocks)) :
+					E('span', { 'class': 'zaudit-report-zero' }, '0')),
+				E('td', { 'class': 'zaudit-report-share-cell' }, [
+					E('div', { 'class': 'zaudit-report-share-num' }, share.toFixed(1) + '%'),
+					E('div', { 'class': 'zaudit-report-mini-track' }, [
+						E('span', {
+							'class': 'zaudit-report-mini-fill' +
+								(blocks > 0 && recs > 0 && blocks >= recs ? ' is-danger' : ''),
+							style: 'width:' + miniW.toFixed(1) + '%;'
+						})
+					])
+				])
+			]);
+		});
+		var noMatchRow = E('tr', {
+			'class': 'zaudit-report-no-match' + (filterQ && shownCount === 0 ? '' : ' is-hidden')
+		}, [
+			E('td', { 'colspan': 6, 'class': 'zaudit-empty' }, '没有匹配的维度取值，请调整筛选关键字。')
+		]);
+		var tableBody = hasRows ? bodyRows.concat([ noMatchRow ]) : [
+			E('tr', {}, [
+				E('td', { 'colspan': 6, 'class': 'zaudit-empty' },
+					'当前时间范围内没有可统计的审计记录。')
+			])
+		];
+		var tableFooter = hasRows ? E('tfoot', { 'class': 'zaudit-report-tfoot' }, [
+			E('tr', {}, [
+				E('td', { colspan: 2 }, '合计 · ' + fmtNum(rows.length) + ' 项'),
+				E('td', { 'class': 'num-col' }, fmtNum(stats.rowRecords)),
+				E('td', { 'class': 'num-col' }, fmtNum(stats.rowHits)),
+				E('td', { 'class': 'num-col' }, fmtNum(stats.rowBlocks)),
+				E('td', { 'class': 'zaudit-report-share-cell' }, '100.0%')
+			])
+		]) : null;
+
+		var tableCard = E('div', { 'class': 'zaudit-card zaudit-report-table-card' }, [
+			E('div', { 'class': 'zaudit-card-head' }, [
+				E('div', { 'class': 'zaudit-report-chart-head' }, [
+					E('span', {}, '维度明细'),
+					E('span', { 'class': 'zaudit-card-sub' },
+						dim === 'hour' ? '按时间升序展示 · ' + fmtNum(rows.length) + ' 项' :
+						'按命中次数降序 · ' + fmtNum(rows.length) + ' 项' +
+						(truncated ? '（已达 48 项上限）' : ''))
+				]),
+				filterWrap
+			]),
+			E('div', { 'class': 'zaudit-report-table-wrap' }, [
+				E('table', { 'class': 'zaudit-table' }, nonNull([
+					E('thead', {}, [ E('tr', {}, [
+						E('th', { scope: 'col', 'class': 'num-col' }, '#'),
+						E('th', { scope: 'col' }, '维度取值'),
+						E('th', { scope: 'col', 'class': 'num-col' }, '聚合记录'),
+						E('th', { scope: 'col', 'class': 'num-col' }, '命中次数'),
+						E('th', { scope: 'col', 'class': 'num-col' }, '阻断次数'),
+						E('th', { scope: 'col' }, '命中占比')
+					]) ]),
+					E('tbody', {}, tableBody),
+					tableFooter
+				]))
+			]),
+			E('div', { 'class': 'zaudit-hint' },
+				'点击带下划线的维度取值或条形可下钻查看行为流；小时 / 端口维度支持下钻时以页面提示为准。筛选仅作用于当前表格，不触发新的报表生成，也不会写入操作审计日志。')
+		]);
+
+		return E('div', { 'class': 'zaudit-stack zaudit-report-page' }, nonNull([
+			hero,
+			kpis,
+			chartCard,
+			traceCard,
+			tableCard
+		]));
+	},
+
+	renderAdmissionTab: function(data) {
+		var self = this;
+		var adm = data.admission || {};
+		var clients = adm.clients || [];
+		var byState = function(state) { return clients.filter(function(c) { return c.state === state; }).length; };
+
+		var rows = clients.map(function(c) {
+			var st = ADMISSION_STATES[c.state] || [ c.state || '未知', 'zaudit-b-l4' ];
+			return E('tr', {}, [
+				E('td', {}, E('span', { 'class': 'zaudit-badge ' + st[1] }, st[0])),
+				E('td', {}, c.hostname || '-'),
+				E('td', { 'class': 'zaudit-mono' }, c.mac || '-'),
+				E('td', { 'class': 'zaudit-mono' }, c.ip || '-'),
+				E('td', { 'class': 'zaudit-mono' }, c.first_ts ? fmtTime(c.first_ts) : '-'),
+				E('td', { 'class': 'zaudit-mono' }, c.last_ts ? fmtTime(c.last_ts) : '-'),
+				E('td', { 'class': 'num-col' }, fmtNum(c.hits)),
+				E('td', { 'class': 'num-col' }, fmtNum(c.block_hits)),
+				E('td', {}, c.top_host || '-')
+			]);
+		});
+		if (!rows.length)
+			rows.push(E('tr', {}, [ E('td', { colspan: 9, 'class': 'zaudit-empty' }, '暂无终端活动记录。') ]));
+
+		var kpis = [
+			[ '已授权终端', byState('authorized'), 'zaudit-b-tag' ],
+			[ '未登记终端', byState('unknown'), 'zaudit-b-warn' ],
+			[ '拒绝名单终端', byState('denied'), 'zaudit-b-alert' ],
+			[ '准入策略条目', Number(adm.policy_entries || 0), 'zaudit-b-l4' ],
+			[ '准入告警事件', Number(adm.admission_events || 0), 'zaudit-b-warn' ]
+		].map(function(k) {
+			return E('div', { 'class': 'zaudit-kpi' }, [
+				E('div', { 'class': 'zaudit-kpi-label' }, k[0]),
+				E('div', { 'class': 'zaudit-kpi-val' }, fmtNum(k[1]))
+			]);
+		});
+
+		return E('div', { 'class': 'zaudit-stack' }, [
+			E('div', { 'class': 'zaudit-kpis' }, kpis),
+			E('div', { 'class': 'zaudit-card' }, [
+				E('div', { 'class': 'zaudit-card-head' }, [
+					E('span', {}, '内网准入台账 / 终端接入规范'),
+					E('span', { 'class': 'zaudit-card-sub' },
+						'观察模式 · 策略条目 ' + fmtNum(adm.authorized_entries) + ' 条授权 · 不主动阻断流量')
+				]),
+				E('div', { 'class': 'zaudit-table-wrap' }, [
+					E('table', { 'class': 'zaudit-table' }, [
+						E('thead', {}, [ E('tr', {}, [
+							E('th', { scope: 'col' }, '准入状态'),
+							E('th', { scope: 'col' }, '终端名'),
+							E('th', { scope: 'col' }, 'MAC'),
+							E('th', { scope: 'col' }, 'IP'),
+							E('th', { scope: 'col' }, '首次出现'),
+							E('th', { scope: 'col' }, '最近活动'),
+							E('th', { scope: 'col', 'class': 'num-col' }, '命中'),
+							E('th', { scope: 'col', 'class': 'num-col' }, '阻断'),
+							E('th', { scope: 'col' }, '主要域名')
+						]) ]),
+						E('tbody', {}, rows)
+					])
+				]),
+				E('div', { 'class': 'zaudit-form-actions' }, [
+					E('div', { 'class': 'zaudit-form-actions-left' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button zaudit-btn-ghost',
+							click: function() { self.exportText('logs', 'zte-audit-admission-events.jsonl'); }
+						}, '导出准入事件 JSONL')
+					])
+				]),
+				E('div', { 'class': 'zaudit-hint' },
+					'在 UCI 中通过 config admission 段落登记 MAC / label / authorized；未登记或被列入拒绝名单的终端会产生准入告警，并按 Syslog / Webhook / JSONL 外发给集中平台，可联动 SQM 主机限速或防火墙策略实现准入处置。本插件保持被动审计，不修改或阻断流量。')
+			])
 		]);
 	},
 
@@ -2314,6 +4237,41 @@ return view.extend({
 			]);
 		};
 
+		var textField = function(key) {
+			var spec = ENTERPRISE_TEXT_FIELDS[key];
+			var input = E('input', {
+				type: 'text',
+				maxlength: '191',
+				placeholder: spec.placeholder || '',
+				value: String(draft[key] == null ? '' : draft[key]),
+				input: function(ev) { draft[key] = ev.target.value; sync(); },
+				change: function(ev) { draft[key] = ev.target.value; sync(); }
+			});
+			fieldRefs[key] = input;
+			return E('label', { 'class': 'zaudit-setting zaudit-setting-text' }, [
+				E('span', { 'class': 'zaudit-setting-label' }, spec.label),
+				E('span', { 'class': 'zaudit-setting-control' }, input),
+				E('span', { 'class': 'zaudit-setting-hint' }, spec.hint)
+			]);
+		};
+
+		var selectField = function(key, label, options, hint) {
+			var sel = E('select', {
+				change: function(ev) { draft[key] = ev.target.value; sync(); }
+			}, options.map(function(opt) {
+				return E('option', {
+					value: opt[0],
+					selected: String(draft[key]) === opt[0] ? 'selected' : null
+				}, opt[1]);
+			}));
+			fieldRefs[key] = sel;
+			return E('label', { 'class': 'zaudit-setting zaudit-setting-text' }, [
+				E('span', { 'class': 'zaudit-setting-label' }, label),
+				E('span', { 'class': 'zaudit-setting-control' }, sel),
+				E('span', { 'class': 'zaudit-setting-hint' }, hint)
+			]);
+		};
+
 		var intervalWrap = E('div', { 'class': 'zaudit-setting-wrap' }, [
 			buildField('persist_interval_sec')
 		]);
@@ -2377,6 +4335,22 @@ return view.extend({
 					toggleField('persist', '开启 UBIFS 持久化快照', '重启后恢复最近聚合记录与去重计数；快照硬上限 96 KiB。'),
 					intervalWrap
 				]),
+				E('div', { 'class': 'zaudit-setting-group' }, [
+					E('div', { 'class': 'zaudit-setting-group-title' }, '企业对接 / 集中管理'),
+					textField('device_id'),
+					textField('site_id'),
+					toggleField('syslog_enable', 'Syslog UDP 告警外发', '规则命中达到级别阈值时向采集端推送 RFC3164 或结构化 JSONL 消息。'),
+					toggleField('syslog_json', 'Syslog 使用 JSONL 结构化格式', '关闭时使用可读文本；JSONL 便于 SIEM 直接解析。'),
+					textField('syslog_host'),
+					buildField('syslog_port'),
+					toggleField('webhook_enable', 'HTTP Webhook 告警推送', '非阻塞连接（300ms 上限），POST application/json，无 TLS/新增依赖。'),
+					textField('webhook_url'),
+					textField('webhook_token'),
+					selectField('alert_min_severity', '外发告警最低级别', ALERT_SEVERITIES,
+						'仅达到该级别及以上的规则命中才触发 Syslog / Webhook 外发。'),
+					buildField('alert_silence_sec'),
+					buildField('export_max_lines')
+				]),
 				E('div', { 'class': 'zaudit-form-actions' }, [
 					E('div', { 'class': 'zaudit-form-actions-left' }, [
 						resetBtn,
@@ -2385,7 +4359,7 @@ return view.extend({
 					saveBtn
 				])
 			]),
-			E('div', { 'class': 'zaudit-hint' }, '“恢复默认参数”仅重置参数项，不改变当前启用状态；修改后需点击“保存并应用”才会写入 UCI 并重载守护进程。')
+			E('div', { 'class': 'zaudit-hint' }, '“恢复默认参数”仅重置参数项，不改变当前启用状态；修改后需点击“保存并应用”才会写入 UCI 并重载守护进程。企业对接的 Syslog/Webhook 仅在告警达到级别阈值时外发，采集端需为数字 IP。')
 		]);
 	},
 
@@ -2552,6 +4526,8 @@ return view.extend({
 			[ 'clients', '终端行为画像', data.status && data.status.running ? Number(st.active_clients || 0) : null ],
 			[ 'domains', '热门域名排行', null ],
 			[ 'rules', '规则与告警', Number(st.rule_alerts || 0) > 0 ? fmtNum(st.rule_alerts) : (Number(st.rules_invalid || 0) > 0 ? '!' : null) ],
+			[ 'report', '合规报表', null ],
+			[ 'admission', '终端准入', Number(st.admission_unknown || 0) > 0 ? fmtNum(st.admission_unknown) : null ],
 			[ 'settings', '引擎与 NPU 协同设置', null ]
 		];
 		var tabButtons = tabsDef.map(function(t) {
@@ -2566,7 +4542,7 @@ return view.extend({
 				'class': 'zaudit-tab' + (active ? ' active' : '') + (t[0] === 'rules' && t[2] === '!' ? ' has-warn' : ''),
 				click: function() { self.switchTab(t[0]); },
 				keydown: function(ev) {
-					var keys = [ 'overview', 'stream', 'clients', 'domains', 'rules', 'settings' ];
+					var keys = [ 'overview', 'stream', 'clients', 'domains', 'rules', 'report', 'admission', 'settings' ];
 					var pos = keys.indexOf(self.activeTab);
 					var next = -1;
 					if (ev.key === 'ArrowRight') next = (pos + 1) % keys.length;
@@ -2594,6 +4570,10 @@ return view.extend({
 			body = this.renderClientsTab(data);
 		else if (this.activeTab === 'domains')
 			body = this.renderDomainsTab(data);
+		else if (this.activeTab === 'report')
+			body = this.renderReportTab(data);
+		else if (this.activeTab === 'admission')
+			body = this.renderAdmissionTab(data);
 		else if (this.activeTab === 'rules')
 			body = this.renderRulesTab(data);
 		else if (this.activeTab === 'settings')
@@ -2628,9 +4608,32 @@ return view.extend({
 		return JSON.stringify({
 			state: [ this.activeTab, this.page, this.pageSize, this.filterMac, this.filterProto,
 				 this.filterAction, this.filterQuery, this.filterWindow, this.filterSort,
-				 this.overviewWindow, this._lastError, this._saving, this._loading ],
+				 this.overviewWindow, this.logScope, this.reportDim, this.reportWindow,
+				 this._lastError, this._saving, this._loading ],
 			data: data
 		});
+	},
+
+	attachInteractions: function() {
+		if (!this.rootEl || !this.lastData)
+			return;
+		if (this.activeTab === 'overview') {
+			var chart = this.rootEl.querySelector('.zaudit-chart');
+			var summary = this.lastData.summary;
+
+			if (chart && summary)
+				attachChartInteractions(chart, summary);
+			var donut = this.rootEl.querySelector('[data-role="donut"]');
+			if (donut && summary)
+				attachDonutInteractions(donut, summary, this._donutLegendRows || []);
+		}
+		if (this.activeTab === 'report') {
+			var reportChart = this.rootEl.querySelector('[data-role="report-chart"]');
+
+			if (reportChart)
+				attachReportChartInteractions(reportChart, this);
+			this.applyReportFilter();
+		}
 	},
 
 	refreshView: function(force) {
@@ -2664,6 +4667,8 @@ return view.extend({
 				var tabId = document.activeElement && document.activeElement.id;
 				var keepTabFocus = typeof tabId === 'string' && tabId.indexOf('zaudit-tab-') === 0;
 				dom.content(self.rootEl, Array.from(self.buildDom(data).childNodes));
+				self.rootEl.classList.remove('is-loading');
+				self.attachInteractions();
 				if (keepTabFocus) {
 					var tb = self.rootEl.querySelector('#zaudit-tab-' + self.activeTab);
 					if (tb)
@@ -2689,11 +4694,12 @@ return view.extend({
 		var self = this;
 		this.lastData = data;
 		this.rootEl = this.buildDom(data);
+		this.attachInteractions();
 
 		poll.add(function() {
 			if (!self.autoRefresh || self._saving)
 				return Promise.resolve();
-			if (self.activeTab === 'settings')
+			if (self.activeTab === 'settings' || self.activeTab === 'report')
 				return Promise.resolve();
 			var ae = document.activeElement;
 			if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA'))
