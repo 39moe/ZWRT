@@ -1,6 +1,29 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "sqm_ctl_internal.h"
 
+static bool parse_mask_str_strict(const char *s, uint8_t *out)
+{
+	char *end = NULL;
+	unsigned long v;
+
+	if (!s)
+		return false;
+	while (*s == ' ' || *s == '\t')
+		s++;
+	if (!*s)
+		return false;
+	errno = 0;
+	v = strtoul(s, &end, 0);
+	if (errno != 0 || !end || end == s)
+		return false;
+	while (*end == ' ' || *end == '\t')
+		end++;
+	if (*end != '\0' || v > 255UL)
+		return false;
+	*out = (uint8_t)v;
+	return true;
+}
+
 static void read_proc_sqm_v6_ext(uint64_t *quic_sni_out,
 				 uint64_t pcq_kbps_out[4])
 {
@@ -107,14 +130,18 @@ int cmd_status_json(void)
 		if (wan_sec) {
 			const char *dp = zc_uci_get(wan_sec, "dl_pipe_mode", "plcr");
 			const char *sm = zc_uci_get(wan_sec, "strict_mask", NULL);
+			uint8_t sm_val = 0U;
 			(void)parse_weights_str(zc_uci_get(wan_sec, "wan_weights", NULL), weights);
 			bool legacy_strict_q0 = zc_uci_get_bool(wan_sec, "strict_q0", false);
-			unsigned long sm_v = (sm && *sm) ? strtoul(sm, NULL, 0) : 0UL;
-			strict_mask = (sm && *sm && sm_v <= 255UL && sm_v != 0UL) ?
-				      (uint8_t)sm_v : (legacy_strict_q0 ? 1U : 0U);
+			strict_mask = (parse_mask_str_strict(sm, &sm_val) && sm_val != 0U) ?
+				      sm_val : (legacy_strict_q0 ? 1U : 0U);
 			strict_q0 = (strict_mask & 1U) != 0U;
 			ecn_ce_mark = zc_uci_get_bool(wan_sec, "ecn_ce_mark", true);
 			ecn_cir_pct = zc_uci_get_u32(wan_sec, "ecn_cir_pct", 85U);
+			if (ecn_cir_pct < 50U)
+				ecn_cir_pct = 50U;
+			if (ecn_cir_pct > 100U)
+				ecn_cir_pct = 100U;
 			pon_secsch_en = zc_uci_get_bool(wan_sec, "pon_secsch_enable", false);
 			if (dp && !strcmp(dp, "ssch"))
 				snprintf(dl_pipe_mode, sizeof(dl_pipe_mode), "ssch");
@@ -122,6 +149,14 @@ int cmd_status_json(void)
 			profile_balanced = sqm_uci_profile_is_balanced(wan_sec);
 			uci_ds_bt_pct = zc_uci_get_u32(wan_sec, "ds_bt_percent", 65U);
 			uci_ds_bulk_pct = zc_uci_get_u32(wan_sec, "ds_bulk_percent", 85U);
+			if (uci_ds_bt_pct < 10U)
+				uci_ds_bt_pct = 10U;
+			if (uci_ds_bt_pct > 95U)
+				uci_ds_bt_pct = 95U;
+			if (uci_ds_bulk_pct < 20U)
+				uci_ds_bulk_pct = 20U;
+			if (uci_ds_bulk_pct > 98U)
+				uci_ds_bulk_pct = 98U;
 		}
 	}
 	sqm_ensure_oaf_icons_ready(en_oaf_db, &dbi);

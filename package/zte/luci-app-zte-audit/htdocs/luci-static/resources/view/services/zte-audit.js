@@ -3800,7 +3800,7 @@ return view.extend({
 				label: '维度取值',
 				icon: 'dimension',
 				val: fmtNum(rep.rows),
-				foot: truncated ? '已达 48 项上限，仅保留前 48 项' : '当前维度共 ' + fmtNum(rows.length) + ' 个取值',
+				foot: truncated ? '已达 48 项上限，仅保留命中前 ' + fmtNum(rows.length) + ' 项' : '当前维度共 ' + fmtNum(rows.length) + ' 个取值',
 				tone: truncated ? 'is-warn' : ''
 			},
 			{
@@ -3823,7 +3823,7 @@ return view.extend({
 				label: '完整性校验',
 				icon: 'integrity',
 				val: crcHex ? crcHex.slice(0, 4) + ' ' + crcHex.slice(4) : '—',
-				foot: truncated ? '已按上限截断 · 需注意' : '完整 · CRC32 指纹可复核',
+				foot: truncated ? '行数已截断 · CRC 仍可校验' : '完整 · CRC32 指纹可复核',
 				tone: truncated ? 'is-warn' : 'is-ok',
 				mono: true
 			}
@@ -3854,7 +3854,8 @@ return view.extend({
 
 		var chartSub = meta.desc;
 		if (dim !== 'hour' && rows.length > REPORT_CHART_TOP)
-			chartSub += ' · 图表展示前 ' + REPORT_CHART_TOP + ' 项，完整 ' + rows.length + ' 项见下表';
+			chartSub += ' · 图表展示前 ' + REPORT_CHART_TOP + ' 项，' +
+				(truncated ? '命中前 ' : '完整 ') + rows.length + ' 项见下表';
 		if (dim === 'hour' && rows.length === 1)
 			chartSub += ' · 当前仅 1 个活动小时，多个小时后将展示连续走势';
 
@@ -3904,7 +3905,7 @@ return view.extend({
 			if (truncated)
 				insights.push(E('span', { 'class': 'zaudit-insight is-warn' }, [
 					E('span', { 'class': 'zaudit-insight-dot', 'aria-hidden': 'true' }),
-					E('span', {}, '维度取值超过上限，明细仅保留前 ' + fmtNum(rows.length) + ' 项')
+					E('span', {}, '维度取值超过上限，明细仅保留命中前 ' + fmtNum(rows.length) + ' 项')
 				]));
 		}
 		var insightRow = insights.length ? E('div', { 'class': 'zaudit-report-insights' }, insights) : null;

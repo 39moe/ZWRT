@@ -4109,34 +4109,81 @@ struct zaudit_rep_row {
 	uint64_t blocks;
 };
 
-static void zaudit_rep_add(struct zaudit_rep_row *rows, uint32_t *count,
-			    const char *key, uint32_t hits, uint8_t action,
-			    bool *dropped)
+struct zaudit_rep_tab {
+	struct zaudit_rep_row *rows;
+	uint32_t *slots;
+	uint32_t count;
+	uint32_t cap;
+	uint32_t mask;
+	bool dropped;
+};
+
+static uint32_t zaudit_rep_hash(const char *s)
 {
-	for (uint32_t i = 0; i < *count; i++) {
-		if (!strcmp(rows[i].key, key)) {
-			rows[i].records++;
-			rows[i].hits += hits;
-			if (action == ZTE_NPU_AUDIT_ACT_SQM_BLOCK)
-				rows[i].blocks += hits;
-			return;
-		}
+	uint32_t h = 2166136261U;
+
+	for (; s && *s; s++) {
+		h ^= (uint8_t)*s;
+		h *= 16777619U;
 	}
-	if (*count >= ZAUDIT_REPORT_ROWS) {
-		if (dropped)
-			*dropped = true;
+	return h;
+}
+
+static void zaudit_rep_tab_add(struct zaudit_rep_tab *t, const char *key,
+			       uint32_t hits, uint8_t action)
+{
+	struct zaudit_rep_row *r;
+	uint32_t idx;
+
+	if (!t->rows || t->cap == 0U) {
+		t->dropped = true;
 		return;
 	}
-	{
-		struct zaudit_rep_row *r = &rows[(*count)++];
+	if (!t->slots) {
+		/* Bounded fallback used only if the transient aggregation table OOMs. */
+		for (idx = 0U; idx < t->count; idx++) {
+			if (strcmp(t->rows[idx].key, key) != 0)
+				continue;
+			t->rows[idx].records++;
+			t->rows[idx].hits += hits;
+			if (action == ZTE_NPU_AUDIT_ACT_SQM_BLOCK)
+				t->rows[idx].blocks += hits;
+			return;
+		}
+		if (t->count >= t->cap) {
+			t->dropped = true;
+			return;
+		}
+	} else {
+		uint32_t slot = zaudit_rep_hash(key) & t->mask;
 
-		memset(r, 0, sizeof(*r));
-		snprintf(r->key, sizeof(r->key), "%.*s",
-			 (int)(sizeof(r->key) - 1U), key);
-		r->records = 1;
-		r->hits = hits;
-		r->blocks = (action == ZTE_NPU_AUDIT_ACT_SQM_BLOCK) ? hits : 0U;
+		while (t->slots[slot]) {
+			idx = t->slots[slot] - 1U;
+			if (!strcmp(t->rows[idx].key, key)) {
+				t->rows[idx].records++;
+				t->rows[idx].hits += hits;
+				if (action == ZTE_NPU_AUDIT_ACT_SQM_BLOCK)
+					t->rows[idx].blocks += hits;
+				return;
+			}
+			slot = (slot + 1U) & t->mask;
+		}
+		if (t->count >= t->cap) {
+			t->dropped = true;
+			return;
+		}
+		idx = t->count++;
+		t->slots[slot] = idx + 1U;
 	}
+	if (!t->slots)
+		idx = t->count++;
+	r = &t->rows[idx];
+	memset(r, 0, sizeof(*r));
+	snprintf(r->key, sizeof(r->key), "%.*s",
+		 (int)(sizeof(r->key) - 1U), key);
+	r->records = 1;
+	r->hits = hits;
+	r->blocks = (action == ZTE_NPU_AUDIT_ACT_SQM_BLOCK) ? hits : 0U;
 }
 
 static int zaudit_cmp_rep_row(const void *a, const void *b)
@@ -4293,14 +4340,16 @@ static int zaudit_ubus_report(struct ubus_context *ctx,
 	struct blob_attr *tb[__REPORT_MAX];
 	static struct zaudit_rep_row rows[ZAUDIT_REPORT_ROWS];
 	static char csv[ZAUDIT_EXPORT_BUF_BYTES];
+	struct zaudit_rep_tab tab;
+	struct zaudit_rep_row *out_rows = rows;
 	uint32_t window = 3600U, row_count = 0, limit = ZAUDIT_REPORT_ROWS;
-	uint32_t scanned = 0;
+	uint32_t scanned = 0, agg_cap, slot_cap = 16U;
 	uint8_t dim = 0U;
 	uint64_t now = (uint64_t)time(NULL), since, total_hits = 0;
 	size_t off = 0;
 	char cell[320], idbuf[64];
 	uint32_t crc;
-	bool agg_dropped = false, truncated = false;
+	bool truncated = false;
 
 	(void)obj;
 	(void)method;
@@ -4329,6 +4378,26 @@ static int zaudit_ubus_report(struct ubus_context *ctx,
 	}
 	since = window ? (now >= window ? now - window : 0U) : 0U;
 	memset(rows, 0, sizeof(rows));
+	memset(&tab, 0, sizeof(tab));
+	agg_cap = g_hist_count ? g_hist_count : 1U;
+	while (slot_cap < agg_cap * 2U)
+		slot_cap <<= 1U;
+	tab.rows = calloc(agg_cap, sizeof(*tab.rows));
+	tab.slots = calloc(slot_cap, sizeof(*tab.slots));
+	if (tab.rows && tab.slots) {
+		tab.cap = agg_cap;
+		tab.mask = slot_cap - 1U;
+	} else {
+		/*
+		 * Graceful bounded fallback on allocation failure: retain the
+		 * legacy first-48 behavior instead of failing the report RPC.
+		 */
+		free(tab.rows);
+		free(tab.slots);
+		memset(&tab, 0, sizeof(tab));
+		tab.rows = rows;
+		tab.cap = ZAUDIT_REPORT_ROWS;
+	}
 
 	for (uint32_t i = 0; i < g_hist_count; i++) {
 		uint32_t idx = (g_hist_head + ZAUDIT_MAX_HIST_CAP - 1U - i) %
@@ -4431,11 +4500,12 @@ static int zaudit_ubus_report(struct ubus_context *ctx,
 			break;
 		}
 		total_hits += e->hits;
-		zaudit_rep_add(rows, &row_count, key, e->hits, e->action,
-			       &agg_dropped);
+		zaudit_rep_tab_add(&tab, key, e->hits, e->action);
 	}
-	qsort(rows, row_count, sizeof(rows[0]), zaudit_cmp_rep_row);
-	truncated = agg_dropped;
+	out_rows = tab.rows;
+	row_count = tab.count;
+	qsort(out_rows, row_count, sizeof(out_rows[0]), zaudit_cmp_rep_row);
+	truncated = tab.dropped;
 	if (row_count > limit) {
 		truncated = true;
 		row_count = limit;
@@ -4447,11 +4517,12 @@ static int zaudit_ubus_report(struct ubus_context *ctx,
 	zaudit_append(csv, sizeof(csv), &off,
 		      "dimension,key,records,hits,blocks,device,site,window_sec,generated_ts,report_id\n");
 	for (uint32_t i = 0; i < row_count; i++) {
-		zaudit_csv_cell(cell, sizeof(cell), rows[i].key);
+		zaudit_csv_cell(cell, sizeof(cell), out_rows[i].key);
 		if (!zaudit_append(csv, sizeof(csv), &off,
 				   "%s,%s,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",",
 				   zaudit_report_dim_name(dim), cell,
-				   rows[i].records, rows[i].hits, rows[i].blocks))
+				   out_rows[i].records, out_rows[i].hits,
+				   out_rows[i].blocks))
 			break;
 		zaudit_csv_cell(cell, sizeof(cell), g_cfg.device_id);
 		zaudit_append(csv, sizeof(csv), &off, "%s,", cell);
@@ -4487,13 +4558,17 @@ static int zaudit_ubus_report(struct ubus_context *ctx,
 		for (uint32_t i = 0; i < row_count; i++) {
 			void *t = blobmsg_open_table(&g_bb, NULL);
 
-			blobmsg_add_string(&g_bb, "key", rows[i].key);
-			blobmsg_add_u64(&g_bb, "records", rows[i].records);
-			blobmsg_add_u64(&g_bb, "hits", rows[i].hits);
-			blobmsg_add_u64(&g_bb, "blocks", rows[i].blocks);
+			blobmsg_add_string(&g_bb, "key", out_rows[i].key);
+			blobmsg_add_u64(&g_bb, "records", out_rows[i].records);
+			blobmsg_add_u64(&g_bb, "hits", out_rows[i].hits);
+			blobmsg_add_u64(&g_bb, "blocks", out_rows[i].blocks);
 			blobmsg_close_table(&g_bb, t);
 		}
 		blobmsg_close_array(&g_bb, arr);
+	}
+	if (tab.rows != rows) {
+		free(tab.rows);
+		free(tab.slots);
 	}
 	return ubus_send_reply(ctx, req, g_bb.head);
 }
