@@ -903,10 +903,21 @@ var STYLESHEET = (function() {
 		'.zsqm-text-sec { color:var(--zsqm-text-sec); }',
 		'.zsqm-textarea { width:100%; min-height:240px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; line-height:1.55; padding:12px; border-radius:10px; background:var(--zsqm-input-bg); color:var(--zsqm-text); border:1px solid var(--zsqm-border); box-sizing:border-box; }',
 		'.zsqm-btn-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }',
-		'.zsqm-table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }',
-		'.zsqm-table { width:100%; border-collapse:collapse; font-size:12.5px; color:var(--zsqm-text); }',
-		'.zsqm-table th { text-align:left; padding:8px 10px; background:var(--zsqm-surface); color:var(--zsqm-text-muted); border-bottom:1.5px solid var(--zsqm-border); font-weight:600; white-space:normal; }',
-		'.zsqm-table td { padding:8px 10px; background:transparent; color:var(--zsqm-text); border-bottom:1px solid var(--zsqm-border-soft); vertical-align:middle; white-space:normal; }',
+	'.zsqm-table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }',
+	'.zsqm-table { width:100%; border-collapse:collapse; font-size:12.5px; color:var(--zsqm-text); }',
+	'.zsqm-table th { text-align:left; padding:8px 10px; background:var(--zsqm-surface); color:var(--zsqm-text-muted); border-bottom:1.5px solid var(--zsqm-border); font-weight:600; white-space:normal; }',
+	'.zsqm-table td { padding:8px 10px; background:transparent; color:var(--zsqm-text); border-bottom:1px solid var(--zsqm-border-soft); vertical-align:middle; white-space:normal; }',
+	/* Sortable column headers */
+	'.zsqm-sort-th { cursor:pointer; user-select:none; white-space:nowrap; }',
+	'.zsqm-sort-th:hover { color:var(--zsqm-accent); background:var(--zsqm-surface-hover); }',
+	'.zsqm-sort-th:focus-visible { outline:2px solid var(--zsqm-accent); outline-offset:-2px; }',
+	'.zsqm-sort-label { display:inline-block; vertical-align:middle; }',
+	'.zsqm-sort-arrow { display:inline-block; margin-left:4px; font-size:9px; vertical-align:middle; color:var(--zsqm-accent); }',
+	'.zsqm-sort-th.is-sorted { color:var(--zsqm-accent); }',
+	/* The live flow table is long: keep its header pinned while the
+	 * operator scrolls the rows. */
+	'.zsqm-flows-scroll { max-height:560px; overflow-y:auto; }',
+	'.zsqm-flows-scroll .zsqm-table th { position:sticky; top:0; z-index:2; background:var(--zsqm-surface); box-shadow:0 1px 0 var(--zsqm-border); }',
 		'.zsqm-flow-ep-col { min-width:160px; max-width:320px; }',
 		'.zsqm-flow-ep { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; line-height:1.4; white-space:normal; word-break:break-all; overflow-wrap:anywhere; }',
 		'.zsqm-hist-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }',
@@ -954,6 +965,9 @@ return view.extend({
 	histStart: '',
 	histEnd: '',
 	connFilter: '',
+	/* Flow table sort: key is one of proto/queue/rate/bytes/pps, dir is 1 or -1 */
+	connSortKey: 'bytes',
+	connSortDir: -1,
 	pollPaused: false,
 	weightDraft: null,
 	lastStatus: null,
@@ -1344,6 +1358,12 @@ return view.extend({
 				title: '5 · 实时硬件流表',
 				badge: (Number(cfg.cap_buckets) || 0) + '/' + (cfg.cap_buckets_max || 2028),
 				meta: 'ZCAM/DDR 连接 · 单流/MAC 限速'
+			},
+			{
+				id: 'config',
+				title: '6 · 参数配置',
+				badge: enabled ? _('运行中') : _('已停用'),
+				meta: '带宽 · 队列权重 · H-QoS · 动态调速'
 			}
 		];
 
@@ -2320,7 +2340,8 @@ return view.extend({
 					return self.runCtlAndRefresh(['app-limit', 'del', tv, mv], '已解除「' + (labelText || tv) + '」的硬件限速。');
 				var args = ['app-limit', 'set', tv, mv, String(uk), String(dk)];
 				if (labelText) args.push(labelText);
-				return self.runCtlAndRefresh(args, '已对「' + (labelText || tv) + '」启用 NPU PLCR-4K 硬件限速（↑' + uk + ' / ↓' + dk + ' kbps）。');
+				return self.runCtlAndRefresh(args, '已对「' + (labelText || tv) + '」启用 NPU PLCR-4K 硬件限速（↑' + uk + ' / ↓' + dk + ' kbps）。',
+					{ kind: 'app', key: tv });
 			}
 		}, '保存并下发硬件限速'));
 
@@ -3751,14 +3772,17 @@ return view.extend({
 						var dn = Math.max(0, parseInt(downIn.value, 10) || 0);
 						ui.hideModal();
 						if (scopeSel.value === 'mac' && conn.lan_ip) {
-							return self.runCtlAndRefresh(['host-limit', 'set', conn.lan_ip, String(up), String(dn)], '已下发整机硬件 MAC 限速。');
+							return self.runCtlAndRefresh(['host-limit', 'set', conn.lan_ip, String(up), String(dn)],
+						'已下发整机硬件 MAC 限速。',
+						{ kind: 'host', key: conn.lan_ip, field: 'ip' });
 						}
 						var args = ['flow-limit', 'set', scopeSel.value, conn.proto,
 							conn.lan_ip,
 							scopeSel.value === 'flow' ? String(conn.lan_port) : '0',
 							scopeSel.value === 'flow' ? conn.peer_ip : 'any',
 							String(conn.peer_port), String(up), String(dn), '1800'];
-						return self.runCtlAndRefresh(args, '已下发 NPU 硬件 PLCR 令牌桶限速。');
+						return self.runCtlAndRefresh(args, '已下发 NPU 硬件 PLCR 令牌桶限速。',
+						{ kind: 'flow' });
 					}
 				}, _('Apply Hardware Limit'))
 			])
@@ -3825,7 +3849,9 @@ return view.extend({
 						var up = Math.max(0, parseInt(upIn.value, 10) || 0);
 						var dn = Math.max(0, parseInt(downIn.value, 10) || 0);
 						ui.hideModal();
-						return self.runCtlAndRefresh(['host-limit', 'set', tgt, String(up), String(dn)], '已保存并下发整机硬件 MAC 限速。');
+						return self.runCtlAndRefresh(['host-limit', 'set', tgt, String(up), String(dn)],
+							'已保存并下发整机硬件 MAC 限速。',
+							{ kind: 'host', key: tgt, field: 'ip' });
 					}
 				}, '保存限速')
 			])
@@ -3932,6 +3958,56 @@ return view.extend({
 			});
 		}
 
+		/*
+		 * Sorting. The live flow table routinely carries 80+ rows, so
+		 * hunting for the busiest flow by eye is not workable. Clicking
+		 * a column header toggles the direction; the active header shows
+		 * an arrow so the current order is never ambiguous.
+		 */
+		var FLOW_SORT_KEYS = {
+			proto: function(c) { return String(c.proto || '').toUpperCase(); },
+			queue: function(c) { return Number(c.queue); },
+			rate: function(c) { return (Number(c.up_kbps) || 0) + (Number(c.down_kbps) || 0); },
+			bytes: function(c) { return Number(c.bytes) || 0; },
+			pps: function(c) { return Number(c.pps) || 0; }
+		};
+		var sortKey = self.connSortKey;
+		if (!FLOW_SORT_KEYS[sortKey]) sortKey = 'bytes';
+		var sortDir = (Number(self.connSortDir) < 0) ? -1 : 1;
+		var sortFn = FLOW_SORT_KEYS[sortKey];
+		conns = conns.slice().sort(function(a, b) {
+			var va = sortFn(a), vb = sortFn(b);
+			if (typeof va === 'string' || typeof vb === 'string') {
+				var sa = String(va), sb = String(vb);
+				return (sa < sb ? -1 : (sa > sb ? 1 : 0)) * sortDir;
+			}
+			return (Number(va) - Number(vb)) * sortDir;
+		});
+
+		var sortHeader = function(key, label, extraStyle) {
+			var active = (sortKey === key);
+			return E('th', {
+				'class': 'zsqm-sort-th' + (active ? ' is-sorted' : ''),
+				'style': extraStyle || null,
+				'role': 'columnheader',
+				'aria-sort': active ? (sortDir < 0 ? 'descending' : 'ascending') : 'none',
+				'title': active ? (_('点击切换升序 / 降序')) : (_('点击按此列排序')),
+				'click': function() {
+					if (self.connSortKey === key)
+						self.connSortDir = -self.connSortDir;
+					else {
+						self.connSortKey = key;
+						self.connSortDir = (key === 'proto' || key === 'queue') ? 1 : -1;
+					}
+					self.refreshActiveView(true);
+				}
+			}, [
+				E('span', { 'class': 'zsqm-sort-label' }, [label]),
+				active ? E('span', { 'class': 'zsqm-sort-arrow', 'aria-hidden': 'true' },
+					[sortDir < 0 ? '▼' : '▲']) : null
+			].filter(function(x) { return x != null; }));
+		};
+
 		var fmtDirLiveRate = function(c) {
 			var uk = Number(c.up_kbps) || 0;
 			var dk = Number(c.down_kbps) || 0;
@@ -3954,14 +4030,15 @@ return view.extend({
 			return '';
 		};
 
-		return conns.length ? E('div', { 'style': 'overflow-x:auto;' }, [
+		return conns.length ? E('div', { 'class': 'zsqm-table-wrap zsqm-flows-scroll' }, [
 			E('table', { 'class': 'zsqm-table' }, [
 				E('thead', {}, E('tr', {}, [
-					E('th', {}, _('Proto')),
+					sortHeader('proto', _('Proto')),
 					E('th', {}, _('Connection (Source → Destination)')),
-					E('th', {}, _('Queue')),
+					sortHeader('queue', _('Queue')),
 					E('th', {}, _('HW Offload')),
-					E('th', {}, _('Live Rate / Cap')),
+					sortHeader('rate', _('Live Rate / Cap')),
+					sortHeader('bytes', _('Bytes / PPS')),
 					E('th', { 'style': 'text-align:right;' }, _('Limit'))
 				])),
 				E('tbody', {}, conns.slice(0, 80).map(function(c) {
@@ -3983,9 +4060,11 @@ return view.extend({
 						E('td', {}, isHw
 							? E('span', { 'class': 'zsqm-badge zsqm-b-vip' }, [String(c.hw).toUpperCase()])
 							: E('span', { 'class': 'zsqm-muted' }, c.hw === 'ft' ? '软件快转' : '慢速观察')),
-						E('td', { 'style': 'font-variant-numeric:tabular-nums;' }, [
-							E('div', {}, fmtDirLiveRate(c) + fmtCapBadge(c)),
-							E('div', { 'class': 'zsqm-muted' }, fmtBytes(c.bytes || 0) + ' · ' + (c.pps || 0) + ' pps')
+						E('td', { 'style': 'font-variant-numeric:tabular-nums;white-space:nowrap;' },
+							[fmtDirLiveRate(c) + fmtCapBadge(c)]),
+						E('td', { 'style': 'font-variant-numeric:tabular-nums;white-space:nowrap;' }, [
+							E('div', {}, fmtBytes(c.bytes || 0)),
+							E('div', { 'class': 'zsqm-muted' }, (c.pps || 0) + ' pps')
 						]),
 						E('td', { 'style': 'text-align:right;white-space:nowrap;' }, [
 							E('button', {
@@ -4118,16 +4197,105 @@ return view.extend({
 		});
 	},
 
-	runCtlAndRefresh: function(args, okMsg) {
+	/*
+	 * Runs a sqm-npu-ctl mutation and refreshes the panel afterwards.
+	 *
+	 * verifyOpts is optional. When the command reports success but the
+	 * hardware list does not actually contain the new entry, the daemon
+	 * accepted the request without programming the NPU (a stale MAC, a
+	 * full policer pool, a queue that does not exist). Reporting only
+	 * "success" there would be misleading, so the outcome is checked
+	 * against the status snapshot and a warning is raised instead.
+	 */
+	runCtlAndRefresh: function(args, okMsg, verifyOpts) {
 		var self = this;
 		return fs.exec('/usr/sbin/sqm-npu-ctl', args).then(function(res) {
 			if (res && res.code !== 0)
 				throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
-			if (okMsg) ui.addTimeLimitedNotification(null, E('p', {}, [okMsg]), 3000, 'notice');
-			return self.fetchPanelData();
+			return self.fetchPanelData().then(function() {
+				if (!verifyOpts)
+					return;
+				var found = self.verifyCtlOutcome(verifyOpts);
+				if (found)
+					return;
+				var why = verifyOpts.notFoundMsg ||
+					_('The command succeeded but the rule is not present in the hardware list, so it did not take effect.');
+				ui.addNotification(null, E('p', {}, [
+					E('strong', {}, [_('Command reported success but the rule did not take effect.')]),
+					E('div', { 'class': 'zsqm-muted', 'style': 'margin-top:4px;' }, [why])
+				]), 'warning');
+			});
 		}).catch(function(err) {
 			ui.addNotification(null, E('p', {}, ['执行操作失败：' + (err && err.message ? err.message : String(err))]), 'danger');
 		});
+	},
+
+	/*
+	 * Checks a freshly written rule against the status snapshot.
+	 *
+	 * kind: 'host'  -> host_limits entry (fields: mac / ip / programmed)
+	 *       'flow'  -> flow_caps entry
+	 *       'app'   -> app_limits entry
+	 *
+	 * The daemon resolves the target to a MAC before programming it, so
+	 * a rule requested by IP has to be matched by the IP the daemon
+	 * reports back. Entries carry a "programmed" flag: a rule that is
+	 * known but not programmed did not reach the hardware.
+	 */
+	verifyCtlOutcome: function(opts) {
+		var st = this.lastStatus || {};
+		var list = null;
+		if (opts.kind === 'host')
+			list = Array.isArray(st.host_limits) ? st.host_limits : null;
+		else if (opts.kind === 'flow')
+			list = Array.isArray(st.flow_caps) ? st.flow_caps : null;
+		else if (opts.kind === 'app')
+			list = Array.isArray(st.app_limits) ? st.app_limits : null;
+		if (!list)
+			/* The daemon does not expose this list in status; the
+			 * command's own exit code is the only signal we have. */
+			return true;
+
+		var key = opts.key;
+		var matched = null;
+		for (var i = 0; i < list.length; i++) {
+			var it = list[i] || {};
+			if (key === undefined || key === null) {
+				matched = matched || it;
+				continue;
+			}
+			if (opts.field) {
+				if (it[opts.field] !== undefined &&
+				    String(it[opts.field]).toLowerCase() === String(key).toLowerCase()) {
+					matched = it;
+					break;
+				}
+				continue;
+			}
+			if (it.mac !== undefined && String(it.mac).toLowerCase() === String(key).toLowerCase()) {
+				matched = it;
+				break;
+			}
+			if (it.ip !== undefined && it.ip && String(it.ip).toLowerCase() === String(key).toLowerCase()) {
+				matched = it;
+				break;
+			}
+			if (it.id !== undefined && String(it.id) === String(key)) {
+				matched = it;
+				break;
+			}
+			if (it.lan_ip !== undefined && String(it.lan_ip).toLowerCase() === String(key).toLowerCase()) {
+				matched = it;
+				break;
+			}
+		}
+		if (!matched)
+			return false;
+		/* A known-but-unprogrammed entry means the rule was recorded
+		 * but never reached the hardware. */
+		if (matched.programmed === false)
+			return false;
+		return true;
 	},
 
 	buildMacSnapArgs: function() {
@@ -4178,7 +4346,13 @@ return view.extend({
 	},
 
 	syncMapVisibility: function() {
-		var showMap = (this.activePanel === 'overview');
+		/*
+		 * The configuration form lives in its own panel. Keeping it out
+		 * of the overview means the monitoring view is not buried under
+		 * a long form, and the header Save / Apply actions only show up
+		 * where they actually apply.
+		 */
+		var showMap = (this.activePanel === 'config');
 		if (this.mapWrap)
 			this.mapWrap.style.display = showMap ? '' : 'none';
 		if (typeof document !== 'undefined') {
@@ -4245,6 +4419,14 @@ return view.extend({
 			panelNode = this.renderRulesPanel(this.customTextRef);
 		else if (this.activePanel === 'flows')
 			panelNode = this.renderFlowsPanel();
+		else if (this.activePanel === 'config')
+			/* The configuration form is rendered separately (see the
+			 * mapWrap below); the stage only keeps the shared header. */
+			panelNode = E('div', { 'class': 'zsqm-config-hint' }, [
+				E('div', { 'class': 'zsqm-muted' },
+					'配置项分布在下方「核心流控与高级参数配置」表单中，共 4 个分组：基础设置、L4S 与色敏 H-QoS、动态调速 (Autorate)、高级参数。' +
+					'保存后请点击页面顶部的「保存并应用」以下发到 NPU 硬件。')
+			]);
 		else
 			panelNode = this.renderOverviewPanel();
 
@@ -4328,6 +4510,85 @@ return view.extend({
 				return { valid: false, num: 0 };
 			var n = Number(raw);
 			return isFinite(n) ? { valid: true, num: n } : { valid: false, num: 0 };
+		};
+		/*
+		 * Cross-field consistency checks.
+		 *
+		 * Every numeric option below already carries its own range
+		 * datatype, so each value is legal in isolation. The gaps were
+		 * the combinations: the daemon silently rewrites a contradictory
+		 * pair (e.g. autorate min_pct > max_pct becomes min_pct = max_pct)
+		 * and the operator never learns that their setting did not take
+		 * effect. These validators surface the contradiction instead.
+		 */
+		var readFormInt = function(section_id, optName, fallback) {
+			var fv = s.formvalue(section_id, optName);
+			if (fv == null)
+				fv = uci.get('sqm-npu', section_id, optName);
+			var raw = String(fv == null ? '' : fv).trim();
+			if (raw === '')
+				return fallback;
+			if (!/^-?\d+$/.test(raw))
+				return null;
+			var n = Number(raw);
+			return isFinite(n) ? n : null;
+		};
+		var crossRevalidating = false;
+		/*
+		 * Builds a validator for "this option must stay below / above
+		 * the sibling option". When the sibling still holds an older
+		 * value the pair is re-validated so both sides report.
+		 */
+		var makePairValidator = function(selfName, otherName, cmp, siblingLabel, gateOpt, gateVals) {
+			return function(section_id, value) {
+				/*
+				 * When the feature that owns this pair is disabled the
+				 * sibling still carries its last saved value, so a
+				 * cross-field check would fire on stale numbers.
+				 * Only validate while the owner is active.
+				 */
+				if (gateOpt) {
+					var gateVal = s.formvalue(section_id, gateOpt);
+					if (gateVal == null)
+						gateVal = uci.get('sqm-npu', section_id, gateOpt);
+					var accept = gateVals || ['1'];
+					var allowed = false;
+					for (var g = 0; g < accept.length; g++) {
+						if (String(gateVal) === String(accept[g])) { allowed = true; break; }
+					}
+					if (!allowed)
+						return true;
+				}
+				var raw = String(value == null ? '' : value).trim();
+				if (raw !== '' && !/^-?\d+$/.test(raw))
+					return true;
+				var mine = raw === '' ? null : Number(raw);
+				if (mine == null || !isFinite(mine))
+					return true;
+				var other = readFormInt(section_id, otherName, null);
+				if (other == null)
+					return true;
+				var bad = (cmp === 'lt') ? (mine >= other) : (mine <= other);
+				if (!bad)
+					return true;
+				var msg = (cmp === 'lt')
+					? _('"%s" must be lower than "%s"; this combination would be silently rewritten by the daemon.').format(
+						selfName, siblingLabel)
+					: _('"%s" must be higher than "%s"; this combination would be silently rewritten by the daemon.').format(
+						selfName, siblingLabel);
+				if (!crossRevalidating) {
+					var otherOpt = s.getOption(otherName);
+					if (otherOpt && typeof otherOpt.triggerValidation === 'function') {
+						crossRevalidating = true;
+						try {
+							otherOpt.triggerValidation(section_id);
+						} finally {
+							crossRevalidating = false;
+						}
+					}
+				}
+				return msg;
+			};
 		};
 		var pcqRevalidating = false;
 		var validatePcqPair = function(dir, which) {
@@ -4426,31 +4687,63 @@ return view.extend({
 		o = s.taboption('autorate', form.Value, 'autorate_reflectors', _('Autorate ping reflectors'));
 		o.default = '223.5.5.5 119.29.29.29 114.114.114.114';
 		o.depends('autorate', '1');
+		/* A malformed reflector list is dropped by the daemon and it then
+		 * falls back to the built-in defaults, so the operator's own
+		 * probes would silently stop being used. */
+		o.validate = function(section_id, value) {
+			var v = String(value == null ? '' : value).trim();
+			if (!v) return true;
+			var parts = v.split(/[\s,;]+/).filter(function(x) { return !!x; });
+			if (!parts.length)
+				return _('At least one IPv4 address is required for the latency probes.');
+			for (var i = 0; i < parts.length; i++) {
+				if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(parts[i])) {
+					var segs = parts[i].split('.');
+					var ok = segs.length === 4;
+					for (var k = 0; ok && k < 4; k++)
+						ok = /^\d{1,3}$/.test(segs[k]) && Number(segs[k]) <= 255;
+					if (!ok)
+						return _('Latency probe "%s" is not a valid IPv4 address.').format(parts[i]);
+				}
+			}
+			return true;
+		};
 
 		o = s.taboption('autorate', form.Value, 'autorate_inc_ms', _('Safe latency delta ceiling (ms)'));
 		o.datatype = 'range(1,100)';
 		o.default = '5';
 		o.depends('autorate', '1');
+		/* The daemon raises the shaper only once the delta reaches dec_ms
+		 * and stops at inc_ms. If dec_ms >= inc_ms the two thresholds
+		 * collapse and the band disappears without any notice. */
+		o.validate = makePairValidator(_('Safe latency delta ceiling (ms)'), 'autorate_dec_ms', 'lt',
+			_('Congestion latency delta floor (ms)'), 'autorate');
 
 		o = s.taboption('autorate', form.Value, 'autorate_dec_ms', _('Congestion latency delta floor (ms)'));
 		o.datatype = 'range(3,250)';
 		o.default = '12';
 		o.depends('autorate', '1');
+		o.validate = makePairValidator(_('Congestion latency delta floor (ms)'), 'autorate_inc_ms', 'gt',
+			_('Safe latency delta ceiling (ms)'), 'autorate');
 
 		o = s.taboption('autorate', form.Value, 'autorate_min_pct', _('Minimum shaper bound (% of base rate)'));
 		o.datatype = 'range(15,95)';
 		o.default = '35';
 		o.depends('autorate', '1');
+		o.validate = makePairValidator(_('Minimum shaper bound (%)'), 'autorate_max_pct', 'lt',
+			_('Maximum shaper bound (%)'), 'autorate');
 
 		o = s.taboption('autorate', form.Value, 'autorate_max_pct', _('Maximum shaper bound (% of base rate)'));
 		o.datatype = 'range(80,120)';
 		o.default = '105';
 		o.depends('autorate', '1');
+		o.validate = makePairValidator(_('Maximum shaper bound (%)'), 'autorate_min_pct', 'gt',
+			_('Minimum shaper bound (%)'), 'autorate');
 
-		/* --- Tab 3: Advanced Parameters --- */
 		o = s.taboption('advanced', form.Value, 'q0_cap_percent', _('Q0 control queue safety cap (%)'),
-			'队列划分生效时防止异常 Q0 流量饿死 Q1–Q7 队列。');
-		o.datatype = 'range(5,80)';
+			'队列划分生效时防止异常 Q0 流量饿死 Q1–Q7 队列。守护进程接受 0–100（0 表示不设上限）；' +
+			'这里放宽到与后端一致的 0–100，避免存量配置（例如 100）一进页面就被判为非法。');
+		o.datatype = 'range(0,100)';
 		o.default = '25';
 
 		o = s.taboption('advanced', form.Value, 'wan_weights', _('WAN Q0–Q7 DWRR weights'),
@@ -4466,6 +4759,12 @@ return view.extend({
 		o.default = '65';
 		o.depends('ds_bt_mode', 'auto');
 		o.depends('ds_bt_mode', 'police');
+		/* Q7 (BT) and Q6 (Bulk) both draw from the same downstream shared
+		 * pool. When the BT cap reaches or exceeds the Bulk cap the bulk
+		 * traffic is squeezed out first, which is almost never what the
+		 * operator intended when they raised one of the two. */
+		o.validate = makePairValidator(_('Downstream Q7 BT shared cap (%)'), 'ds_bulk_percent', 'lt',
+			_('Downstream Q6 Bulk CDN shared cap (%)'), 'ds_bt_mode', ['auto', 'police']);
 
 		o = s.taboption('advanced', form.Value, 'ds_bulk_percent', _('Downstream Q6 Bulk CDN shared cap (%)'),
 			'下行 Q6 (@bulk/@q6) 大包下载共享硬件令牌桶占总下行带宽的百分比（20–98%，三阶智能模式下仅在重度高优负载时触发）。');
@@ -4473,6 +4772,8 @@ return view.extend({
 		o.default = '85';
 		o.depends('ds_bt_mode', 'auto');
 		o.depends('ds_bt_mode', 'police');
+		o.validate = makePairValidator(_('Downstream Q6 Bulk CDN shared cap (%)'), 'ds_bt_percent', 'gt',
+			_('Downstream Q7 BT shared cap (%)'), 'ds_bt_mode', ['auto', 'police']);
 
 		o = s.taboption('advanced', form.ListValue, 'trust_dscp', _('LAN DSCP trust policy'),
 			'默认关闭以保持严格零内置规则；开启后仅在队列划分生效且未命中 OAF 规则时参考内网终端 DSCP（EF/CS6→Q0、CS5/AF4→Q1、CS4/AF3→Q2、AF1→Q6、CS1/LE→Q7）。');
@@ -4580,6 +4881,19 @@ return view.extend({
 		o.value('0x07', '0x07 — Q0–Q2 三队列严格优先');
 		o.default = '0x03';
 		o.depends('pon_secsch_enable', '1');
+		/* The daemon parses this mask with strtoul(); a malformed value
+		 * ends up as 0 and silently turns the PON stage-2 scheduler into
+		 * plain WRR without telling the operator. */
+		o.validate = function(section_id, value) {
+			var v = String(value == null ? '' : value).trim();
+			if (!v) return true;
+			if (!/^0[xX][0-9a-fA-F]+$/.test(v))
+				return _('PON SECSCH SP queue mask must be a hexadecimal value (for example 0x03).');
+			var n = parseInt(v, 16);
+			if (!isFinite(n) || n < 0 || n > 255)
+				return _('PON SECSCH SP queue mask must be between 0x00 and 0xFF.');
+			return true;
+		};
 
 		o = s.taboption('hqos', form.Value, 'pon_wrr_weights', _('PON SECSCH WRR Weights (Q0–Q7)'),
 			'8 个空格分隔整数（范围 0–127；SP 掩码命中的队列自动置 0，非 SP 队列自动保底 ≥1）。');
@@ -4637,7 +4951,7 @@ return view.extend({
 		return m.render().then(function(mapNode) {
 			self.mapWrap = E('div', {
 				'class': 'zsqm-overview-map-wrap',
-				'style': self.activePanel === 'overview' ? '' : 'display:none;'
+				'style': self.activePanel === 'config' ? '' : 'display:none;'
 			}, [mapNode]);
 			if (typeof requestAnimationFrame === 'function')
 				requestAnimationFrame(function() { self.syncMapVisibility(); });
