@@ -4402,15 +4402,21 @@ static const struct blobmsg_policy g_report_policy[__REPORT_MAX] = {
 static const char *zaudit_report_dim_name(uint8_t dim)
 {
 	static const char *names[] = { "proto", "client", "domain", "action",
-				       "port", "hour", "admission", "rule" };
+				       "port", "hour", "admission", "rule",
+				       "app" };
 
 	return (dim < ARRAY_SIZE(names)) ? names[dim] : names[0];
 }
 
 static uint8_t zaudit_report_dim_parse(const char *s)
 {
-	for (uint8_t i = 0; i < 8U; i++)
-		if (s && !strcasecmp(s, zaudit_report_dim_name(i)))
+	static const char *names[] = { "proto", "client", "domain", "action",
+				       "port", "hour", "admission", "rule",
+				       "app" };
+	uint8_t i;
+
+	for (i = 0; i < ARRAY_SIZE(names); i++)
+		if (s && !strcasecmp(s, names[i]))
 			return i;
 	return 0U;
 }
@@ -4578,6 +4584,18 @@ static int zaudit_ubus_report(struct ubus_context *ctx,
 				snprintf(key, sizeof(key), "(未命中规则)");
 			break;
 		}
+		case 8:
+			/*
+			 * Application / category dimension. The key stays
+			 * structured ("cat:<id>/app:<id>") so the web
+			 * console can resolve the human readable label from
+			 * the SQM application library without the daemon
+			 * carrying a name table.
+			 */
+			snprintf(key, sizeof(key), "cat:%u/app:%u",
+				 (unsigned int)e->cat_id,
+				 (unsigned int)e->app_id);
+			break;
 		default:
 			snprintf(key, sizeof(key), "%s",
 				 zaudit_l7_name(e->l7proto, e->flags));
