@@ -4245,7 +4245,8 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 			if (hdr.msg_type == ZMESH_CMDU_ASSOC_STA_METRICS_R ||
 			    hdr.msg_type == ZMESH_CMDU_AP_METRICS_RESP)
 				parse_sta_link_metrics_tlvs(st, idx, &st->rx_tlvs);
-			if (is_new && st->role == ZMESH_ROLE_CONTROLLER)
+			if (is_new && st->role == ZMESH_ROLE_CONTROLLER &&
+			    strcmp(st->nodes[idx].proto_id, "tplink_tpds") != 0)
 				send_topo_query_to(st, src_mac);
 		}
 		if (ev_out)
@@ -6230,7 +6231,8 @@ int main(int argc, char **argv)
 		    now - st->last_topo_query_ms >= ZMESH_TOPO_QUERY_INTERVAL_MS) {
 			size_t ni;
 			for (ni = 0U; ni < st->node_count; ++ni) {
-				if (st->nodes[ni].online)
+				if (st->nodes[ni].online &&
+				    strcmp(st->nodes[ni].proto_id, "tplink_tpds") != 0)
 					send_topo_query_to(st, st->nodes[ni].al_mac);
 			}
 			st->last_topo_query_ms = now;
