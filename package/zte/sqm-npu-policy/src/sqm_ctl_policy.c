@@ -1767,6 +1767,16 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 				break;
 			ar_caps_len += (size_t)n;
 		}
+		/*
+		 * Clear any stale state snapshot when (re)starting from no-args so
+		 * status cannot expose old rates before the new daemon writes.
+		 */
+		if (access(ar_path, F_OK) != 0) {
+			char rel_ar_st[384];
+
+			(void)unlink(zc_rel_path(AUTORATE_STATE_PATH, rel_ar_st,
+						 sizeof(rel_ar_st)));
+		}
 		FILE *af = fopen(ar_path, "w");
 		if (af) {
 			fprintf(af, "%s\n%s\n%u\n%u\n%s\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%u\n%s\n",
@@ -1789,7 +1799,11 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 			fclose(af);
 		}
 	} else {
+		char rel_ar_st[384];
+
 		(void)unlink(ar_path);
+		(void)unlink(zc_rel_path(AUTORATE_STATE_PATH, rel_ar_st,
+					 sizeof(rel_ar_st)));
 	}
 
 	zc_uci_free(&doc);

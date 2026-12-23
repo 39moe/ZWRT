@@ -910,13 +910,13 @@ static void write_state_file(const char *zone, uint32_t load_pct,
 	len = snprintf(line, sizeof(line),
 		       "running=1 state=%s load_pct=%u ach_kbps=%u ul_kbps=%u dl_kbps=%u "
 		       "rtt_ms=%.1f base_ms=%.1f delta_ms=%.1f "
-		       "ul_load_pct=%u dl_load_pct=%u ul_qlen=%u dl_qlen=%u seddr=%d\n",
+		       "ul_load_pct=%u dl_load_pct=%u ul_qlen=%u dl_qlen=%u seddr=%d pid=%d\n",
 		       zone, load_pct, ach_kbps, ul_kbps, dl_kbps,
 		       (double)rtt_us / 1000.0,
 		       (double)base_us / 1000.0,
 		       (double)delta_us / 1000.0,
 		       ul_load_pct, dl_load_pct, ul_qlen, dl_qlen,
-		       seddr_ok ? 1 : 0);
+		       seddr_ok ? 1 : 0, (int)getpid());
 	if (len > 0) {
 		ssize_t wr = write(fd, line, (size_t)len);
 		(void)wr;

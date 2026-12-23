@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "sqm_ctl_internal.h"
+#include <signal.h>
 
 static void read_proc_sqm_v6_ext(uint64_t *quic_sni_out,
 				 uint64_t pcq_kbps_out[4])
@@ -181,12 +182,18 @@ int cmd_status_json(void)
 	uint32_t custom_lines = count_custom_oaf_lines(ZTE_CUSTOM_OAF_DEFAULT_PATH);
 
 	bool ar_run = false, ar_seddr = false;
+	bool ar_args_present = false;
+	int ar_pid = 0;
 	char ar_state[32] = "idle";
 	uint32_t ar_load = 0, ar_ul_load = 0, ar_dl_load = 0;
 	uint32_t ar_ach = 0, ar_ul = 0, ar_dl = 0, ar_uq = 0, ar_dq = 0;
 	double ar_rtt = 0.0, ar_base = 0.0, ar_delta = 0.0;
 	{
 		char rel[384], aline[384];
+		char rel_args[384];
+
+		ar_args_present = (access(zc_rel_path(AUTORATE_ARGS_PATH, rel_args,
+						      sizeof(rel_args)), F_OK) == 0);
 		FILE *af = fopen(zc_rel_path(AUTORATE_STATE_PATH, rel, sizeof(rel)), "r");
 		if (af) {
 			if (fgets(aline, sizeof(aline), af)) {
@@ -225,9 +232,28 @@ int cmd_status_json(void)
 						ar_dq = (uint32_t)strtoul(eq, NULL, 10);
 					else if (!strcmp(tok, "seddr"))
 						ar_seddr = (atoi(eq) != 0);
+					else if (!strcmp(tok, "pid"))
+						ar_pid = atoi(eq);
 				}
 			}
 			fclose(af);
+		}
+
+		/*
+		 * A killed/crashed supervisor can leave a stale state file with
+		 * running=1 behind.  Only report a live autorate instance: args must
+		 * still exist and, when the state carries a PID, that process must
+		 * still be alive.  Otherwise clear all derived counters so status/UI
+		 * never shows stale rates or an "Autorate running" pill.
+		 */
+		if (!ar_args_present ||
+		    (ar_pid > 0 && kill((pid_t)ar_pid, 0) != 0 && errno == ESRCH)) {
+			ar_run = false;
+			snprintf(ar_state, sizeof(ar_state), "idle");
+			ar_load = ar_ul_load = ar_dl_load = 0U;
+			ar_ach = ar_ul = ar_dl = ar_uq = ar_dq = 0U;
+			ar_rtt = ar_base = ar_delta = 0.0;
+			ar_seddr = false;
 		}
 	}
 
