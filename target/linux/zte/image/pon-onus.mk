@@ -30,6 +30,8 @@ ZTE_ONU_COMMON_PACKAGES := \
 	kmod-zte-direct-ge kmod-zte-npu-pon \
 	zte-pon-tools luci-app-zte-pon luci-i18n-zte-pon-zh-cn \
 	npu-qos sqm-npu-policy luci-app-zte-sqm luci-i18n-zte-sqm-zh-cn \
+	luci-app-zte-ip6-mtu \
+	luci-i18n-luci-app-zte-ip6-mtu-zh-cn \
 	kmod-usb-core kmod-usb-storage kmod-usb-storage-uas kmod-loop \
 	dnsmasq-full ip-full ip-bridge mdio-tools i2c-tools \
 	firewall4 nftables-json \

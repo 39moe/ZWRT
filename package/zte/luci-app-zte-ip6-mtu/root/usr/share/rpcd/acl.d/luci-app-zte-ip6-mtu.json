@@ -1,0 +1,44 @@
+{
+	"luci-app-zte-ip6-mtu": {
+		"description": "Measure the IPv6 path MTU of the uplinks and offer to apply it",
+		"read": {
+			"cgi-io": [
+				"exec",
+				"download"
+			],
+			"ubus": {
+				"file": [
+					"exec",
+					"read",
+					"stat"
+				],
+				"uci": [
+					"network"
+				],
+				"luci-rpc": [
+					"getNetworkDevices",
+					"getHostHints"
+				],
+				"network.device": [
+					"status"
+				]
+			},
+			"file": {
+				"/usr/sbin/zte-ip6-mtu": [
+					"exec"
+				],
+				"/usr/sbin/zte-ip6-mtu *": [
+					"exec"
+				]
+			},
+			"uci": [
+				"network"
+			]
+		},
+		"write": {
+			"uci": [
+				"network"
+			]
+		}
+	}
+}

@@ -53,6 +53,7 @@ define Package/sqm-npu-policy/install
 	$(INSTALL_DATA) ./files/95-sqm-npu.net $(1)/etc/hotplug.d/net/95-sqm-npu
 	$(INSTALL_DATA) ./files/etc/hotplug.d/ntp/30-sqm-npu-time-synced \
 		$(1)/etc/hotplug.d/ntp/30-sqm-npu-time-synced
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/zte-ip6-mtu $(1)/usr/sbin/zte-ip6-mtu
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/sqm-npu-ctl $(1)/usr/sbin/sqm-npu-ctl
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/sqm-npu-autorate $(1)/usr/sbin/sqm-npu-autorate
 endef

@@ -15,12 +15,15 @@ CTL_OBJS := \
 	oaf_db.o \
 	sqm_hist.o
 
-all: sqm-npu-ctl sqm-npu-autorate
+all: sqm-npu-ctl sqm-npu-autorate zte-ip6-mtu
 
 sqm-npu-ctl: $(CTL_OBJS)
 	$(LD_CC) $(LDFLAGS) -o $@ $(CTL_OBJS) -lztecore -lm
 
 sqm-npu-autorate: sqm-npu-autorate.o
+	$(LD_CC) $(LDFLAGS) -o $@ $^
+
+zte-ip6-mtu: zte_ip6_mtu.o
 	$(LD_CC) $(LDFLAGS) -o $@ $^
 
 %.o: %.c
@@ -29,6 +32,6 @@ sqm-npu-autorate: sqm-npu-autorate.o
 sqm_ctl_common.o sqm_ctl_status.o sqm_ctl_conn.o sqm_ctl_policy.o: sqm_ctl_internal.h
 
 clean:
-	rm -f *.o sqm-npu-ctl sqm-npu-autorate
+	rm -f *.o sqm-npu-ctl sqm-npu-autorate zte-ip6-mtu
 
 .PHONY: all clean

@@ -96,6 +96,13 @@ config ZTE_ZX279133_ROUTER_SQM_DEPS
 	select PACKAGE_sqm-npu-policy
 	select PACKAGE_luci-app-zte-sqm if PACKAGE_luci-mod-admin-full
 
+config ZTE_ZX279133_IP6_MTU_DEPS
+	bool
+	depends on TARGET_zte_zx279133
+	default y if DEFAULT_npu-qos
+	select PACKAGE_luci-app-zte-ip6-mtu if PACKAGE_luci-mod-admin-full
+	select PACKAGE_luci-i18n-luci-app-zte-ip6-mtu-zh-cn if PACKAGE_luci-mod-admin-full
+
 config ZTE_ZX279133_ONU_PON_DEPS
 	bool
 	depends on TARGET_zte_zx279133
