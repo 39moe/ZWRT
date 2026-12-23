@@ -45,8 +45,9 @@ SR1010 Max 回收合并原厂 `firmware-slot1 + firmware-slot2 + Plugin = 122 Mi
 | 项目 | 说明 |
 | :--- | :--- |
 | **串口参数** | `115200 8N1`，流控 `None`，`3.3V`（禁接 VCC） |
+| **板载 UART 焊盘参考（星云 MAX，社区实测 #74）** | 4-pin 排针从上到下依次为 `1. GND` / `2. TX` / `3. RX` / `4. VCC`（禁接 VCC）。注意社区反馈（#74）主板丝印的 `2/3` 脚与常规标法可能相反（`2` 脚接 USB-TTL 的 `TX`、`3` 脚接 USB-TTL 的 `RX` 方可通信）；如上电无回显，请优先对调 `TX`/`RX` 两线。 |
 | **原厂 U-Boot 参数** | 静态分析原厂 `mtd0` 备份确认 `baudrate=115200`、`bootdelay=2`、`ethact=eth0`、`console=ttyAMA0,115200n8` |
-| **原厂 U-Boot 命令现状** | **待实测确认**。原厂 `mtd0` bootloader 包含 `unlock [addr]` / X-Modem 解锁提示，静态扫描未发现明文 `tftp`/`bootm`/`help` 命令字符串；板载 UART 焊盘丝印及解锁后的具体 TFTP 救砖命令目前尚未收录实机验证日志。 |
+| **原厂 U-Boot 命令现状** | **待实测确认**。原厂 `mtd0` bootloader 包含 `unlock [addr]` / X-Modem 解锁提示，静态扫描未发现明文 `tftp`/`bootm`/`help` 命令字符串；解锁后的具体 TFTP 救砖命令目前尚未收录实机验证日志。 |
 
 > [!IMPORTANT]
 > 在未取得 SR1010 原厂 U-Boot 解锁后的实际 `help` / `bdinfo` 输出前，**请勿套用其他光猫机型的 `tftpboot` / `nand` / `mtd` 擦写命令**。如遇双槽均无法启动的严重故障，建议优先使用编程器/夹具恢复事先备份的 `mtd` 镜像。

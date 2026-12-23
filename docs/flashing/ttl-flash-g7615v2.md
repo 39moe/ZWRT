@@ -48,6 +48,11 @@ versioninfo=U-Boot V3.0.5P1N13 20240827162208 0x1700000 0x00 0x83 0x83 0x560000
 > 2. **U-Boot 版本较旧但 `bootm` 行为一致**：电信版实测为 `U-Boot V3.0.0P1N7 20240105181950 0x4700000 0x01 0x83 0x83 0x5a0000`，修改 `mtdparts` / `initrd_high` / `bootcmd` 绕过 `zxboot` 引导 ZWRT 行为完全一致。
 > 3. **与现行 DTS / 五步刷机完全兼容**：前 `23 MiB`（`0x00000000..0x01700000`，含 `dbus`/`preplugin`）与尾部 `1 MiB`（`bbt_reserved @ 0x0ff00000`）只读保护红线完全一致；`kernel1`、`kernel2`、`framework`、`framework1` 与 `plugin_data` 均落入 ZWRT 重划的 `0x01700000..0x0ff00000`（`kernel 16 MiB` + `ubi 216 MiB`）可写区。操作前请务必以本机 `printenv` 与 `mtd list` 实测结果为准并做好原厂备份。
 
+> [!NOTE]
+> **中国联通版 `U-Boot V3.0.5P1N17 (2025-10-20)` 与自研 `ZTE ZX279051` 2.5G PHY 实测补充（#445）**：
+> 1. 联通版 `vid=77`、`U-Boot V3.0.5P1N17` 分区布局与 `V3.0.5P1N13` 一致，`bootm` 完整支持裸 FIT，`saveenv` 后冷启不重置 `bootcmd`；2.5G 口为中兴自研 `ZTE ZX279051`（`14f01000.mdio:01`）可自动识别，无需修改 DTS，五步刷机与 `zwrt-ppu-selftest` 9/9 验证通过。
+> 2. **`V3.0.5P1N17` 串口粘贴注意**：单次粘贴超过 ~200 字符的长命令易触发 PL011 FIFO 丢字，且该版 U-Boot CLI **会保留字面量双引号 `"`**（仅剥离单引号 `'`）。分段拼接 `mtdparts` 时请**不要加双引号**（例如 `setenv mtdparts ${p1}${p2}${p3}${p4}`），并先用 `mtd list` 确认分区解析无误后再执行 `saveenv`。
+
 ### 3. SecBoot 边界、引导机制与 `512 MiB` 内存防撞规则
 
 1. **严禁替换或刷写 `mtd0`（`u-boot`）**：本机 SoC 已熔断启用 `133s` 硬件安全启动，BootROM 上电强制校验 `0x000000` 处的 `"133s"` 签名密文。**绝对禁止**刷入任何未签名的第三方或明文 U-Boot（如 `ZTE-MAX.mtd0.bootloader.bin` 或一代 `G7615` 引导），否则上电即变死砖，只能拆焊 SPI-NAND 用编程器回写本机原厂备份的 `mtd01_u-boot.bin`。

@@ -25,7 +25,7 @@
 
 ### 2.1 TTL + TFTP 首次刷入（推荐，可随时中断救砖）
 
-1. TTL：3.3V、115200 8N1、TX/RX/GND（不接 VCC），上电连按回车停在 U-Boot。先 `printenv`、`mtd list` 留档，并 `dd` 备份 mtd0–mtd5（含 `parameter tags` 身份/光校准）。
+1. TTL：3.3V、115200 8N1、TX/RX/GND（不接 VCC），上电连按回车停在 U-Boot。板载 4-pin UART 焊盘参考（方形焊盘在最左侧，从左至右，社区实测 #193）：`VCC`（留空禁接）、`TXD`（接 USB-TTL 的 `RXD`）、`RXD`（接 USB-TTL 的 `TXD`）、`GND`（接 `GND`）；该焊盘序实测与 `G7615AV5`、`F7615UV3b` 一致。进入 U-Boot 后先 `printenv`、`mtd list` 留档，并 `dd` 备份 mtd0–mtd5（含 `parameter tags` 身份/光校准）。
 2. TFTP 启动 initramfs：
 
    ```text
