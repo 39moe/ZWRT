@@ -173,6 +173,94 @@ q0_cap_percent 范围放宽前后对比：
   修正后  基线 invalids = []（与守护进程 0–100 接受范围一致）
 ```
 
+## 4.6 整包固件编译与刷机验证
+
+本节验证的不是热部署（pscp 直传文件），而是**完整构建流程产物**——这是 po2lmo 是否在真实构建链中正确工作、JS 是否被正确打包的唯一证明。
+
+### 4.6.1 编译
+
+```
+env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/home/moe make -j12 V=s
+→ EXIT=0
+→ VERSION_CODE = r39053+3-99ebd60b14
+→ sysupgrade 镜像 18719050 字节
+```
+
+### 4.6.2 打包完整性
+
+| 产物 | 源码大小 | 打包后 | 结论 |
+| --- | --- | --- | --- |
+| `zte-sqm.js` | 229042 | 183293 | 经 luci.mk 压缩，正常 |
+| `zte-audit/console.js` | — | 50783 | 正常 |
+| `zte-audit/console.css` | — | 24770 | 正常 |
+| `zte-sqm.zh-cn.lmo` | 手工 po2lmo 19936 | **19936（字节完全一致）** | po2lmo 在构建链中工作正常 |
+
+固件内 lmo 的新增译文抽样（直接从二进制中检索）：
+
+```
+FOUND  累计流量 / 每秒报文数
+FOUND  该组合会被守护进程静默改写
+FOUND  动态调速最低保底（基准带宽 %）
+FOUND  PON 二级调度 SP 队列掩码必须是十六进制格式
+FOUND  命令返回成功，但规则未真正生效
+```
+
+### 4.6.3 刷机后
+
+设备版本 `r39053+3-99ebd60b14`，`/www/luci-static/resources/view/network/zte-sqm.js` 为 183293 字节（即固件内产物，非手工上传版本），`zte-sqm.zh-cn.lmo` 为 19936 字节。
+
+刷机后 `sqm-npu` 与 `zte_audit` 两个 UCI 段回到出厂默认（`enabled=0`）。这是 OpenWrt sysupgrade 对非 conffile 段的既定行为，**不是缺陷**；两项服务都需要用户显式启用。恢复配置并下发后引擎正常运行：
+
+```
+sqm-npu-ctl status → experimental_sqm=Y, enabled=1
+zte.audit status   → running=true, enabled=true, selftest_ok=true
+```
+
+造流量（LAN 侧客户端访问多个站点）后审计引擎捕获：
+
+```
+records=84  total_hits=165  dns_hits=48  http_hits=17  tls_hits=100
+unique_domains=25  unique_clients=1
+```
+
+### 4.6.4 固件上的功能复验
+
+```
+zte-audit（13 导航项 / 6 模块 / 5 排行维度 / 7 工作台页签）
+  dashboard cards=7   traffic cards=5 rows=64   ranking cards=2
+  events cards=4      policy cards=4 rows=3      device cards=5
+  rank dim 应用分类/端口/协议/域名资产/终端 → 1/3/3/31/1 行
+  workspace 7 页签全部 ok      drill-down ok
+  真实错误 0（仅 403 与 uci -32002 两条既有问题）
+
+zte-sqm
+  6 页签齐备；参数配置页 mapVisible=true / actionsVisible=true
+  其余页签 mapVisible=false / actionsVisible=false
+  流表 4 个可排列表头
+  排序：累计流量 ▼ 1.1 MB/579.6 KB/308.4 KB → 点击切 ▲ 72 B → 协议 ▲ TCP
+  表头吸顶：position=sticky，scrollTop 300 前后 top 341→341（容器 560px / 内容 4781px）
+  基线 cbi-input-invalid = []
+  跨字段：min=90/max=85、inc=10/dec=4、ds_bt=90/ds_bulk=85 三组均被标记
+  保存被拒并输出中文提示：
+    选项"动态调速最低保底（基准带宽 %）"包含无效的输入值。
+    「动态调速最低保底（基准带宽 %）」必须小于「动态调速最高上限（基准带宽 %）」；该组合会被守护进程静默改写。
+  裸英文 0    真实错误 0
+```
+
+### 4.6.5 响应式与暗色主题（插件范围内，25 组组合）
+
+| 页面 | 1600 | 1280 | 1080 | 720 | 1600 暗色 |
+| --- | --- | --- | --- | --- | --- |
+| zte-audit 总览 | PASS | PASS | PASS | PASS | PASS |
+| zte-audit 策略与审计 | PASS | PASS | PASS | PASS | PASS |
+| zte-audit 排行分析 | PASS | PASS | PASS | PASS | PASS |
+| zte-sqm 实时流表 | PASS | PASS | PASS | PASS | PASS |
+| zte-sqm 参数配置 | PASS | PASS | PASS | PASS | PASS |
+
+判据：插件自身容器内无元素超出视口右边界、无 `overflow-x:visible` 的裁剪元素、页面级无横向滚动、无运行时错误。
+
+> 探测口径说明：横向滚动容器（如 720 断点下转成横向条状的模块栏）内的子元素超出容器右边界属于预期设计，故判据只统计**不在任何可滚动容器内**的超界元素。SVG `<text>` 元素的 `scrollWidth`/`clientWidth` 恒定相同（SVG 规范特性）也会被误判为裁剪，已排除。
+
 ## 5. 优化范围与涉及模块
 
 | 文件 | 变更 | 性质 |
