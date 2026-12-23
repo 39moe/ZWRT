@@ -3249,6 +3249,20 @@ emit_prism_nft_file() {
 			fi
 			printf '\t\tip daddr @local_v4 return\n'
 			printf '\t\tip6 daddr @local_v6 return\n'
+			if [ "$ACL_EFF_WAN_MODE" = "blacklist" ]; then
+				[ -n "$ACL_WAN_V4" ] && printf '\t\tip daddr @acl_wan_v4 return\n'
+				[ -n "$ACL_WAN_V6" ] && printf '\t\tip6 daddr @acl_wan_v6 return\n'
+			elif [ "$ACL_EFF_WAN_MODE" = "whitelist" ]; then
+				printf '\t\tjump wan_wl_mangle\n'
+			fi
+			if [ "$ACL_EFF_WAN_MODE" != "whitelist" ] && [ "$CFG_BYPASS_CN" = "1" ] && [ "$CFG_MODE" != "global" ]; then
+				[ -s "$CFG_STORAGE/cn_ipv4.txt" ] && printf '\t\tip daddr @cn_v4 return\n'
+				[ "$CFG_IPV6" = "1" ] && [ -s "$CFG_STORAGE/cn_ipv6.txt" ] && printf '\t\tip6 daddr @cn_v6 return\n'
+			fi
+			if [ "$ACL_EFF_WAN_MODE" != "whitelist" ] && [ "$CFG_MODE" != "global" ]; then
+				printf '\t\tip daddr @dynamic_direct_v4 return\n'
+				[ "$CFG_IPV6" = "1" ] && printf '\t\tip6 daddr @dynamic_direct_v6 return\n'
+			fi
 			printf '\t\treject\n'
 			printf '\t}\n'
 		fi
