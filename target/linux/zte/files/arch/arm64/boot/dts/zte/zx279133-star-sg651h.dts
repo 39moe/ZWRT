@@ -166,19 +166,32 @@
 	status = "okay";
 
 	/*
-	 * OEM bdinfo.outerphy-reset-gpio = gpio1.1 with flag 0 (active high).
-	 * Pulse it for 50 ms and allow 300 ms for the PHY to come back before
-	 * the C45 probe.  CONFIG_MOTORCOMM_PHY is not enabled in this tree, so
-	 * the generic ieee802.3-c45 binding is the correct starting point;
-	 * the ZX279133 patches already recognise PHY ID 0x4f51ea10 (YT8821).
+	 * GPIO17 = gpio1.1: Hardware-verified on SG651H (2026-12-24) with the
+	 * ZWRT U-Boot YT8821 fix (BOARD_PHY_RST_ACTIVE_LOW 1).  Idle level is
+	 * high and reset is active-low; GPIO_ACTIVE_HIGH deasserted low, holding YT8821 in reset so
+	 * MDIO1 returned all 0xffff and LAN1 never came up.
+	 * Pulse low for 50 ms and allow 300 ms before the C45 probe.
+	 * CONFIG_MOTORCOMM_PHY=y in this tree; the patched driver recognises
+	 * PHY ID 0x4f51ea10 (YT8821) and drives the PHY's LED0 for LAN1.
 	 */
-	reset-gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
+	reset-gpios = <&gpio1 1 GPIO_ACTIVE_LOW>;
 	reset-delay-us = <50000>;
 	reset-post-delay-us = <300000>;
 
 	yt8821: ethernet-phy@5 {
 		compatible = "ethernet-phy-ieee802.3-c45";
 		reg = <0x5>;
+
+		leds {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			led@0 {
+				reg = <0>;
+				color = <LED_COLOR_ID_GREEN>;
+				function = "lan1";
+			};
+		};
 	};
 };
 
