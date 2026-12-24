@@ -109,7 +109,40 @@ var callAuditInventory = rpc.declare({
 var callAuditClear = rpc.declare({
 	object: 'zte.audit',
 	method: 'clear',
+	params: [ 'actor' ],
 	expect: { }
+});
+
+var callAuditAlerts = rpc.declare({
+	object: 'zte.audit',
+	method: 'alerts',
+	params: [ 'archive' ],
+	expect: { }
+});
+
+var callAuditAlertPolicies = rpc.declare({
+	object: 'zte.audit',
+	method: 'alert-policies',
+	expect: { }
+});
+
+var callAuditFleet = rpc.declare({
+	object: 'zte.audit',
+	method: 'fleet',
+	expect: { }
+});
+
+var callAuditAlertAck = rpc.declare({
+	object: 'zte.audit',
+	method: 'alert-ack',
+	params: [ 'id', 'all', 'actor' ],
+	expect: { }
+});
+
+var callSessionGet = rpc.declare({
+	object: 'session',
+	method: 'get',
+	expect: {}
 });
 
 var callUciCommit = rpc.declare({
@@ -192,6 +225,8 @@ var DEFAULT_SETTINGS = {
 };
 
 var SETTING_FIELDS = {
+	alert_archive_max: { label: '告警历史归档份数', min: 0, max: 4, hint: '0–4；按归档间隔轮转旧告警快照，超量自动淘汰，主快照损坏时可从归档恢复。' },
+	alert_archive_interval_sec: { label: '告警归档间隔 (秒)', min: 60, max: 86400, hint: '60–86400；按此周期把上一份告警快照轮转为只读归档。' },
 	quic_budget_pps: { label: 'QUIC 解密速率预算 (包/秒)', min: 100, max: 20000, hint: '100–20000，达到预算后暂停 QUIC 首包解密并计入预算跳过。' },
 	dedup_window_sec: { label: '并发连接聚合时间窗 (秒)', min: 0, max: 120, hint: '0 表示不合并；大于 0 时把时间窗内同终端同目标的记录合并计数。' },
 	max_records: { label: '内存保留聚合记录上限', min: 128, max: 4096, hint: '128–4096，环形缓冲上限，降低可减少内存占用。' },
@@ -205,8 +240,10 @@ var ENTERPRISE_TEXT_FIELDS = {
 	device_id: { label: '设备标识 (device_id)', hint: '写入 JSONL / Prometheus 标签，留空时守护进程使用主机名。', placeholder: '例如 sg350h-01' },
 	site_id: { label: '站点 / 分组标识 (site_id)', hint: '集中管理时区分分支/园区/客户，作为导出标签。', placeholder: '例如 branch-a' },
 	syslog_host: { label: 'Syslog 服务器地址', hint: 'IPv4 或 IPv6 数字地址（IPv6 请勿加方括号）；开启 Syslog 外发时必填。', placeholder: '192.168.1.100' },
-	webhook_url: { label: 'Webhook URL (http://)', hint: '仅支持明文 http:// 数字地址（IPv4 或 [IPv6]）+ 可选端口 + 路径，无 TLS 依赖；开启 Webhook 时必填。', placeholder: 'http://192.168.1.100:8080/audit' },
-	webhook_token: { label: 'Webhook Token (可选)', hint: '作为 X-Audit-Token 请求头发送，供接收端鉴权。', placeholder: '可选' }
+	webhook_url: { label: 'Webhook URL (http://)', hint: '仅支持明文 http:// 数字地址（IPv4 或 [IPv6]）+ 可选端口 + 路径，无 TLS 依赖；仅建议在可信管理网使用，开启 Webhook 时必填。', placeholder: 'http://192.168.1.100:8080/audit' },
+	webhook_token: { label: 'Webhook Token (可选)', hint: '作为 X-Audit-Token 请求头发送，供接收端鉴权；输入框已隐藏显示，页面不回显明文提示。', placeholder: '可选，已保存时留空或重新输入' },
+	webhook_url2: { label: '备用 Webhook URL (可选)', hint: '主接收端失败时自动切换；同样仅支持明文 http:// 数字地址；失败队列落盘并在重启后继续重投。', placeholder: 'http://192.168.1.101:8080/audit' },
+	webhook_token2: { label: '备用 Webhook Token (可选)', hint: '备用接收端的 X-Audit-Token；输入框已隐藏显示。', placeholder: '可选' }
 };
 
 var ALERT_SEVERITIES = [
@@ -463,7 +500,11 @@ function emptyData(status) {
 		report: null,
 		reports: {},
 		admission: null,
-		inventory: null
+		inventory: null,
+		alerts: { available: false, capacity: 96, total: 0, active: 0, archive: 0,
+			archive_max: 0, integrity_errors: 0, alerts: [] },
+		policies: null,
+		fleet: null
 	};
 }
 
@@ -1776,6 +1817,14 @@ return view.extend({
 	lastData: null,
 	lastUpdated: null,
 	appMap: null,
+	actor: '',
+	userGroups: [],
+	alertArchive: 0,
+	alertFilterState: 'all',
+	alertFilterLevel: 'all',
+	alertFilterKind: 'all',
+	alertFilterQuery: '',
+	_alertAcking: false,
 	_reqGen: 0,
 	_inFlight: false,
 	_saving: false,
@@ -1852,12 +1901,16 @@ return view.extend({
 			alert_min_severity: String(uci.get('zte_audit', sid, 'alert_min_severity') || 'warn'),
 			alert_silence_sec: num('alert_silence_sec', 300),
 			export_max_lines: num('export_max_lines', 256),
+			alert_archive_max: num('alert_archive_max', 2),
+			alert_archive_interval_sec: num('alert_archive_interval_sec', 3600),
 			syslog_port: num('syslog_port', 514),
 			device_id: String(uci.get('zte_audit', sid, 'device_id') || ''),
 			site_id: String(uci.get('zte_audit', sid, 'site_id') || ''),
 			syslog_host: String(uci.get('zte_audit', sid, 'syslog_host') || ''),
 			webhook_url: String(uci.get('zte_audit', sid, 'webhook_url') || ''),
-			webhook_token: String(uci.get('zte_audit', sid, 'webhook_token') || '')
+			webhook_token: String(uci.get('zte_audit', sid, 'webhook_token') || ''),
+			webhook_url2: String(uci.get('zte_audit', sid, 'webhook_url2') || ''),
+			webhook_token2: String(uci.get('zte_audit', sid, 'webhook_token2') || '')
 		};
 	},
 
@@ -1878,12 +1931,16 @@ return view.extend({
 			alert_min_severity: String(s.alert_min_severity || 'warn'),
 			alert_silence_sec: String(s.alert_silence_sec),
 			export_max_lines: String(s.export_max_lines),
+			alert_archive_max: String(s.alert_archive_max),
+			alert_archive_interval_sec: String(s.alert_archive_interval_sec),
 			syslog_port: String(s.syslog_port),
 			device_id: String(s.device_id || ''),
 			site_id: String(s.site_id || ''),
 			syslog_host: String(s.syslog_host || ''),
 			webhook_url: String(s.webhook_url || ''),
-			webhook_token: String(s.webhook_token || '')
+			webhook_token: String(s.webhook_token || ''),
+			webhook_url2: String(s.webhook_url2 || ''),
+			webhook_token2: String(s.webhook_token2 || '')
 		};
 	},
 
@@ -1942,6 +1999,21 @@ return view.extend({
 		};
 	},
 
+	resolveActor: function() {
+		var self = this;
+
+		if (typeof callSessionGet !== 'function')
+			return Promise.resolve('');
+		return callSessionGet().then(function(r) {
+			var o = (r && r.values) || r || {};
+			var u = o.username || (r && r.data && r.data.username) || '';
+			self.userGroups = Array.isArray(o.groups) ? o.groups.map(String) : [];
+			return u ? String(u) : '';
+		}).catch(function() {
+			return '';
+		});
+	},
+
 	load: function() {
 		if (!document.getElementById('zaudit-css')) {
 			var link = document.createElement('link');
@@ -1960,10 +2032,12 @@ return view.extend({
 		return Promise.all([
 			L.resolveDefault(uci.load('zte_audit'), null),
 			L.resolveDefault(callAuditStatus(), { running: 0, enabled: 0 }),
-			L.resolveDefault(fs.read_direct('/tmp/run/sqm-npu-apps.json', 'json'), null)
+			L.resolveDefault(fs.read_direct('/tmp/run/sqm-npu-apps.json', 'json'), null),
+			this.resolveActor()
 		]).then(L.bind(function(res) {
 			var st = res[1] || { running: 0, enabled: 0 };
 			this.appMap = this.parseSqmApps(res[2]);
+			this.actor = res[3] || '';
 			if (!st.running)
 				return emptyData(st);
 			/* Only pull the payloads the initial module really needs. */
@@ -1991,6 +2065,9 @@ return view.extend({
 				data.reports = this.lastData.reports || data.reports;
 				data.admission = this.lastData.admission || data.admission;
 				data.inventory = this.lastData.inventory || data.inventory;
+				data.alerts = this.lastData.alerts || data.alerts;
+				data.policies = this.lastData.policies || data.policies;
+				data.fleet = this.lastData.fleet || data.fleet;
 			}
 			var need = this.consoleNeeds();
 			var jobs = {};
@@ -2020,6 +2097,12 @@ return view.extend({
 				push('clients', L.resolveDefault(callAuditClients(), null));
 			if (need.domains)
 				push('domains', L.resolveDefault(callAuditDomains(), null));
+			if (need.alerts)
+				push('alerts', L.resolveDefault(callAuditAlerts(this.alertArchive || 0), null));
+			if (need.policies)
+				push('policies', L.resolveDefault(callAuditAlertPolicies(), null));
+			if (need.fleet)
+				push('fleet', L.resolveDefault(callAuditFleet(), null));
 
 			var extras = [];
 
@@ -2050,6 +2133,9 @@ return view.extend({
 				if (m.logs) data.logs = m.logs;
 				if (m.inventory) data.inventory = m.inventory;
 				if (m.admission) data.admission = m.admission;
+				if (m.alerts) data.alerts = m.alerts;
+				if (m.policies) data.policies = m.policies;
+				if (m.fleet) data.fleet = m.fleet;
 				return data;
 			});
 		}, this));
@@ -2062,8 +2148,8 @@ return view.extend({
 	consoleNeeds: function() {
 		var need = {
 			summary: false, rules: false, logs: false, inventory: false,
-			admission: false, list: false, clients: false, domains: false,
-			report: false, rankReport: false
+			admission: false, alerts: false, policies: false, fleet: false,
+			list: false, clients: false, domains: false, report: false, rankReport: false
 		};
 		var m = this.consoleModule;
 
@@ -2087,10 +2173,12 @@ return view.extend({
 				break;
 			case 'rules':
 				need.rules = true;
+				need.policies = true;
 				need.logs = true;
 				need.list = true;
 				break;
 			case 'settings':
+				need.fleet = true;
 				break;
 			default:
 				need.list = true;
@@ -2122,6 +2210,8 @@ return view.extend({
 			need.rules = true;
 			need.list = true;
 			need.admission = true;
+			need.alerts = true;
+			need.fleet = true;
 			break;
 		case 'policy':
 			need.rules = true;
@@ -2281,6 +2371,66 @@ return view.extend({
 		this.updateClock();
 	},
 
+	ackAlert: function(entry, all) {
+		var self = this;
+
+		if (this._alertAcking)
+			return;
+		this._alertAcking = true;
+		this.refreshDomOnly();
+		callAuditAlertAck(all ? 0 : Number(entry && entry.id),
+				  !!all, this.actor || '').then(function(res) {
+			if (res && res.ok === false)
+				throw new Error(res.error || '确认失败');
+			ui.addTimeLimitedNotification(null, E('p',
+				all ? '已确认全部活动告警。' :
+				('告警 #' + Number(entry && entry.id) + ' 已确认。')),
+				2500, 'notice');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', '告警确认失败: ' +
+				((err && err.message) ? err.message : String(err))), 'danger');
+		}).then(function() {
+			self._alertAcking = false;
+			self.refreshView(true);
+		});
+	},
+
+	toggleAuditEnabled: function(isRunning) {
+		var self = this;
+
+		if (this._saving)
+			return;
+		if (this.activeTab === 'settings' && this._draft && this.draftDirty()) {
+			this.notifyDraftPending();
+			return;
+		}
+		var settings = this.readUciSettings();
+
+		if (!isRunning) {
+			settings.enabled = true;
+			this.saveSettings(settings);
+			return;
+		}
+		ui.showModal('确认停用行为审计', [
+			E('p', {}, '停用后将停止 NPU 行为审计采集与实时告警外发，已保存的历史记录和告警仍会保留。'),
+			E('div', { 'style': 'display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-neutral',
+					click: ui.hideModal
+				}, '取消'),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-negative',
+					click: function() {
+						ui.hideModal();
+						self.saveSettings(settings);
+					}
+				}, '确认停用')
+			])
+		], 'cbi-modal');
+	},
+
 	setRankDim: function(dim) {
 		if (!dim || dim === this.rankDim)
 			return;
@@ -2352,6 +2502,8 @@ return view.extend({
 		var pinter = clampInt(settings.persist_interval_sec, 60, 86400, 300);
 		var alSilence = clampInt(settings.alert_silence_sec, 30, 3600, 300);
 		var expLines = clampInt(settings.export_max_lines, 1, 512, 256);
+		var archiveMax = clampInt(settings.alert_archive_max, 0, 4, 2);
+		var archiveInt = clampInt(settings.alert_archive_interval_sec, 60, 86400, 3600);
 		var sysPort = clampInt(settings.syslog_port, 1, 65535, 514);
 		var sev = String(settings.alert_min_severity || 'warn');
 		if (ALERT_SEVERITIES.map(function(o) { return o[0]; }).indexOf(sev) < 0)
@@ -2369,6 +2521,10 @@ return view.extend({
 		if (settings.webhook_enable && !isValidWebhookUrl(txt(settings.webhook_url, 191))) {
 			ui.addNotification(null, E('p',
 				'Webhook URL 需为 http://IPv4 或 http://[IPv6] 数字地址，可带 1–65535 端口与路径。'), 'danger');
+			return Promise.resolve();
+		}
+		if (txt(settings.webhook_url2, 191) && !isValidWebhookUrl(txt(settings.webhook_url2, 191))) {
+			ui.addNotification(null, E('p', '备用 Webhook URL 格式无效。'), 'danger');
 			return Promise.resolve();
 		}
 
@@ -2396,8 +2552,12 @@ return view.extend({
 		uci.set('zte_audit', sid, 'device_id', txt(settings.device_id, 47));
 		uci.set('zte_audit', sid, 'site_id', txt(settings.site_id, 47));
 		uci.set('zte_audit', sid, 'syslog_host', txt(settings.syslog_host, 63));
+		uci.set('zte_audit', sid, 'alert_archive_max', String(archiveMax));
+		uci.set('zte_audit', sid, 'alert_archive_interval_sec', String(archiveInt));
 		uci.set('zte_audit', sid, 'webhook_url', txt(settings.webhook_url, 191));
 		uci.set('zte_audit', sid, 'webhook_token', txt(settings.webhook_token, 63));
+		uci.set('zte_audit', sid, 'webhook_url2', txt(settings.webhook_url2, 191));
+		uci.set('zte_audit', sid, 'webhook_token2', txt(settings.webhook_token2, 63));
 
 		return uci.save()
 			.then(function() {
@@ -3077,7 +3237,7 @@ return view.extend({
 				'class': 'cbi-button cbi-button-remove',
 				click: function() {
 					ui.showModal('确认清空行为审计记录', [
-						E('p', {}, '确认清空当前内存、内核环与持久化快照中的全部 NPU 行为审计记录及规则命中统计吗？此操作不可撤销。'),
+						E('p', {}, '确认清空当前内存、内核环与持久化快照中的全部 NPU 行为审计记录及规则命中统计吗？此操作不可撤销；告警历史、规则配置与操作日志会保留。'),
 						E('div', { 'class': 'button-row' }, [
 							E('button', {
 								'type': 'button',
@@ -3089,7 +3249,7 @@ return view.extend({
 								'class': 'btn cbi-button cbi-button-negative',
 								'click': function() {
 									ui.hideModal();
-									callAuditClear().then(function(res) {
+									callAuditClear(self.actor || '').then(function(res) {
 										if (res && res.ok === false)
 											throw new Error(res.error || '守护进程返回失败');
 										ui.addTimeLimitedNotification(null, E('p', '审计记录已清空。'), 2500, 'notice');
@@ -3654,10 +3814,151 @@ return view.extend({
 		]);
 	},
 
+	renderAlertPolicyEditor: function(data) {
+		var self = this;
+		var live = (data.policies && data.policies.policies) || [];
+		var sections = uci.sections('zte_audit', 'alert_policy') || [];
+		var list = sections.map(function(s) {
+			var sid = s['.name'];
+			return {
+				sid: sid,
+				kind: String(uci.get('zte_audit', sid, 'kind') || 'any'),
+				action: String(uci.get('zte_audit', sid, 'action') || 'silence'),
+				source: String(uci.get('zte_audit', sid, 'source') || ''),
+				severity: String(uci.get('zte_audit', sid, 'severity') || 'alert'),
+				silence_sec: String(uci.get('zte_audit', sid, 'silence_sec') || '300')
+			};
+		});
+		var draft = this._policyDraft || (this._policyDraft = list);
+		var errorBadge = E('span', { 'class': 'zaudit-dirty-badge' },
+			'已生效 ' + fmtNum((data.policies && data.policies.count) || live.length) + ' 条');
+		var addBtn = E('button', {
+			'type': 'button', 'class': 'cbi-button zaudit-btn-ghost',
+			click: function() {
+				if (draft.length >= 8)
+					return;
+				draft.push({ sid: '', kind: 'any', action: 'silence', source: '',
+					severity: 'alert', silence_sec: '300' });
+				self.refreshDomOnly();
+			}
+		}, '添加告警策略');
+		var saveBtn = E('button', {
+			'type': 'button', 'class': 'cbi-button cbi-button-apply',
+			disabled: this._saving ? 'disabled' : null,
+			click: function() { self.saveAlertPolicies(); }
+		}, this._saving ? '保存中…' : '保存并下发告警策略');
+
+		var sel = function(val, opts, cb) {
+			return E('select', { 'class': 'cbi-input-select', change: function(e) {
+				cb(e.target.value); self._policyDraft = draft;
+			} }, opts.map(function(o) {
+				return E('option', { value: o[0],
+					selected: String(val) === o[0] ? 'selected' : null }, o[1]);
+			}));
+		};
+		var inp = function(val, maxlen, cb) {
+			return E('input', { type: 'text', maxlength: String(maxlen),
+				value: String(val || ''),
+				'input': function(e) { cb(e.target.value); self._policyDraft = draft; } });
+		};
+		var rows = draft.map(function(r, idx) {
+			return E('div', { 'class': 'zaudit-setting-group' }, [
+				E('div', { 'class': 'zaudit-setting-group-title' }, '策略 #' + (idx + 1)),
+				E('div', { 'class': 'zaudit-setting zaudit-setting-text' }, [
+					E('span', { 'class': 'zaudit-setting-label' }, '适用类型'),
+					E('span', { 'class': 'zaudit-setting-control' }, sel(r.kind, [
+						[ 'any', '全部' ], [ 'rule', '规则命中' ],
+						[ 'admission', '准入事件' ], [ 'engine', '引擎健康' ]
+					], function(v) { r.kind = v; })),
+					E('span', { 'class': 'zaudit-setting-label' }, '动作'),
+					E('span', { 'class': 'zaudit-setting-control' }, sel(r.action, [
+						[ 'silence', '独立静默' ], [ 'suppress', '抑制（不入库不外发）' ],
+						[ 'escalate', '升级至严重并强制外发' ]
+					], function(v) { r.action = v; })),
+					E('button', {
+						'type': 'button', 'class': 'cbi-button cbi-button-remove',
+						click: function() {
+							draft.splice(idx, 1);
+							self._policyDraft = draft;
+							self.refreshDomOnly();
+						}
+					}, '删除')
+				]),
+				E('div', { 'class': 'zaudit-setting zaudit-setting-text' }, [
+					E('span', { 'class': 'zaudit-setting-label' }, '来源前缀（留空匹配全部）'),
+					E('span', { 'class': 'zaudit-setting-control' }, inp(r.source, 31, function(v) { r.source = v; })),
+					E('span', { 'class': 'zaudit-setting-label' }, '静默窗口 (30–3600 秒)'),
+					E('span', { 'class': 'zaudit-setting-control' }, inp(r.silence_sec, 5, function(v) { r.silence_sec = v; })),
+					E('span', { 'class': 'zaudit-setting-label' }, '升级目标级别'),
+					E('span', { 'class': 'zaudit-setting-control' }, sel(r.severity, [
+						[ 'alert', '严重' ], [ 'warn', '警告' ], [ 'info', '提示' ]
+					], function(v) { r.severity = v; }))
+				])
+			]);
+		});
+
+		return E('div', { 'class': 'zaudit-card' }, [
+			E('div', { 'class': 'zaudit-card-head' }, [
+				E('span', {}, '告警抑制与升级策略'), errorBadge
+			]),
+			E('div', { 'class': 'zaudit-setting-group' }, [
+				E('div', { 'class': 'zaudit-hint' },
+					'按来源前缀与告警类型设置独立静默、抑制或升级；最多 8 条，按顺序匹配，命中首条即生效；升级目标级别仅对升级动作生效。')
+			]),
+			rows,
+			E('div', { 'class': 'zaudit-form-actions' }, [ addBtn, saveBtn ])
+		]);
+	},
+
+	saveAlertPolicies: function() {
+		var self = this;
+		var list = this._policyDraft || [];
+
+		if (this._saving)
+			return;
+		this._saving = true;
+		this.refreshDomOnly();
+		(uci.sections('zte_audit', 'alert_policy') || []).forEach(function(s) {
+			uci.remove('zte_audit', s['.name']);
+		});
+		list.forEach(function(r, i) {
+			var sid = 'alert_pol_' + i + '_' + Date.now().toString(36);
+			var ss = clampInt(r.silence_sec, 30, 3600, 300);
+
+			uci.add('zte_audit', 'alert_policy', sid);
+			uci.set('zte_audit', sid, 'kind', r.kind || 'any');
+			uci.set('zte_audit', sid, 'action', r.action || 'silence');
+			uci.set('zte_audit', sid, 'source', String(r.source || '').trim().slice(0, 31));
+			uci.set('zte_audit', sid, 'severity', r.severity || 'alert');
+			uci.set('zte_audit', sid, 'silence_sec', String(ss));
+		});
+		return uci.save().then(function() {
+			return callUciCommit('zte_audit');
+		}).then(function() {
+			uci.unload('zte_audit');
+			return uci.load('zte_audit');
+		}).then(function() {
+			return fs.exec('/etc/init.d/zte-audit', [ 'reload' ]);
+		}).then(function(res) {
+			if (res && typeof res.code === 'number' && res.code !== 0)
+				throw new Error((res.stderr && res.stderr.trim()) || ('reload 退出码 ' + res.code));
+			self._policyDraft = null;
+			ui.addTimeLimitedNotification(null, E('p', '告警策略已保存并下发。'), 3000, 'notice');
+			return self.refreshView(true);
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', '保存告警策略失败: ' +
+				((err && err.message) ? err.message : String(err))), 'danger');
+		}).then(function() {
+			self._saving = false;
+			self.refreshDomOnly();
+		});
+	},
+
 	renderRulesTab: function(data) {
 		return E('div', { 'class': 'zaudit-stack' }, [
 			this.renderRulesStats(data.status, data.rules || {}, null),
 			this.renderRulesEditor(),
+			this.renderAlertPolicyEditor(data),
 			this.renderLogsSection(data)
 		]);
 	},
@@ -4574,8 +4875,11 @@ return view.extend({
 
 		var textField = function(key) {
 			var spec = ENTERPRISE_TEXT_FIELDS[key];
+			var isSecret = (key === 'webhook_token');
 			var input = E('input', {
-				type: 'text',
+				type: isSecret ? 'password' : 'text',
+				autocomplete: isSecret ? 'new-password' : 'off',
+				spellcheck: 'false',
 				maxlength: '191',
 				placeholder: spec.placeholder || '',
 				value: String(draft[key] == null ? '' : draft[key]),
@@ -4610,6 +4914,9 @@ return view.extend({
 		var intervalWrap = E('div', { 'class': 'zaudit-setting-wrap' }, [
 			buildField('persist_interval_sec')
 		]);
+		var archiveWrap = E('div', { 'class': 'zaudit-setting-wrap' }, [
+			buildField('alert_archive_interval_sec')
+		]);
 
 		var sync = function() {
 			var errors = self.validateSettingsDraft();
@@ -4641,6 +4948,8 @@ return view.extend({
 				var on = !!draft.persist;
 				intervalWrap.classList.toggle('is-dim', !on);
 			}
+			if (archiveWrap)
+				archiveWrap.classList.toggle('is-dim', !(Number(draft.alert_archive_max) > 0));
 		};
 
 		renderDraftValues();
@@ -4667,8 +4976,10 @@ return view.extend({
 				]),
 				E('div', { 'class': 'zaudit-setting-group' }, [
 					E('div', { 'class': 'zaudit-setting-group-title' }, '断电安全持久化'),
-					toggleField('persist', '开启 UBIFS 持久化快照', '重启后恢复最近聚合记录与去重计数；快照硬上限 96 KiB。'),
-					intervalWrap
+					toggleField('persist', '开启断电安全持久化', '重启后恢复最近聚合记录、去重计数与最近操作日志（各快照容量有硬上限）；告警历史与确认记录独立留存。默认关闭以保持最低写入与内存占用。'),
+					intervalWrap,
+					buildField('alert_archive_max'),
+					archiveWrap
 				]),
 				E('div', { 'class': 'zaudit-setting-group' }, [
 					E('div', { 'class': 'zaudit-setting-group-title' }, '企业对接 / 集中管理'),
@@ -4681,6 +4992,8 @@ return view.extend({
 					toggleField('webhook_enable', 'HTTP Webhook 告警推送', '非阻塞连接（300ms 上限），POST application/json，无 TLS/新增依赖。'),
 					textField('webhook_url'),
 					textField('webhook_token'),
+					textField('webhook_url2'),
+					textField('webhook_token2'),
 					selectField('alert_min_severity', '外发告警最低级别', ALERT_SEVERITIES,
 						'仅达到该级别及以上的规则命中才触发 Syslog / Webhook 外发。'),
 					buildField('alert_silence_sec'),
@@ -4706,7 +5019,7 @@ return view.extend({
 			report: { label: '合规报表', desc: '多维度统计报表、图表下钻与合规导出' },
 			admission: { label: '终端准入', desc: '终端准入授权台账与状态流转' },
 			rules: { label: '规则与告警', desc: '审计规则配置、命中统计与运行日志' },
-			settings: { label: '引擎与 NPU 协同设置', desc: '采集引擎参数、持久化与企业对接设置' }
+			settings: { label: '引擎设置', desc: '采集引擎参数、持久化与企业对接设置' }
 		};
 
 		return map[tab] || { label: '明细工作台', desc: '' };

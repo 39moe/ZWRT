@@ -1,31 +1,95 @@
 {
 	"luci-app-zte-audit": {
-		"description": "Grant access to ZWRT NPU-coordinated L7 behavior audit dashboard",
+		"description": "Grant full access to the NPU-coordinated L7 behavior audit dashboard",
+		"groups": [
+			"root",
+			"zte_audit_admin"
+		],
 		"read": {
 			"file": {
-				"/tmp/run/sqm-npu-apps.json": [ "read", "stat" ]
+				"/tmp/run/sqm-npu-apps.json": [
+					"read",
+					"stat"
+				]
 			},
-			"uci": [ "zte_audit" ],
+			"uci": [
+				"zte_audit"
+			],
 			"ubus": {
-				"file": [ "read", "stat" ],
-				"uci": [ "get", "state" ],
-				"zte.audit": [ "status", "list", "summary", "clients", "domains", "rules", "logs", "export", "metrics", "inventory", "report", "admission" ]
+				"file": [
+					"read",
+					"stat"
+				],
+				"uci": [
+					"get",
+					"state"
+				],
+				"zte.audit": [
+					"status",
+					"list",
+					"summary",
+					"clients",
+					"domains",
+					"rules",
+					"logs",
+					"export",
+					"metrics",
+					"inventory",
+					"report",
+					"admission",
+					"alerts",
+					"alert-policies",
+					"fleet"
+				],
+				"session": [
+					"get"
+				]
 			}
 		},
 		"write": {
-			"uci": [ "zte_audit" ],
+			"uci": [
+				"zte_audit"
+			],
 			"ubus": {
-				"file": [ "exec" ],
-				"uci": [ "set", "add", "delete", "rename", "order", "save", "commit", "revert", "apply" ],
-				"zte.audit": [ "clear", "reload" ]
+				"file": [
+					"exec"
+				],
+				"uci": [
+					"set",
+					"add",
+					"delete",
+					"rename",
+					"order",
+					"save",
+					"commit",
+					"revert",
+					"apply"
+				],
+				"zte.audit": [
+					"clear",
+					"reload",
+					"alert-ack"
+				]
 			},
 			"file": {
-				"/etc/init.d/zte-audit": [ "exec" ],
-				"/etc/init.d/zte-audit *": [ "exec" ],
-				"/etc/init.d/zte-audit reload": [ "exec" ],
-				"/etc/init.d/zte-audit restart": [ "exec" ],
-				"/etc/init.d/zte-audit start": [ "exec" ],
-				"/etc/init.d/zte-audit stop": [ "exec" ]
+				"/etc/init.d/zte-audit": [
+					"exec"
+				],
+				"/etc/init.d/zte-audit *": [
+					"exec"
+				],
+				"/etc/init.d/zte-audit reload": [
+					"exec"
+				],
+				"/etc/init.d/zte-audit restart": [
+					"exec"
+				],
+				"/etc/init.d/zte-audit start": [
+					"exec"
+				],
+				"/etc/init.d/zte-audit stop": [
+					"exec"
+				]
 			}
 		}
 	}
