@@ -2655,7 +2655,49 @@ static bool sqm_ctl_cmd_is_mutating(const char *sub, int argc, char **argv)
 	       !strcmp(sub, "flow-limit") || !strcmp(sub, "app-limit") ||
 	       !strcmp(sub, "host-limit") || !strcmp(sub, "unlearn") ||
 	       !strcmp(sub, "whitelist-add") || !strcmp(sub, "whitelist-del") ||
-	       !strcmp(sub, "reset-stats");
+	       !strcmp(sub, "reset-stats") || !strcmp(sub, "history-rollback");
+}
+
+static int cmd_history_rollback(int argc, char **argv)
+{
+	char *target = NULL, *prev = NULL;
+	size_t tlen = 0, plen = 0;
+	int rc;
+
+	if (argc != 3 || !argv[2] || !*argv[2]) {
+		fprintf(stderr, "Usage: sqm-npu-ctl history-rollback <entry-id>\n");
+		return 2;
+	}
+	if (sqm_audit_snapshot_read(argv[2], &target, &tlen) != 0) {
+		fprintf(stderr, "sqm-npu-ctl: no rollback snapshot for entry '%s'\n",
+			argv[2]);
+		return 1;
+	}
+	if (sqm_audit_config_read(&prev, &plen) != 0) {
+		fprintf(stderr, "sqm-npu-ctl: failed to read %s\n", SQM_UCI_PATH);
+		free(target);
+		return 1;
+	}
+	if (sqm_audit_config_write(target, tlen) != 0) {
+		fprintf(stderr, "sqm-npu-ctl: failed to restore configuration snapshot\n");
+		free(target);
+		free(prev);
+		return 1;
+	}
+	rc = cmd_apply_policy(true, false);
+	if (rc != 0) {
+		fprintf(stderr,
+			"sqm-npu-ctl: rollback apply failed; restoring previous configuration\n");
+		(void)sqm_audit_config_write(prev, plen);
+		(void)cmd_apply_policy(true, false);
+		rc = 1;
+	} else {
+		(void)sqm_audit_record("history-rollback", argc, argv,
+				       prev, plen, target, tlen, 0);
+	}
+	free(target);
+	free(prev);
+	return rc;
 }
 
 int sqm_npu_ctl_main(int argc, char **argv)
@@ -2667,7 +2709,10 @@ int sqm_npu_ctl_main(int argc, char **argv)
 	const char *from_init_env = getenv("SQM_NPU_FROM_INIT");
 	bool from_init = (from_init_env && !strcmp(from_init_env, "1"));
 
-	if (sqm_ctl_cmd_is_mutating(sub, argc, argv)) {
+	bool is_mutating = sqm_ctl_cmd_is_mutating(sub, argc, argv);
+	bool need_lock = is_mutating || !strcmp(sub, "history");
+
+	if (need_lock) {
 		lock_fd = sqm_ctl_lock_acquire();
 		if (lock_fd < 0) {
 			fprintf(stderr, "sqm-npu-ctl: failed to lock %s: %s\n",
@@ -2678,6 +2723,11 @@ int sqm_npu_ctl_main(int argc, char **argv)
 
 	if (!strcmp(sub, "status")) {
 		rc = cmd_status_json();
+	} else if (!strcmp(sub, "history")) {
+		rc = cmd_history_json(argc, argv);
+	} else if (!strcmp(sub, "history-rollback")) {
+		rc = cmd_history_rollback(argc, argv);
+		need_procd_notify = (rc == 0 && !from_init);
 	} else if (!strcmp(sub, "mac-snap")) {
 		rc = cmd_mac_snap_json(argc, argv);
 	} else if (!strcmp(sub, "mac-clear")) {
@@ -2791,12 +2841,18 @@ int sqm_npu_ctl_main(int argc, char **argv)
 		rc = zc_npu_sqm_cmd("reset-stats\n", 12U) == 0 ? 0 : 1;
 	} else {
 		fprintf(stderr,
-			"Usage: sqm-npu-ctl <status|mac-snap [start end]|mac-clear [mac|all]|"
+			"Usage: sqm-npu-ctl <status|history [limit]|history-rollback <id>|"
+			"mac-snap [start end]|mac-clear [mac|all]|"
 			"hist-flush [--force]|hist-clear <all|before date|start [end]>|"
 			"sync-mac-policy|connections|apply|start|stop|oaf-reload|set-weights|"
 			"flow-limit|app-limit|host-limit|unlearn|whitelist-add|whitelist-del|reset-stats>\n");
 		rc = 2;
 	}
+
+	/* Record successful (and config-mutating failed) operations while the
+	 * control lock is still held so the snapshot/diff is serialized. */
+	if (is_mutating && strcmp(sub, "history-rollback") != 0)
+		(void)sqm_audit_after_command(sub, argc, argv, rc);
 
 	sqm_ctl_lock_release(lock_fd);
 	/* Notify procd AFTER releasing global lock so SIGTERM->hist-flush cannot deadlock */

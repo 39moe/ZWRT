@@ -24,6 +24,12 @@
 				"/usr/sbin/sqm-npu-ctl status": [
 					"exec"
 				],
+				"/usr/sbin/sqm-npu-ctl history": [
+					"exec"
+				],
+				"/usr/sbin/sqm-npu-ctl history *": [
+					"exec"
+				],
 				"/usr/sbin/sqm-npu-ctl mac-snap": [
 					"exec"
 				],

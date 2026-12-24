@@ -24,8 +24,9 @@ endef
 define Package/sqm-npu-policy/conffiles
 /etc/config/sqm-npu
 /etc/sqm-npu/oaf.db
-/etc/sqm-npu/custom_oaf.cfg
-/etc/sqm-npu/history
+	/etc/sqm-npu/custom_oaf.cfg
+	/etc/sqm-npu/history
+	/etc/sqm-npu/config-history
 endef
 
 define Build/Prepare

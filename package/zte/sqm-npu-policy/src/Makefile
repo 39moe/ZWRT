@@ -12,6 +12,7 @@ CTL_OBJS := \
 	sqm_ctl_status.o \
 	sqm_ctl_conn.o \
 	sqm_ctl_policy.o \
+	sqm_ctl_audit.o \
 	oaf_db.o \
 	sqm_hist.o
 
@@ -26,7 +27,7 @@ sqm-npu-autorate: sqm-npu-autorate.o
 %.o: %.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c -o $@ $<
 
-sqm_ctl_common.o sqm_ctl_status.o sqm_ctl_conn.o sqm_ctl_policy.o: sqm_ctl_internal.h
+sqm_ctl_common.o sqm_ctl_status.o sqm_ctl_conn.o sqm_ctl_policy.o sqm_ctl_audit.o: sqm_ctl_internal.h
 
 clean:
 	rm -f *.o sqm-npu-ctl sqm-npu-autorate

@@ -724,6 +724,102 @@ function describeDsBtStatus(cfg, queueSplit) {
 	return '下行压制：三阶智能 · ' + stageText;
 }
 
+var AUDIT_ACTION_META = {
+	'apply':            { label: '保存并应用',       cls: 'zsqm-tag-info' },
+	'set-weights':      { label: '热调队列权重',     cls: 'zsqm-tag-purple' },
+	'history-rollback': { label: '回滚配置',         cls: 'zsqm-tag-warn' },
+	'flow-limit':       { label: '流控硬件限速',     cls: 'zsqm-tag-teal' },
+	'host-limit':       { label: '整机硬件限速',     cls: 'zsqm-tag-teal' },
+	'app-limit':        { label: '应用硬件限速',     cls: 'zsqm-tag-teal' },
+	'oaf-install':      { label: '安装外部规则库',   cls: 'zsqm-tag-info' },
+	'oaf-reload':       { label: '重载规则库',       cls: 'zsqm-tag-info' },
+	'whitelist-add':    { label: '新增白名单',       cls: 'zsqm-tag-neutral' },
+	'whitelist-del':    { label: '移除白名单',       cls: 'zsqm-tag-neutral' },
+	'unlearn':          { label: '清空学习缓存',     cls: 'zsqm-tag-neutral' },
+	'reset-stats':      { label: '重置统计计数',     cls: 'zsqm-tag-neutral' },
+	'mac-clear':        { label: '清空终端统计',     cls: 'zsqm-tag-neutral' },
+	'hist-clear':       { label: '清空行为归档',     cls: 'zsqm-tag-neutral' }
+};
+
+var AUDIT_KEY_LABELS = {
+	'wan.enabled': '启用 SQM',
+	'wan.upload': '上行限速 (kbit/s)',
+	'wan.download': '下行限速 (kbit/s)',
+	'wan.profile': '优先模式',
+	'wan.wan_ifname': 'WAN 接口',
+	'wan.wan_weights': 'Q0–Q7 DWRR 权重',
+	'wan.strict_mask': 'SP 严格优先掩码',
+	'wan.ds_bt_mode': '下行 BT 模式',
+	'wan.ds_bt_percent': 'Q7 BT 共享上限 (%)',
+	'wan.ds_bulk_percent': 'Q6 Bulk 共享上限 (%)',
+	'wan.autorate': '动态调速 (Autorate)',
+	'wan.autorate_reflectors': '延迟探测目标',
+	'wan.autorate_inc_ms': '延迟安全上限 (ms)',
+	'wan.autorate_dec_ms': '拥塞延迟下限 (ms)',
+	'wan.autorate_min_pct': '最小速率比例 (%)',
+	'wan.autorate_max_pct': '最大速率比例 (%)',
+	'wan.ecn_ce_mark': 'L4S ECN 标记',
+	'wan.ecn_cir_pct': 'ECN CIR 阈值 (%)',
+	'wan.dl_pipe_mode': '下行整形管道',
+	'wan.q0_cap_percent': 'Q0 安全上限 (%)',
+	'wan.wan_q_caps_pct': '各队列上行上限 (%)',
+	'wan.enable_oaf_db': '启用外部 oaf.db',
+	'wan.enable_custom_oaf': '启用自定义规则',
+	'wan.enable_dns_sets': 'dnsmasq nftset 加速',
+	'wan.history_enabled': '终端行为历史',
+	'wan.history_flush_min': '历史落盘间隔 (分钟)',
+	'wan.history_retain_days': '历史保留天数',
+	'wan.trust_dscp': 'LAN DSCP 信任策略',
+	'wan.wash_dscp_up': '上行 DSCP 清洗',
+	'wan.wash_dscp_down': '下行 DSCP 清洗',
+	'wan.whitelist_ip': '白名单 IP/CIDR',
+	'wan.pcq_up_cir_kbps': '单终端上行保底 CIR',
+	'wan.pcq_up_pir_kbps': '单终端上行峰值 PIR',
+	'wan.pcq_down_cir_kbps': '单终端下行保底 CIR',
+	'wan.pcq_down_pir_kbps': '单终端下行峰值 PIR',
+	'wan.pon_secsch_enable': 'PON 二级调度',
+	'wan.pon_sp_qmask': 'PON SP 队列掩码',
+	'wan.pon_wrr_weights': 'PON WRR 权重'
+};
+
+function auditKeyLabel(key) {
+	var k = String(key || '');
+	if (Object.prototype.hasOwnProperty.call(AUDIT_KEY_LABELS, k))
+		return AUDIT_KEY_LABELS[k];
+	var m = /^([a-z]{2}_[^.]*)\.(.+)$/.exec(k);
+	if (m) {
+		var sub = m[2];
+		var subMap = {
+			'up_kbps': '上行限速 (kbit/s)',
+			'down_kbps': '下行限速 (kbit/s)',
+			'mac': 'MAC',
+			'ip': 'IP',
+			'app_id': '应用 ID',
+			'cat_id': '分类 ID',
+			'name': '名称',
+			'enabled': '启用',
+			'up': '上行 (kbit/s)',
+			'down': '下行 (kbit/s)'
+		};
+		return (m[1] + ' · ' + (subMap[sub] || sub));
+	}
+	return k;
+}
+
+function fmtAuditTime(tsSec) {
+	var t = Number(tsSec);
+	if (!isFinite(t) || t <= 0) return '-';
+	var d = new Date(t * 1000);
+	var pad = function(x) { return (x < 10 ? '0' : '') + x; };
+	return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+		pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function auditValText(v) {
+	var s = String(v == null ? '' : v);
+	return s === '' ? '（空）' : s;
+}
+
 var STYLESHEET = (function() {
 	var lightTokens = [
 		'color-scheme:light;',
@@ -828,6 +924,34 @@ var STYLESHEET = (function() {
 		'.zsqm-wrap a:hover, .zsqm-modal a:hover { text-decoration:underline; }',
 		'.zsqm-wrap label, .zsqm-modal label { color:inherit; }',
 		'.zsqm-hero { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); border:1px solid var(--zsqm-border); margin-bottom:14px; box-shadow:0 1px 3px rgba(15,23,42,0.06); }',
+		'.zsqm-guide { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; padding:13px 16px; border-radius:12px; border:1px solid var(--zsqm-info-border); background:var(--zsqm-info-bg); color:var(--zsqm-info-fg); }',
+		'.zsqm-guide.is-warn { border-color:var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); }',
+		'.zsqm-guide-main { flex:1 1 320px; min-width:0; }',
+		'.zsqm-guide-title { font-size:14px; font-weight:700; margin-bottom:4px; }',
+		'.zsqm-guide-desc { font-size:12.5px; line-height:1.65; }',
+		'.zsqm-guide-steps { display:flex; flex-direction:column; gap:12px; }',
+		'.zsqm-guide-step { display:flex; flex-direction:column; gap:8px; padding:12px 14px; border:1px solid var(--zsqm-border-soft); border-radius:10px; background:var(--zsqm-surface-alt); color:var(--zsqm-text); }',
+		'.zsqm-guide-step-h { font-size:13px; font-weight:700; color:var(--zsqm-text); }',
+		'.zsqm-guide-note { font-size:12px; line-height:1.65; color:var(--zsqm-text-muted); }',
+		'.zsqm-guide-calc { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; }',
+		'.zsqm-guide-summary { font-size:12.5px; line-height:1.6; color:var(--zsqm-text-sec); font-variant-numeric:tabular-nums; }',
+		'.zsqm-guide-err { display:none; padding:8px 10px; border-radius:8px; border:1px solid var(--zsqm-err-border); background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); font-size:12.5px; line-height:1.5; }',
+		'.zsqm-guide-ok { padding:8px 10px; border-radius:8px; border:1px solid var(--zsqm-ok-border); background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); font-size:12.5px; line-height:1.5; }',
+		'.zsqm-audit-list { display:flex; flex-direction:column; gap:10px; }',
+		'.zsqm-audit-row { display:grid; grid-template-columns:minmax(190px, 1.05fr) minmax(0, 2fr) auto; gap:12px; align-items:start; padding:12px 14px; border:1px solid var(--zsqm-border); border-radius:10px; background:var(--zsqm-surface); color:var(--zsqm-text); }',
+		'.zsqm-audit-row.is-rollback { border-color:var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); }',
+		'.zsqm-audit-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:5px; }',
+		'.zsqm-audit-time { font-size:12px; color:var(--zsqm-text-muted); font-variant-numeric:tabular-nums; }',
+		'.zsqm-audit-detail { font-size:11.5px; color:var(--zsqm-text-muted); line-height:1.5; word-break:break-all; }',
+		'.zsqm-audit-changes { display:flex; flex-direction:column; gap:5px; min-width:0; }',
+		'.zsqm-audit-change { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 6px; padding:5px 8px; border-radius:7px; background:var(--zsqm-surface-alt); border:1px solid var(--zsqm-border-soft); color:var(--zsqm-text); font-size:12px; line-height:1.5; }',
+		'.zsqm-audit-k { font-weight:700; color:var(--zsqm-text); word-break:break-all; }',
+		'.zsqm-audit-v { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11.5px; word-break:break-all; }',
+		'.zsqm-audit-old { color:var(--zsqm-text-muted); text-decoration:line-through; }',
+		'.zsqm-audit-new { color:var(--zsqm-ok-fg); font-weight:600; }',
+		'.zsqm-audit-actions { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }',
+		'@media (max-width: 780px) { .zsqm-audit-row { grid-template-columns:1fr; } .zsqm-audit-actions { align-items:flex-start; flex-direction:row; flex-wrap:wrap; } }',
+		'.zsqm-modal input[type="number"] { width:150px; }',
 		'.zsqm-hero-title { font-size:17px; font-weight:700; letter-spacing:0.2px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; color:var(--zsqm-text); }',
 		'.zsqm-pill { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }',
 		'.zsqm-pill-ok { background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); border:1px solid var(--zsqm-ok-border); }',
@@ -970,9 +1094,11 @@ return view.extend({
 	connSortDir: -1,
 	pollPaused: false,
 	weightDraft: null,
+	guideDismissed: false,
 	lastStatus: null,
 	lastMacSnap: null,
 	lastConns: null,
+	lastHistory: null,
 	mapWrap: null,
 	devListScrollTop: 0,
 	devListHovered: false,
@@ -1069,7 +1195,8 @@ return view.extend({
 		return Promise.all([
 			uci.load('sqm-npu'),
 			self.execJson(['status'], {}),
-			self.execJson(['mac-snap'], { available: false, clients: [], rules: [] })
+			self.execJson(['mac-snap'], { available: false, clients: [], rules: [] }),
+			self.execJson(['history'], { available: false, entries: [] })
 		]);
 	},
 
@@ -1303,12 +1430,518 @@ return view.extend({
 		]);
 	},
 
+	renderGuideCallout: function() {
+		var self = this;
+		if (self.guideDismissed) return '';
+		var st = self.lastStatus || {};
+		var cfg = st.config || {};
+		var hwActive = (st.experimental_sqm === 'Y');
+		var enabled = hwActive || !!cfg.enabled;
+		var totalOaf = (Number(cfg.domain_rules) || 0) + (Number(cfg.sig_rules) || 0);
+		var profile = String(cfg.profile || uci.get('sqm-npu', 'wan', 'profile') || 'smart');
+		if (enabled && (totalOaf > 0 || profile === 'balanced')) return '';
+		var dbInfo = describeOafDb(cfg);
+		var title, desc;
+		if (!enabled) {
+			title = '尚未启用 SQM · 3 步完成首次配置';
+			desc = '填写运营商签约带宽、确认优先模式并启用。当前规则库：' + dbInfo.shortText + '，OAF 规则 ' + totalOaf + ' 条。' +
+				'没有规则时 SQM 仍可做总带宽整形与主机/应用限速，但 Q0–Q7 保持均匀队列。';
+		} else if (!hwActive) {
+			title = '启用配置已保存，尚未应用到 NPU 硬件';
+			desc = '当前 UCI 已保存 enabled=1（下行 ' + fmtKbps(cfg.download || 0) + ' · 上行 ' + fmtKbps(cfg.upload || 0) +
+				'），但硬件流控尚未激活。请打开配置向导确认并应用，或到「参数配置」页点击「保存并应用」。';
+		} else {
+			title = 'SQM 已启用，但 Q0–Q7 队列尚未划分';
+			desc = '当前 OAF 规则为 ' + totalOaf + ' 条，Q0–Q7 保持均匀 4096 B，仅总带宽整形与主机/应用限速生效。' +
+				'队列划分需要自行准备并加载规则（本插件不内置规则库或规则内容）。';
+		}
+		return E('div', { 'class': 'zsqm-guide' + (!enabled ? '' : ' is-warn'), 'role': 'region', 'aria-label': 'SQM 配置引导' }, [
+			E('div', { 'class': 'zsqm-guide-main' }, [
+				E('div', { 'class': 'zsqm-guide-title' }, title),
+				E('div', { 'class': 'zsqm-guide-desc' }, desc)
+			]),
+			E('div', { 'class': 'zsqm-btn-row' }, [
+				E('button', {
+					'type': 'button', 'class': 'cbi-button cbi-button-action',
+					'click': function() { self.openSetupGuide(); }
+				}, '打开配置向导'),
+				E('button', {
+					'type': 'button', 'class': 'cbi-button',
+					'title': '前往应用规则中心查看当前规则库状态与说明',
+					'click': function() {
+						self.guideDismissed = true;
+						self.activePanel = 'rules';
+						self.ensureCustomOafLoaded();
+						self.refreshActiveView();
+					}
+				}, '应用规则中心'),
+				E('button', {
+					'type': 'button', 'class': 'cbi-button',
+					'title': '暂时隐藏此提示（刷新页面后重新显示）',
+					'click': function() { self.guideDismissed = true; self.refreshActiveView(); }
+				}, '稍后')
+			])
+		]);
+	},
+
+	openSetupGuide: function() {
+		var self = this;
+		var st = self.lastStatus || {};
+		var cfg = st.config || {};
+		var dbInfo = describeOafDb(cfg);
+		var totalOaf = (Number(cfg.domain_rules) || 0) + (Number(cfg.sig_rules) || 0);
+		var curUp = Number(uci.get('sqm-npu', 'wan', 'upload')) || 0;
+		var curDown = Number(uci.get('sqm-npu', 'wan', 'download')) || 0;
+		var curProfile = String(uci.get('sqm-npu', 'wan', 'profile') || 'smart') === 'balanced' ? 'balanced' : 'smart';
+		var wanText = (cfg.wan_dev && cfg.wan_dev !== 'auto')
+			? (cfg.wan_dev + (cfg.wan_phys && cfg.wan_dev !== cfg.wan_phys ? ('（' + cfg.wan_phys + '）') : ''))
+			: ('自动探测' + (cfg.wan_phys ? ('（当前 ' + cfg.wan_phys + '）') : ''));
+
+		var parseLimit = function(raw) {
+			var v = String(raw == null ? '' : raw).trim();
+			if (!/^\d+$/.test(v)) return null;
+			var n = Number(v);
+			return (isFinite(n) && n >= 0 && n <= 2500000) ? n : null;
+		};
+		var parseSigned = function(raw) {
+			var v = String(raw == null ? '' : raw).trim();
+			if (!/^\d+(\.\d+)?$/.test(v)) return null;
+			var n = Number(v);
+			return (isFinite(n) && n > 0 && n <= 10000) ? n : null;
+		};
+
+		var signedDownIn = E('input', {
+			'type': 'number', 'min': '0', 'step': '1', 'class': 'cbi-input-text',
+			'placeholder': '例如 1000', 'aria-label': '签约下行带宽（Mbps）',
+			'autocomplete': 'off', 'inputmode': 'decimal'
+		});
+		var signedUpIn = E('input', {
+			'type': 'number', 'min': '0', 'step': '1', 'class': 'cbi-input-text',
+			'placeholder': '例如 100', 'aria-label': '签约上行带宽（Mbps）',
+			'autocomplete': 'off', 'inputmode': 'decimal'
+		});
+		var downIn = E('input', {
+			'type': 'number', 'min': '0', 'max': '2500000', 'step': '1', 'class': 'cbi-input-text',
+			'aria-label': '下行限速（kbit/s）', 'autocomplete': 'off',
+			'value': curDown > 0 ? String(curDown) : ''
+		});
+		var upIn = E('input', {
+			'type': 'number', 'min': '0', 'max': '2500000', 'step': '1', 'class': 'cbi-input-text',
+			'aria-label': '上行限速（kbit/s）', 'autocomplete': 'off',
+			'value': curUp > 0 ? String(curUp) : ''
+		});
+		var profileSel = E('select', { 'class': 'cbi-input-select', 'aria-label': '流量优先模式' }, [
+			E('option', { 'value': 'smart', 'selected': curProfile === 'smart' ? 'selected' : null },
+				'智能队列优先（推荐：加载 OAF 规则后自动按 Q0–Q7 调度）'),
+			E('option', { 'value': 'balanced', 'selected': curProfile === 'balanced' ? 'selected' : null },
+				'均衡直通（保留规则库，强制八队列 4096 B 均匀）')
+		]);
+		var summary = E('div', { 'class': 'zsqm-guide-summary', 'aria-live': 'polite' });
+		var errEl = E('div', { 'class': 'zsqm-guide-err', 'role': 'alert' });
+
+		var showErr = function(msg) {
+			errEl.textContent = msg || '';
+			/* The stylesheet defaults this block to display:none; an empty
+			 * inline value would fall back to that rule. */
+			errEl.style.display = msg ? 'block' : 'none';
+		};
+		var refreshSummary = function() {
+			var down = parseLimit(downIn.value), up = parseLimit(upIn.value);
+			var parts = [];
+			if (down == null || up == null) {
+				parts.push('限速值需为 0–2500000 的整数（单位 kbit/s）；0 表示不限。');
+			} else {
+				parts.push('将写入并启用：' + (down > 0 ? ('下行 ' + fmtKbps(down) + '（' + down + ' kbit/s）') : '下行不限') +
+					' · ' + (up > 0 ? ('上行 ' + fmtKbps(up) + '（' + up + ' kbit/s）') : '上行不限'));
+				if (down > 0 && down < 1000)
+					parts.push('下行低于 1 Mbps，请确认数值。');
+				if (up > 0 && up < 500)
+					parts.push('上行低于 0.5 Mbps，请确认数值。');
+			}
+			summary.textContent = parts.join(' ');
+		};
+		downIn.addEventListener('input', function() { showErr(''); refreshSummary(); });
+		upIn.addEventListener('input', function() { showErr(''); refreshSummary(); });
+
+		var fillFromSigned = function() {
+			var sd = parseSigned(signedDownIn.value), su = parseSigned(signedUpIn.value);
+			if (sd == null && su == null) {
+				showErr('请先填写至少一项签约带宽（Mbps，大于 0），再点击计算。');
+				return false;
+			}
+			showErr('');
+			if (sd != null) downIn.value = String(Math.max(1, Math.round(sd * 1000 * 0.94)));
+			if (su != null) upIn.value = String(Math.max(1, Math.round(su * 1000 * 0.92)));
+			refreshSummary();
+			return true;
+		};
+
+		refreshSummary();
+
+		var rulesNote = totalOaf > 0
+			? ('已加载 ' + totalOaf + ' 条 OAF 规则；智能优先模式下将按 Q0–Q7 权重调度。')
+			: ('当前没有可用规则：Q0–Q7 不会划分，仅总带宽整形与主机/应用限速生效。为尊重软件版权，本插件不内置规则库或规则内容；' +
+				'如需按应用/分类调度，请先自行准备规则并在应用规则中心导入。');
+
+		var body = E('div', { 'class': 'zsqm-modal-body' }, [
+			E('div', { 'class': 'zsqm-guide-steps' }, [
+				E('div', { 'class': 'zsqm-guide-step' }, [
+					E('div', { 'class': 'zsqm-guide-step-h' }, '① 带宽与限速（WAN：' + wanText + '）'),
+					E('div', { 'class': 'zsqm-guide-note' },
+						'填写运营商签约带宽（Mbps），点击「按 94% / 92% 计算并填入」得到推荐限速；也可以直接填写限速值（kbit/s）。'),
+					E('div', { 'class': 'zsqm-guide-calc' }, [
+						E('label', { 'class': 'zsqm-field' }, [
+							E('span', {}, '签约下行 (Mbps)'), signedDownIn
+						]),
+						E('label', { 'class': 'zsqm-field' }, [
+							E('span', {}, '签约上行 (Mbps)'), signedUpIn
+						]),
+						E('button', {
+							'type': 'button', 'class': 'cbi-button cbi-button-action',
+							'title': '下行按签约带宽 94%、上行按 92% 计算推荐限速并填入下方输入框',
+							'click': fillFromSigned
+						}, '按 94% / 92% 计算并填入')
+					]),
+					E('div', { 'class': 'zsqm-form-grid-2' }, [
+						E('label', { 'class': 'zsqm-field' }, [
+							E('span', {}, '下行限速 (kbit/s)'), downIn
+						]),
+						E('label', { 'class': 'zsqm-field' }, [
+							E('span', {}, '上行限速 (kbit/s)'), upIn
+						])
+					]),
+					summary
+				]),
+				E('div', { 'class': 'zsqm-guide-step' }, [
+					E('div', { 'class': 'zsqm-guide-step-h' }, '② 流量优先模式'),
+					profileSel,
+					E('div', { 'class': 'zsqm-guide-note' },
+						'智能优先：加载 OAF 规则后按 Q0–Q7 权重调度（无规则时仍为均匀队列）；均衡直通：保留规则但强制均匀 4096 B。')
+				]),
+				E('div', { 'class': 'zsqm-guide-step' }, [
+					E('div', { 'class': 'zsqm-guide-step-h' }, '③ 规则库与队列状态'),
+					E('div', { 'class': 'zsqm-btn-row' }, [
+						E('span', { 'class': 'zsqm-tag ' + (dbInfo.tagCls || 'zsqm-tag-neutral') }, dbInfo.tagText || '未安装'),
+						E('span', { 'class': 'zsqm-guide-note' }, dbInfo.shortText + ' · OAF 规则 ' + totalOaf + ' 条')
+					]),
+					E('div', { 'class': 'zsqm-guide-note' }, rulesNote)
+				])
+			]),
+			errEl
+		]);
+
+		var applyBtn = E('button', {
+			'type': 'button', 'class': 'btn cbi-button cbi-button-action',
+			'click': function() {
+				var down = parseLimit(downIn.value), up = parseLimit(upIn.value);
+				if ((down == null || up == null) &&
+				    (parseSigned(signedDownIn.value) != null || parseSigned(signedUpIn.value) != null)) {
+					fillFromSigned();
+					down = parseLimit(downIn.value);
+					up = parseLimit(upIn.value);
+				}
+				if (down == null || up == null) {
+					showErr('限速值无效：请填写 0–2500000 的整数（单位 kbit/s），或填写签约带宽后点击自动计算。');
+					return;
+				}
+				if (down === 0 && up === 0) {
+					showErr('下行与上行同时为 0 时 SQM 不会整形带宽。请至少填写一个大于 0 的限速值；如只想按规则调度，请关闭向导后在参数配置中手动启用。');
+					return;
+				}
+				showErr('');
+				applyBtn.disabled = true;
+				applyBtn.textContent = '正在应用…';
+				var profile = profileSel.value === 'balanced' ? 'balanced' : 'smart';
+				uci.set('sqm-npu', 'wan', 'enabled', '1');
+				uci.set('sqm-npu', 'wan', 'upload', String(up));
+				uci.set('sqm-npu', 'wan', 'download', String(down));
+				uci.set('sqm-npu', 'wan', 'profile', profile);
+				/* Keep the configuration form in sync so a later manual save
+				 * writes the same values the wizard applied. */
+				self.syncFormMapField('enabled', '1', true, true);
+				self.syncFormMapField('upload', String(up), false, true);
+				self.syncFormMapField('download', String(down), false, true);
+				self.syncFormMapField('profile', profile, false, true);
+				return self.commitSqmUci().then(function() {
+					return fs.exec('/usr/sbin/sqm-npu-ctl', ['apply']);
+				}).then(function(res) {
+					if (res && res.code !== 0)
+						throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
+					ui.hideModal();
+					var msg = '快速配置已应用：启用 SQM，下行 ' + (down > 0 ? fmtKbps(down) : '不限') +
+						' / 上行 ' + (up > 0 ? fmtKbps(up) : '不限') + '，优先模式：' +
+						(profile === 'balanced' ? '均衡直通' : '智能优先') + '。';
+					if (profile !== 'balanced' && totalOaf === 0)
+						msg += ' 当前 OAF 规则为 0：Q0–Q7 仍为均匀队列，仅带宽整形/限速生效。';
+					ui.addTimeLimitedNotification(null, E('p', {}, [msg]), 8000, 'notice');
+					self.activePanel = 'overview';
+					self.guideDismissed = false;
+					return self.fetchPanelData();
+				}).catch(function(err) {
+					applyBtn.disabled = false;
+					applyBtn.textContent = '保存并应用';
+					showErr('应用失败：' + (err && err.message ? err.message : String(err)));
+				});
+			}
+		}, '保存并应用');
+
+		ui.showModal('首次配置向导', [
+			body,
+			E('div', { 'class': 'zsqm-modal-foot button-row right' }, [
+				E('button', {
+					'type': 'button', 'class': 'btn cbi-button',
+					'click': function() { ui.hideModal(); }
+				}, _('Cancel')),
+				E('button', {
+					'type': 'button', 'class': 'btn cbi-button',
+					'title': '关闭向导并前往应用规则中心查看规则库与自定义规则',
+					'click': function() {
+						ui.hideModal();
+						self.activePanel = 'rules';
+						self.ensureCustomOafLoaded();
+						self.refreshActiveView();
+					}
+				}, '前往应用规则中心'),
+				applyBtn
+			])
+		], 'cbi-modal', 'zsqm-modal', 'zsqm-modal-wide');
+	},
+
+	syncAllFormFieldsFromUci: function() {
+		if (typeof document === 'undefined')
+			return;
+		var nodes = document.querySelectorAll('[name^="cbid.sqm-npu.wan."], [id^="widget.cbid.sqm-npu.wan."]');
+		for (var i = 0; i < nodes.length; i++) {
+			var el = nodes[i];
+			var tag = el.tagName;
+			if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA')
+				continue;
+			if (el.type === 'hidden' || el.type === 'file')
+				continue;
+			var key = '';
+			var nm = el.getAttribute('name');
+			if (nm && nm.indexOf('cbid.sqm-npu.wan.') === 0)
+				key = nm.slice('cbid.sqm-npu.wan.'.length);
+			else {
+				var id = el.getAttribute('id') || '';
+				if (id.indexOf('widget.cbid.sqm-npu.wan.') === 0)
+					key = id.slice('widget.cbid.sqm-npu.wan.'.length);
+			}
+			if (!key || key.indexOf('.') >= 0)
+				continue;
+			var val = uci.get('sqm-npu', 'wan', key);
+			if (val == null)
+				continue;
+			if (el.type === 'checkbox')
+				el.checked = (String(val) === '1' || val === true);
+			else
+				el.value = String(val);
+		}
+	},
+
+	confirmRollback: function(entry) {
+		var self = this;
+		if (!entry || !entry.id || !entry.snapshot)
+			return;
+		var meta = AUDIT_ACTION_META[entry.action] || { label: entry.action || '操作', cls: 'zsqm-tag-neutral' };
+		var changes = Array.isArray(entry.changes) ? entry.changes : [];
+		var errEl = E('div', { 'class': 'zsqm-guide-err', 'role': 'alert' });
+		var showErr = function(msg) {
+			errEl.textContent = msg || '';
+			errEl.style.display = msg ? 'block' : 'none';
+		};
+		var cancelBtn = E('button', {
+			'type': 'button', 'class': 'btn cbi-button',
+			'click': function() { ui.hideModal(); }
+		}, _('Cancel'));
+		var okBtn = E('button', {
+			'type': 'button', 'class': 'btn cbi-button cbi-button-action',
+			'click': function() {
+				showErr('');
+				okBtn.disabled = true;
+				cancelBtn.disabled = true;
+				okBtn.textContent = '正在回滚…';
+				return fs.exec('/usr/sbin/sqm-npu-ctl', ['history-rollback', String(entry.id)]).then(function(res) {
+					if (res && res.code !== 0)
+						throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
+					ui.hideModal();
+					ui.addTimeLimitedNotification(null, E('p', {},
+						['已回滚到该操作之前的配置，并重新下发 NPU 硬件流控。']), 4000, 'notice');
+					self.weightDraft = null;
+					self.activePanel = 'audit';
+					uci.unload('sqm-npu');
+					return L.resolveDefault(uci.load('sqm-npu'), null).then(function() {
+						self.syncAllFormFieldsFromUci();
+					});
+				}).then(function() {
+					return self.fetchPanelData();
+				}).catch(function(err) {
+					okBtn.disabled = false;
+					cancelBtn.disabled = false;
+					okBtn.textContent = '确认回滚';
+					showErr('回滚失败：' + (err && err.message ? err.message : String(err)));
+				});
+			}
+		}, '确认回滚');
+
+		ui.showModal('确认回滚配置', [
+			E('div', { 'class': 'zsqm-modal-body' }, [
+				E('div', { 'class': 'zsqm-guide-step' }, [
+					E('div', { 'class': 'zsqm-audit-head' }, [
+						E('span', { 'class': 'zsqm-tag ' + meta.cls }, meta.label),
+						E('span', { 'class': 'zsqm-audit-time' }, fmtAuditTime(entry.ts))
+					]),
+					E('div', { 'class': 'zsqm-guide-note' },
+						'将恢复到该操作之前的完整 sqm-npu 配置（含共 ' + changes.length + ' 项变更' +
+						(entry.changes_truncated ? '，差异列表已截断' : '') + '），并立即重新下发 NPU 硬件流控。')
+				]),
+				E('div', { 'class': 'zsqm-guide-note' },
+					'当前配置会自动保留为一条新的历史记录，回滚后仍可在「变更审计」中再次回滚撤销。' +
+					'主机/应用限速等已持久化到 UCI 的规则随快照一起恢复；仅在硬件层的临时流控限速不在 UCI 快照内。'),
+				errEl
+			]),
+			E('div', { 'class': 'zsqm-modal-foot button-row right' }, [
+				cancelBtn,
+				E('button', {
+					'type': 'button', 'class': 'btn cbi-button',
+					'title': '关闭弹窗并刷新审计记录',
+					'click': function() {
+						ui.hideModal();
+						return self.fetchPanelData();
+					}
+				}, '刷新记录'),
+				okBtn
+			])
+		], 'cbi-modal', 'zsqm-modal');
+	},
+
+	renderAuditPanel: function() {
+		var self = this;
+		var hist = self.lastHistory || {};
+		var entries = Array.isArray(hist.entries) ? hist.entries : [];
+		var capacity = Number(hist.capacity) || 60;
+		var unavailable = hist.available === false;
+
+		var header = E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
+			E('div', { 'class': 'zsqm-sec-hd' }, [
+				E('div', {}, [
+					E('div', { 'class': 'zsqm-sec-title' }, '操作审计与配置变更历史'),
+					E('div', { 'class': 'zsqm-muted' },
+						'记录经 sqm-npu-ctl 执行的保存/应用、热调权重、硬件限速与规则库操作，保留最近 ' + capacity +
+						' 条；带快照的记录可恢复到该操作之前的完整配置（含权重与上下行/主机/应用限速）。')
+				]),
+				E('div', { 'class': 'zsqm-btn-row' }, [
+					E('button', {
+						'type': 'button', 'class': 'cbi-button',
+						'title': '重新读取变更历史',
+						'click': function() { return self.fetchPanelData(false); }
+					}, '刷新记录')
+				])
+			])
+		]);
+
+		if (unavailable) {
+			return E('div', {}, [
+				header,
+				E('div', { 'class': 'zsqm-card' }, [
+					E('div', { 'class': 'zsqm-guide-err', 'style': 'display:block;', 'role': 'alert' },
+						'无法读取变更历史：sqm-npu-ctl history 调用失败，或当前 LuCI 用户组缺少只读 ACL。'),
+					E('div', { 'class': 'zsqm-btn-row', 'style': 'margin-top:10px;' }, [
+						E('button', {
+							'type': 'button', 'class': 'cbi-button cbi-button-action',
+							'click': function() { return self.fetchPanelData(false); }
+						}, '重试读取')
+					])
+				])
+			]);
+		}
+
+		if (!entries.length) {
+			return E('div', {}, [
+				header,
+				E('div', { 'class': 'zsqm-card' }, [
+					E('div', { 'class': 'zsqm-sec-title', 'style': 'margin-bottom:6px;' }, '暂无变更记录'),
+					E('div', { 'class': 'zsqm-muted' },
+						'在「参数配置」保存并应用、在流控总览热调权重，或执行主机/应用/流控限速后，' +
+						'这里会出现带配置差异和时间戳的审计条目，并可一键回滚。')
+				])
+			]);
+		}
+
+		var rows = entries.map(function(e) {
+			var meta = AUDIT_ACTION_META[e.action] || { label: e.action || '操作', cls: 'zsqm-tag-neutral' };
+			var changes = Array.isArray(e.changes) ? e.changes : [];
+			var isRollback = (e.action === 'history-rollback');
+			var detailText = String(e.detail || '').trim();
+			var failed = (e.ok === false);
+
+			var changeNodes = changes.map(function(c) {
+				var before = String(c.before == null ? '' : c.before);
+				var after = String(c.after == null ? '' : c.after);
+				return E('div', { 'class': 'zsqm-audit-change' }, [
+					E('span', { 'class': 'zsqm-audit-k', 'title': String(c.key || '') }, auditKeyLabel(c.key)),
+					before !== '' ? E('span', { 'class': 'zsqm-audit-v zsqm-audit-old', 'title': before }, before) : '',
+					E('span', { 'class': 'zsqm-muted' }, '→'),
+					E('span', { 'class': 'zsqm-audit-v zsqm-audit-new', 'title': after }, auditValText(after))
+				]);
+			});
+
+			var changeArea;
+			if (changeNodes.length) {
+				var changeChildren = changeNodes.slice();
+				if (e.changes_truncated || changes.length > 6)
+					changeChildren.push(E('div', { 'class': 'zsqm-muted' },
+						'共 ' + changes.length + ' 项差异' + (e.changes_truncated ? '（仅展示前 60 项）' : '')));
+				changeArea = E('div', { 'class': 'zsqm-audit-changes' }, changeChildren);
+			} else {
+				changeArea = E('div', { 'class': 'zsqm-muted' },
+					e.snapshot ? '配置内容无差异' : '运行时操作，无 UCI 配置差异');
+			}
+
+			var actionNode;
+			if (e.snapshot) {
+				actionNode = E('button', {
+					'type': 'button', 'class': 'cbi-button',
+					'title': '恢复到该操作之前的完整配置并重新下发 NPU 硬件流控',
+					'click': function() { self.confirmRollback(e); }
+				}, '回滚到此前配置');
+			} else {
+				actionNode = E('span', { 'class': 'zsqm-muted' }, '不可回滚');
+			}
+
+			var headChildren = [
+				E('span', { 'class': 'zsqm-tag ' + meta.cls }, meta.label)
+			];
+			if (failed)
+				headChildren.push(E('span', { 'class': 'zsqm-tag zsqm-tag-err' }, '执行失败'));
+			headChildren.push(E('span', { 'class': 'zsqm-audit-time' }, fmtAuditTime(e.ts)));
+
+			var leftChildren = [
+				E('div', { 'class': 'zsqm-audit-head' }, headChildren)
+			];
+			if (detailText)
+				leftChildren.push(E('div', { 'class': 'zsqm-audit-detail', 'title': detailText },
+					(e.action === 'history-rollback' ? '目标条目 #' : '参数：') + detailText));
+			leftChildren.push(E('div', { 'class': 'zsqm-audit-detail' }, '记录 #' + String(e.id || '-')));
+
+			return E('div', { 'class': 'zsqm-audit-row' + (isRollback ? ' is-rollback' : '') }, [
+				E('div', {}, leftChildren),
+				changeArea,
+				E('div', { 'class': 'zsqm-audit-actions' }, [actionNode])
+			]);
+		});
+
+		return E('div', {}, [header, E('div', { 'class': 'zsqm-audit-list' }, rows)]);
+	},
+
 	renderHeroAndTabs: function() {
 		var self = this;
 		var st = self.lastStatus || {};
 		var cfg = st.config || {};
 		var ar = st.autorate || {};
 		var ms = self.lastMacSnap || {};
+		var hist = self.lastHistory || {};
+		var histEntries = Array.isArray(hist.entries) ? hist.entries : [];
 		var hwSqm = (st.experimental_sqm === 'Y');
 		var enabled = hwSqm || !!cfg.enabled;
 		var queueSplit = enabled && !!cfg.queue_split;
@@ -1364,6 +1997,12 @@ return view.extend({
 				title: '6 · 参数配置',
 				badge: enabled ? _('运行中') : _('已停用'),
 				meta: '带宽 · 队列权重 · H-QoS · 动态调速'
+			},
+			{
+				id: 'audit',
+				title: '7 · 变更审计',
+				badge: hist.available === false ? '读取失败' : (histEntries.length ? (histEntries.length + ' 条') : '暂无记录'),
+				meta: '操作记录 · 配置差异 · 权重/限速回滚'
 			}
 		];
 
@@ -1388,6 +2027,12 @@ return view.extend({
 					])
 				]),
 				E('div', { 'class': 'zsqm-btn-row' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-action',
+						'title': '按运营商签约带宽推荐限速，并一键完成首次启用（不包含任何内置规则库）',
+						'click': function() { self.openSetupGuide(); }
+					}, '配置向导'),
 					ar && ar.running ? E('span', { 'class': 'zsqm-pill zsqm-pill-ok' },
 						'Autorate ' + (Number(ar.rtt_ms) || 0).toFixed(1) + ' ms (Δ+' + (Number(ar.delta_ms) || 0).toFixed(1) + ' ms)') : '',
 					E('button', {
@@ -1409,7 +2054,8 @@ return view.extend({
 						if (t.id === 'rules')
 							self.ensureCustomOafLoaded();
 						self.refreshActiveView();
-						if ((t.id === 'flows' && !self.lastConns) ||
+						if (t.id === 'audit' ||
+						    (t.id === 'flows' && !self.lastConns) ||
 						    (t.id === 'behavior' && self.histRangeMode !== 'today') ||
 						    (t.id !== 'behavior' && self.histRangeMode !== 'today'))
 							self.fetchPanelData(false);
@@ -1470,6 +2116,7 @@ return view.extend({
 		var dsBtText = describeDsBtStatus(cfg, queueSplit);
 
 		return E('div', {}, [
+			this.renderGuideCallout(),
 			E('div', { 'class': 'zsqm-kpis' }, [
 				E('div', { 'class': 'zsqm-card' }, [
 					E('div', { 'class': 'zsqm-kpi-lbl' }, '队列调度状态'),
@@ -4378,6 +5025,7 @@ return view.extend({
 			wantMac = (!fromPoll || !self.lastMacSnap);
 		}
 		var wantFlows = (reqPanel === 'flows');
+		var wantHistory = (reqPanel === 'audit' && !fromPoll);
 		var tasks = [self.execJson(['status'], {})];
 		if (wantMac)
 			tasks.push(self.execJson(self.buildMacSnapArgs(), self.lastMacSnap || { clients: [], rules: [] }));
@@ -4389,12 +5037,18 @@ return view.extend({
 		else
 			tasks.push(Promise.resolve(null));
 
+		if (wantHistory)
+			tasks.push(self.execJson(['history'], self.lastHistory || { available: false, entries: [] }));
+		else
+			tasks.push(Promise.resolve(null));
+
 		return Promise.all(tasks).then(function(res) {
 			if (seq !== self.panelReqSeq)
 				return;
 			if (res[0]) self.lastStatus = res[0];
 			if (wantMac && res[1]) self.lastMacSnap = res[1];
 			if (wantFlows && res[2]) self.lastConns = res[2];
+			if (wantHistory && res[3]) self.lastHistory = res[3];
 			self.refreshActiveView(true);
 		});
 	},
@@ -4473,6 +5127,8 @@ return view.extend({
 			panelNode = this.renderRulesPanel(this.customTextRef);
 		else if (this.activePanel === 'flows')
 			panelNode = this.renderFlowsPanel();
+		else if (this.activePanel === 'audit')
+			panelNode = this.renderAuditPanel();
 		else if (this.activePanel === 'config')
 			/* The configuration form is rendered separately (see the
 			 * mapWrap below); the stage only keeps the shared header. */
@@ -4501,8 +5157,10 @@ return view.extend({
 		var self = this;
 		self.lastStatus = data[1] || {};
 		self.lastMacSnap = data[2] || { clients: [], rules: [] };
+		self.lastHistory = data[3] || { available: true, entries: [] };
 		self.customTextRef = { value: '', dirty: false };
 		self.netAliasMap = {};
+		self.guideDismissed = false;
 		L.resolveDefault(network.getNetworks(), []).then(function(nets) {
 			self.netAliasMap = self.buildNetAliasMap(nets);
 		});
