@@ -2,6 +2,11 @@
 #include "sqm_ctl_internal.h"
 #include <signal.h>
 
+/* When non-NULL, cmd_status_json() writes the status document into
+ * this stream instead of stdout.  The Prometheus exporter uses it to
+ * derive its metrics from the very same document. */
+FILE *g_sqm_status_out;
+
 static bool parse_mask_str_strict(const char *s, uint8_t *out)
 {
 	char *end = NULL;
@@ -525,10 +530,34 @@ int cmd_status_json(void)
 			      (unsigned int)q_val,
 			      (unsigned int)hits[i].hits);
 	}
-	zc_buf_puts(&jb, "],\"rule_hits\":[]}\n");
+	zc_buf_puts(&jb, "],\"rule_hits\":[],\"warnings\":[");
+	{
+		uint32_t wan_sections = 0;
+		bool first_warn = true;
+
+		if (have_uci) {
+			for (const struct zc_uci_sec *ws = uci_doc.secs; ws; ws = ws->next)
+				if (ws->type && !strcmp(ws->type, "wan"))
+					wan_sections++;
+		}
+#define SQM_STATUS_WARN(txt) do { \
+		if (!first_warn) \
+			zc_buf_puts(&jb, ","); \
+		first_warn = false; \
+		zc_buf_json_str(&jb, (txt)); \
+	} while (0)
+		if (!avail)
+			SQM_STATUS_WARN("NPU QoS 控制不可用，SQM 配置不会生效");
+		if (wan_sections > 1)
+			SQM_STATUS_WARN("检测到多个 wan 段，当前仅应用名为 wan 的实例");
+		if (en_oaf_db && !dbi.present)
+			SQM_STATUS_WARN("外部规则库 oaf.db 未安装，应用识别回退为端口/协议分类");
+#undef SQM_STATUS_WARN
+	}
+	zc_buf_puts(&jb, "]}\n");
 
 	if (!jb.oom && jb.data)
-		fputs(jb.data, stdout);
+		fputs(jb.data, g_sqm_status_out ? g_sqm_status_out : stdout);
 
 	if (have_uci)
 		zc_uci_free(&uci_doc);
@@ -1214,3 +1243,217 @@ int cmd_mac_snap_json(int argc, char **argv)
 	return 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* Prometheus text exposition for central collection.                  */
+/*                                                                     */
+/* Derived from the status document so the exporter and the JSON can   */
+/* never drift apart.                                                  */
+/* ------------------------------------------------------------------ */
+
+static const char *st_json_block(const char *json, const char *anchor,
+				 size_t *len)
+{
+	const char *p = strstr(json, anchor);
+	int depth = 0;
+	bool in_str = false, esc = false;
+
+	if (!p)
+		return NULL;
+	p = strchr(p, '{');
+	if (!p)
+		return NULL;
+	for (const char *q = p; *q; q++) {
+		if (in_str) {
+			if (esc)
+				esc = false;
+			else if (*q == '\\')
+				esc = true;
+			else if (*q == '"')
+				in_str = false;
+			continue;
+		}
+		if (*q == '"') {
+			in_str = true;
+		} else if (*q == '{') {
+			depth++;
+		} else if (*q == '}') {
+			if (--depth == 0) {
+				*len = (size_t)(q - p + 1);
+				return p;
+			}
+		}
+	}
+	return NULL;
+}
+
+static bool st_blk_num(const char *blk, size_t blen, const char *key,
+		       long long *out)
+{
+	char pat[64];
+	const char *q;
+	char *end;
+
+	snprintf(pat, sizeof(pat), "\"%s\":", key);
+	q = strstr(blk, pat);
+	if (!q || (size_t)(q - blk) >= blen)
+		return false;
+	q += strlen(pat);
+	if (*q != '-' && (*q < '0' || *q > '9'))
+		return false;
+	*out = strtoll(q, &end, 10);
+	return end != q;
+}
+
+static bool st_blk_bool(const char *blk, size_t blen, const char *key,
+			bool *out)
+{
+	char pat[64];
+	const char *q;
+
+	snprintf(pat, sizeof(pat), "\"%s\":", key);
+	q = strstr(blk, pat);
+	if (!q || (size_t)(q - blk) >= blen)
+		return false;
+	q += strlen(pat);
+	if (!strncmp(q, "true", 4)) {
+		*out = true;
+		return true;
+	}
+	if (!strncmp(q, "false", 5)) {
+		*out = false;
+		return true;
+	}
+	return false;
+}
+
+int cmd_metrics_text(void)
+{
+	char *json = NULL;
+	size_t jlen = 0;
+	FILE *fp;
+	struct zc_buf ob;
+	const char *blk;
+	size_t blen = 0;
+	long long v;
+	bool b;
+
+	fp = open_memstream(&json, &jlen);
+	if (!fp)
+		return 1;
+	g_sqm_status_out = fp;
+	if (cmd_status_json() != 0) {
+		g_sqm_status_out = NULL;
+		fclose(fp);
+		free(json);
+		return 1;
+	}
+	g_sqm_status_out = NULL;
+	fclose(fp);
+	if (!json) {
+		fprintf(stderr, "sqm-npu-ctl: metrics: status output unavailable\n");
+		return 1;
+	}
+
+	zc_buf_init(&ob, 4096);
+#define ST_METRIC(name, help, type, val) \
+	zc_buf_printf(&ob, "# HELP %s %s\n# TYPE %s %s\n%s %lld\n", \
+		      (name), (help), (name), (type), (name), (long long)(val))
+
+	ST_METRIC("sqm_npu_available",
+		  "NPU QoS control reachable (1/0).", "gauge",
+		  strstr(json, "\"available\":true") ? 1LL : 0LL);
+	ST_METRIC("sqm_npu_experimental",
+		  "Experimental SQM gate active (1/0).", "gauge",
+		  strstr(json, "experimental_sqm\":\"Y") ? 1LL : 0LL);
+
+	blk = st_json_block(json, "\"config\":{", &blen);
+	if (blk) {
+		if (st_blk_num(blk, blen, "enabled", &v))
+			ST_METRIC("sqm_npu_enabled", "SQM enabled (1/0).",
+				  "gauge", v);
+		if (st_blk_num(blk, blen, "policy_gen", &v))
+			ST_METRIC("sqm_npu_policy_gen", "Policy generation counter.",
+				  "gauge", v);
+		if (st_blk_num(blk, blen, "whitelist_count", &v))
+			ST_METRIC("sqm_npu_whitelist_entries",
+				  "Whitelisted entries.", "gauge", v);
+		if (st_blk_num(blk, blen, "cap_buckets", &v))
+			ST_METRIC("sqm_npu_flow_cap_buckets",
+				  "Flow cap buckets in use.", "gauge", v);
+		if (st_blk_num(blk, blen, "cap_buckets_max", &v))
+			ST_METRIC("sqm_npu_flow_cap_buckets_max",
+				  "Flow cap bucket capacity.", "gauge", v);
+		if (st_blk_num(blk, blen, "ecn_cir_pct", &v))
+			ST_METRIC("sqm_npu_ecn_cir_pct",
+				  "L4S ECN CIR threshold percent.", "gauge", v);
+		if (st_blk_bool(blk, blen, "oaf_db_present", &b))
+			ST_METRIC("sqm_npu_oaf_present",
+				  "OAF rule database installed (1/0).", "gauge",
+				  b ? 1 : 0);
+		if (st_blk_bool(blk, blen, "oaf_db_valid", &b))
+			ST_METRIC("sqm_npu_oaf_valid",
+				  "OAF rule database valid (1/0).", "gauge",
+				  b ? 1 : 0);
+	}
+
+	blk = st_json_block(json, "\"autorate\":{", &blen);
+	if (blk) {
+		if (st_blk_num(blk, blen, "load_pct", &v))
+			ST_METRIC("sqm_npu_autorate_load_pct",
+				  "Autorate load percent.", "gauge", v);
+		if (st_blk_num(blk, blen, "ul_load_pct", &v))
+			ST_METRIC("sqm_npu_autorate_ul_load_pct",
+				  "Autorate uplink load percent.", "gauge", v);
+		if (st_blk_num(blk, blen, "dl_load_pct", &v))
+			ST_METRIC("sqm_npu_autorate_dl_load_pct",
+				  "Autorate downlink load percent.", "gauge", v);
+		if (st_blk_num(blk, blen, "ach_kbps", &v))
+			ST_METRIC("sqm_npu_autorate_achievable_kbps",
+				  "Autorate achievable rate (kbit/s).", "gauge", v);
+		if (st_blk_num(blk, blen, "ul_kbps", &v))
+			ST_METRIC("sqm_npu_autorate_ul_kbps",
+				  "Autorate current uplink rate (kbit/s).",
+				  "gauge", v);
+		if (st_blk_num(blk, blen, "dl_kbps", &v))
+			ST_METRIC("sqm_npu_autorate_dl_kbps",
+				  "Autorate current downlink rate (kbit/s).",
+				  "gauge", v);
+		if (st_blk_num(blk, blen, "ul_qlen", &v))
+			ST_METRIC("sqm_npu_autorate_ul_qlen",
+				  "Autorate uplink queue length.", "gauge", v);
+		if (st_blk_num(blk, blen, "dl_qlen", &v))
+			ST_METRIC("sqm_npu_autorate_dl_qlen",
+				  "Autorate downlink queue length.", "gauge", v);
+		if (st_blk_bool(blk, blen, "running", &b))
+			ST_METRIC("sqm_npu_autorate_running",
+				  "Autorate instance alive (1/0).", "gauge",
+				  b ? 1 : 0);
+	}
+
+	blk = st_json_block(json, "\"counters\":{", &blen);
+	if (blk) {
+		static const char * const ckeys[] = {
+			"demotions_elephant", "demotions_retroactive",
+			"demotions_bulk", "demotions_pps", "demotions_ack",
+			"fanout_triggers", "whitelist_hits", "hw_port_hints",
+			"dpi_quic_sni", "dpi_sni",
+		};
+
+		for (size_t i = 0; i < sizeof(ckeys) / sizeof(ckeys[0]); i++) {
+			if (!st_blk_num(blk, blen, ckeys[i], &v))
+				continue;
+			zc_buf_printf(&ob,
+				      "# HELP sqm_npu_%s SQM classifier counter.\n"
+				      "# TYPE sqm_npu_%s counter\n"
+				      "sqm_npu_%s %lld\n",
+				      ckeys[i], ckeys[i], ckeys[i], v);
+		}
+	}
+#undef ST_METRIC
+
+	if (!ob.oom && ob.data)
+		fputs(ob.data, stdout);
+	zc_buf_free(&ob);
+	free(json);
+	return 0;
+}
