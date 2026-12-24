@@ -797,6 +797,8 @@ struct fttr_ctx {
 	uint32_t idle_ticks;
 	uint32_t poll_tick;
 	bool dba_active;
+	uint8_t dba_fail_streak;	/* static DBA: consecutive BWmap commit failures */
+	int64_t dba_recover_mono;	/* static DBA: last DBA-only recovery attempt */
 	bool urx_2x;		/* 1.244G upstream received with 2x oversampling */
 	bool bip_watch_valid;
 	uint32_t bip_watch_prev;
