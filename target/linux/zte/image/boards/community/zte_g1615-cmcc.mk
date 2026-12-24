@@ -40,7 +40,8 @@ define Device/zte_g1615-cmcc
     kmod-mt7916-firmware \
     wpad-openssl \
     zte-wlan-caldata \
-    zmesh-agent
+    zmesh-agent \
+    zmesh-backhaul
   # sysupgrade board_name whitelist: DTS compatible first entries.
   # Do NOT add zte,133 / zte,zx279133 (SoC-wide strings would let any
   # ZX279133 board flash).
