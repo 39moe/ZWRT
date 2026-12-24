@@ -106,10 +106,14 @@ var callAuditInventory = rpc.declare({
 	expect: { }
 });
 
+function auditSessionId() {
+	return (typeof rpc.getSessionID === 'function') ? (rpc.getSessionID() || '') : '';
+}
+
 var callAuditClear = rpc.declare({
 	object: 'zte.audit',
 	method: 'clear',
-	params: [ 'actor' ],
+	params: [ 'actor', 'session' ],
 	expect: { }
 });
 
@@ -135,7 +139,7 @@ var callAuditFleet = rpc.declare({
 var callAuditAlertAck = rpc.declare({
 	object: 'zte.audit',
 	method: 'alert-ack',
-	params: [ 'id', 'all', 'actor' ],
+	params: [ 'id', 'all', 'actor', 'session' ],
 	expect: { }
 });
 
@@ -2379,7 +2383,7 @@ return view.extend({
 		this._alertAcking = true;
 		this.refreshDomOnly();
 		callAuditAlertAck(all ? 0 : Number(entry && entry.id),
-				  !!all, this.actor || '').then(function(res) {
+				  !!all, this.actor || '', auditSessionId()).then(function(res) {
 			if (res && res.ok === false)
 				throw new Error(res.error || '确认失败');
 			ui.addTimeLimitedNotification(null, E('p',
@@ -3249,7 +3253,7 @@ return view.extend({
 								'class': 'btn cbi-button cbi-button-negative',
 								'click': function() {
 									ui.hideModal();
-									callAuditClear(self.actor || '').then(function(res) {
+									callAuditClear(self.actor || '', auditSessionId()).then(function(res) {
 										if (res && res.ok === false)
 											throw new Error(res.error || '守护进程返回失败');
 										ui.addTimeLimitedNotification(null, E('p', '审计记录已清空。'), 2500, 'notice');
@@ -3810,7 +3814,7 @@ return view.extend({
 					E('tbody', {}, rendered)
 				])
 			]),
-			E('div', { 'class': 'zaudit-hint' }, '同时输出到系统日志（logread | grep zte-auditd）；包含启动、配置重载、持久化、读取错误与规则命中等低频追踪事件。操作审计记录清空、重载、导出等管理动作，便于集中管理侧追溯。')
+			E('div', { 'class': 'zaudit-hint' }, '同时输出到系统日志（logread | grep zte-auditd）；包含启动、配置重载、持久化、读取错误与规则命中等低频追踪事件。操作审计记录清空、重载、导出等管理动作，操作者身份与登录会话绑定，便于集中管理侧追溯。')
 		]);
 	},
 
