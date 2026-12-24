@@ -275,13 +275,10 @@
 			 * Reclaim OEM kernel0 (6M) + kernel1 (6M) = 12 MiB for ZWRT FIT
 			 * (typical gzip FIT is 4.5..5.5 MiB) while keeping OEM usercfg
 			 * (9M, used by zte-pon-calibrate fallback) untouched and read-only.
-			 * All partitions remain read-only until U-Boot bootm/FIT format
-			 * and rollback are verified on live hardware.
 			 */
 			partition@200000 {
 				label = "kernel";
 				reg = <0x00200000 0x00c00000>;
-				read-only;
 			};
 
 			partition@e00000 {
@@ -305,13 +302,11 @@
 			ubi_part0: partition@1b00000 {
 				label = "ubi-part0";
 				reg = <0x01b00000 0x08c00000>;
-				read-only;
 			};
 
 			ubi_part1: partition@aa00000 {
 				label = "ubi-part1";
 				reg = <0x0aa00000 0x05400000>;
-				read-only;
 			};
 
 			partition@fe00000 {

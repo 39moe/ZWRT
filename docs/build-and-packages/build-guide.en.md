@@ -110,5 +110,5 @@ make -j$(nproc)
      CONFIG_PACKAGE_zte-wlan-caldata=y
      ```
 3. **`IMAGES :=` RAM-Boot-Only Profiles**:
-   - `cmcc_fxm6000`, `star_sg651h`, `star_sg659hz`, `zte_g100s-17n3`, `zte_g7611v2`, and `ruijie_t60g` intentionally set `IMAGES :=` until persistent flash/rollback and `zwrt-ppu-selftest` hardware verification are reported. Emitting **only `*-initramfs.itb`** on these profiles is expected by design.
+   - `cmcc_fxm6000`, `star_sg659hz`, `zte_g100s-17n3`, `zte_g7611v2`, and `ruijie_t60g` intentionally set `IMAGES :=` until persistent flash/rollback and `zwrt-ppu-selftest` hardware verification are reported. Emitting **only `*-initramfs.itb`** on these profiles is expected by design.
    - The [DCMG150](../flashing/ttl-flash-dcmg150.md) profile builds both `*-initramfs.itb` and `*-squashfs-sysupgrade.bin` for the 185 MiB UBI layout. Do not upgrade from the old layout starting at `0x04c00000`.
