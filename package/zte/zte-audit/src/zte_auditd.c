@@ -703,6 +703,80 @@ static void zaudit_alert_copy(char *dst, size_t dst_sz, const char *src)
 	dst[n] = '\0';
 }
 
+/* Resolve the authenticated rpcd/LuCI session username so an actor string
+ * supplied by the browser cannot impersonate another operator. */
+enum {
+	ZAUDIT_SESSION_VALUES,
+	__ZAUDIT_SESSION_MAX,
+};
+
+static const struct blobmsg_policy g_zaudit_session_policy[__ZAUDIT_SESSION_MAX] = {
+	[ZAUDIT_SESSION_VALUES] = { .name = "values", .type = BLOBMSG_TYPE_TABLE },
+};
+
+static const struct blobmsg_policy g_zaudit_session_values_policy[] = {
+	{ .name = "username", .type = BLOBMSG_TYPE_STRING },
+};
+
+static void zaudit_session_get_cb(struct ubus_request *req, int type,
+				  struct blob_attr *msg)
+{
+	struct blob_attr *tb[__ZAUDIT_SESSION_MAX];
+	struct blob_attr *vtb[1];
+	const char **out = req->priv;
+
+	(void)type;
+	if (!msg)
+		return;
+	memset(tb, 0, sizeof(tb));
+	blobmsg_parse(g_zaudit_session_policy, __ZAUDIT_SESSION_MAX, tb,
+		      blob_data(msg), blob_len(msg));
+	if (!tb[ZAUDIT_SESSION_VALUES])
+		return;
+	memset(vtb, 0, sizeof(vtb));
+	blobmsg_parse(g_zaudit_session_values_policy, 1, vtb,
+		      blobmsg_data(tb[ZAUDIT_SESSION_VALUES]),
+		      blobmsg_data_len(tb[ZAUDIT_SESSION_VALUES]));
+	if (vtb[0])
+		*out = blobmsg_get_string(vtb[0]);
+}
+
+/* Returns false when a session was supplied but cannot be authenticated,
+ * so a forged or expired session cannot fall back to a declared actor. */
+static bool zaudit_resolve_actor(const char *session, const char *declared,
+				 char *out, size_t out_sz)
+{
+	struct ubus_context *ctx;
+	struct blob_buf b = { 0 };
+	uint32_t id = 0;
+	const char *user = NULL;
+
+	out[0] = '\0';
+	if (session && session[0]) {
+		ctx = ubus_connect(NULL);
+		if (ctx) {
+			blob_buf_init(&b, 0);
+			blobmsg_add_string(&b, "ubus_rpc_session", session);
+			if (!ubus_lookup_id(ctx, "session", &id) &&
+			    ubus_invoke(ctx, id, "get", b.head,
+					zaudit_session_get_cb, &user,
+					1000) == UBUS_STATUS_OK &&
+			    user && user[0])
+				zaudit_alert_copy(out, out_sz, user);
+			blob_buf_free(&b);
+			ubus_free(ctx);
+		}
+		if (!out[0])
+			return false;
+		return true;
+	}
+	zaudit_alert_copy(out, out_sz,
+			  (declared && declared[0]) ? declared : "ubus");
+	if (!out[0])
+		snprintf(out, out_sz, "ubus");
+	return true;
+}
+
 static uint32_t zaudit_alert_active_count(void)
 {
 	uint32_t active = 0;
@@ -4806,8 +4880,17 @@ static int zaudit_ubus_summary(struct ubus_context *ctx,
 	return ubus_send_reply(ctx, req, g_bb.head);
 }
 
-static const struct blobmsg_policy g_clear_policy[] = {
-	{ .name = "actor", .type = BLOBMSG_TYPE_STRING },
+enum {
+	CLEAR_ACTOR,
+	CLEAR_SESSION,
+	CLEAR_RPC_SESSION,
+	__CLEAR_MAX,
+};
+
+static const struct blobmsg_policy g_clear_policy[__CLEAR_MAX] = {
+	[CLEAR_ACTOR] = { .name = "actor", .type = BLOBMSG_TYPE_STRING },
+	[CLEAR_SESSION] = { .name = "ubus_rpc_session", .type = BLOBMSG_TYPE_STRING },
+	[CLEAR_RPC_SESSION] = { .name = "session", .type = BLOBMSG_TYPE_STRING },
 };
 
 static int zaudit_ubus_clear(struct ubus_context *ctx,
@@ -4817,16 +4900,27 @@ static int zaudit_ubus_clear(struct ubus_context *ctx,
 			     struct blob_attr *msg)
 {
 	struct zte_npu_audit_op_req kreq;
-	struct blob_attr *tb[1];
-	const char *actor = "ubus";
+	struct blob_attr *tb[__CLEAR_MAX];
+	char actor[ZAUDIT_ALERT_ACTOR_LEN];
+	const char *sess;
 
 	(void)obj;
 	(void)method;
 	memset(tb, 0, sizeof(tb));
 	if (msg && blob_len(msg) > 0)
-		blobmsg_parse(g_clear_policy, 1, tb, blob_data(msg), blob_len(msg));
-	if (tb[0])
-		actor = blobmsg_get_string(tb[0]);
+		blobmsg_parse(g_clear_policy, __CLEAR_MAX, tb,
+			      blob_data(msg), blob_len(msg));
+	sess = tb[CLEAR_RPC_SESSION] ? blobmsg_get_string(tb[CLEAR_RPC_SESSION]) :
+	       (tb[CLEAR_SESSION] ? blobmsg_get_string(tb[CLEAR_SESSION]) : NULL);
+	if (!zaudit_resolve_actor(sess,
+				  tb[CLEAR_ACTOR] ?
+				  blobmsg_get_string(tb[CLEAR_ACTOR]) : NULL,
+				  actor, sizeof(actor))) {
+		blob_buf_init(&g_bb, 0);
+		blobmsg_add_u8(&g_bb, "ok", 0);
+		blobmsg_add_string(&g_bb, "error", "invalid session");
+		return ubus_send_reply(ctx, req, g_bb.head);
+	}
 
 	if (g_ctl_ufd.fd >= 0) {
 		memset(&kreq, 0, sizeof(kreq));
@@ -5799,13 +5893,17 @@ enum {
 	ALERT_ACK_ID,
 	ALERT_ACK_ALL,
 	ALERT_ACK_ACTOR,
+	ALERT_ACK_SESSION,
+	ALERT_ACK_RPC_SESSION,
 	__ALERT_ACK_MAX,
 };
 
 static const struct blobmsg_policy g_alert_ack_policy[__ALERT_ACK_MAX] = {
-	[ALERT_ACK_ID]    = { .name = "id",    .type = BLOBMSG_TYPE_INT32 },
-	[ALERT_ACK_ALL]   = { .name = "all",   .type = BLOBMSG_TYPE_BOOL },
-	[ALERT_ACK_ACTOR] = { .name = "actor", .type = BLOBMSG_TYPE_STRING },
+	[ALERT_ACK_ID]           = { .name = "id",    .type = BLOBMSG_TYPE_INT32 },
+	[ALERT_ACK_ALL]          = { .name = "all",   .type = BLOBMSG_TYPE_BOOL },
+	[ALERT_ACK_ACTOR]        = { .name = "actor", .type = BLOBMSG_TYPE_STRING },
+	[ALERT_ACK_SESSION]      = { .name = "ubus_rpc_session", .type = BLOBMSG_TYPE_STRING },
+	[ALERT_ACK_RPC_SESSION]  = { .name = "session", .type = BLOBMSG_TYPE_STRING },
 };
 
 enum {
@@ -5904,6 +6002,7 @@ static int zaudit_ubus_alert_ack(struct ubus_context *ctx,
 	bool ack_all = false;
 	uint32_t id = 0, acked = 0;
 	char actor[ZAUDIT_ALERT_ACTOR_LEN];
+	const char *sess;
 	uint64_t now = (uint64_t)time(NULL);
 
 	(void)obj;
@@ -5920,10 +6019,19 @@ static int zaudit_ubus_alert_ack(struct ubus_context *ctx,
 		if (v > 0)
 			id = (uint32_t)v;
 	}
-	zaudit_alert_copy(actor, sizeof(actor), tb[ALERT_ACK_ACTOR] ?
-			  blobmsg_get_string(tb[ALERT_ACK_ACTOR]) : "ubus");
-	if (!actor[0])
-		snprintf(actor, sizeof(actor), "%s", "ubus");
+	sess = tb[ALERT_ACK_RPC_SESSION] ?
+	       blobmsg_get_string(tb[ALERT_ACK_RPC_SESSION]) :
+	       (tb[ALERT_ACK_SESSION] ?
+		blobmsg_get_string(tb[ALERT_ACK_SESSION]) : NULL);
+	if (!zaudit_resolve_actor(sess,
+				  tb[ALERT_ACK_ACTOR] ?
+				  blobmsg_get_string(tb[ALERT_ACK_ACTOR]) : NULL,
+				  actor, sizeof(actor))) {
+		blob_buf_init(&g_bb, 0);
+		blobmsg_add_u8(&g_bb, "ok", 0);
+		blobmsg_add_string(&g_bb, "error", "invalid session");
+		return ubus_send_reply(ctx, req, g_bb.head);
+	}
 	if (!ack_all && !id) {
 		blob_buf_init(&g_bb, 0);
 		blobmsg_add_u8(&g_bb, "ok", 0);
