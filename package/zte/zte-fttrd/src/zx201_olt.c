@@ -2578,20 +2578,103 @@ static int zx201_onu_burst_read(struct fttr_ctx *ctx, struct fttr_onu *o, uint32
 	    zx201_urx_read(ctx, ZX201_URX_MEM_ONU_INFO, base + ZX201_URX_INFO_BURST, &v) < 0)
 		return -EIO;
 	o->burst_det_pend += v >> 16;
+	o->stats_burst_det += v >> 16;
+	o->stats_burst_lost += v & 0xffffU;
 	if (raw)
 		*raw = v;
+	return 0;
+}
+
+/* As above for the BIP errors */
+static int zx201_onu_bip_read(struct fttr_ctx *ctx, struct fttr_onu *o, uint32_t *raw)
+{
+	uint32_t base = (uint32_t)o->onu_id * ZX201_URX_ONU_INFO_WORDS;
+	uint32_t v = 0;
+
+	if (zx201_urx_read(ctx, ZX201_URX_MEM_ONU_INFO, base + ZX201_URX_INFO_BIP, &v) < 0)
+		return -EIO;
+	o->stats_bip += v;
+	if (raw)
+		*raw = v;
+	return 0;
+}
+
+int zx201_olt_onu_stats(struct fttr_ctx *ctx, unsigned int id,
+			struct zx201_onu_stats *stats)
+{
+	struct zx201_onu_stats s = {};
+	uint32_t hdr = 0, base;
+	struct fttr_onu *o;
+	const struct {
+		uint32_t word;
+		uint32_t *val;
+	} rx[] = {
+		{ ZX201_URX_INFO_PLOAM_VLD, &s.up_ploam_valid },
+		{ ZX201_URX_INFO_PLOAM_ERR, &s.up_ploam_errors },
+		{ ZX201_URX_INFO_PLOAM_FULL, &s.up_ploam_fifo_full },
+		{ ZX201_URX_INFO_FEC_ERR_BLK, &s.up_fec_error_blocks },
+		{ ZX201_URX_INFO_FEC_ERR_BIT, &s.up_fec_error_bits },
+		{ ZX201_URX_INFO_FEC_COR_BLK, &s.up_fec_corrected_blocks },
+		{ ZX201_URX_INFO_FEC_BLK, &s.up_fec_code_blocks },
+		{ ZX201_URX_INFO_GEM_HDR, &hdr },
+		{ ZX201_URX_INFO_GEM_BYTES, &s.up_gem_bytes },
+	};
+
+	if (id >= FTTR_MAX_ONUS)
+		return -EINVAL;
+	if (!ctx->cfg.enabled || !ctx->hw_ready || !ctx->laser_on)
+		return -ENETDOWN;
+	if (!ctx->urx_ind_ok)
+		return -EOPNOTSUPP;
+	o = &ctx->onus[id];
+	if (!o->present || !o->online)
+		return -ENOENT;
+
+	base = (uint32_t)o->onu_id * ZX201_URX_ONU_INFO_WORDS;
+	for (size_t i = 0; i < sizeof(rx) / sizeof(rx[0]); i++) {
+		if (zx201_urx_read(ctx, ZX201_URX_MEM_ONU_INFO, base + rx[i].word, rx[i].val) < 0)
+			return -EIO;
+	}
+	s.up_gem_ocg = hdr & 0xffffU;
+	s.up_gem_ogsl = hdr >> 16;
+
+	base = (uint32_t)o->onu_id * 2U;
+	if (zx201_ind_read1(ctx, ZX201_REG_DTX_IND_CMD, ZX201_REG_DTX_IND_STA,
+			    ZX201_REG_DTX_IND_DATA0, ZX201_DTX_MEM_ONU, base,
+			    &s.down_gem_frames) < 0 ||
+	    zx201_ind_read1(ctx, ZX201_REG_DTX_IND_CMD, ZX201_REG_DTX_IND_STA,
+			    ZX201_REG_DTX_IND_DATA0, ZX201_DTX_MEM_ONU, base + 1U,
+			    &s.down_payload_bytes) < 0)
+		return -EIO;
+
+	/* The poll reads these too: return what it has seen since the last call */
+	if (zx201_onu_burst_read(ctx, o, NULL) < 0 || zx201_onu_bip_read(ctx, o, NULL) < 0)
+		return -EIO;
+	s.up_burst_detected = o->stats_burst_det;
+	s.up_burst_lost = o->stats_burst_lost;
+	s.up_bip_errors = o->stats_bip;
+	o->stats_burst_det = 0;
+	o->stats_burst_lost = 0;
+	o->stats_bip = 0;
+
+	*stats = s;
 	return 0;
 }
 
 /* Registered: count from here on, drop what ranging left */
 static void zx201_onu_burst_reset(struct fttr_ctx *ctx, struct fttr_onu *o)
 {
-	if (ctx->dba_hw)
+	if (ctx->urx_ind_ok) {
 		(void)zx201_onu_burst_read(ctx, o, NULL);
+		(void)zx201_onu_bip_read(ctx, o, NULL);
+	}
 	o->burst_valid = false;
 	o->burst_det_pend = 0;
 	o->burst_det_delta = 0;
 	o->burst_det_o5 = 0;
+	o->stats_burst_det = 0;
+	o->stats_burst_lost = 0;
+	o->stats_bip = 0;
 }
 
 /* Once per poll, before zx201_dba_poll(), whose watchdog uses the counts */
@@ -2620,7 +2703,7 @@ static void zx201_drift_dump(struct fttr_ctx *ctx, struct fttr_onu *o,
 
 	(void)zx201_urx_read(ctx, ZX201_URX_MEM_ONU_INFO, base + ZX201_URX_INFO_DRIFT_DOW, &dow);
 	(void)zx201_onu_burst_read(ctx, o, &burst);
-	(void)zx201_urx_read(ctx, ZX201_URX_MEM_ONU_INFO, base + ZX201_URX_INFO_BIP, &bip);
+	(void)zx201_onu_bip_read(ctx, o, &bip);
 	(void)zx201_urx_read(ctx, ZX201_URX_MEM_ONU_ALARM, o->onu_id, &alm);
 	fprintf(stderr, "zte-fttrd: drift onu=%u t=%lld pos=0x%08x neg=0x%08x dow=0x%08x burst=0x%08x bip=%u alm=0x%02x eqd=%u\n",
 		o->onu_id, (long long)fttr_mono_ms(), pos, neg, dow, burst, bip,
