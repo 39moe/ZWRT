@@ -76,6 +76,22 @@ static_assert(sizeof(struct zte_npu_audit_op_req) == 128,
 
 #define ZAUDIT_EXPORT_MAX_LINES	512U
 #define ZAUDIT_EXPORT_LINE_LEN	512U
+#define ZAUDIT_ALERT_FILE	"/etc/zte-audit/alerts.zba"
+#define ZAUDIT_ALERT_TMP	"/etc/zte-audit/.alerts.zba.tmp"
+#define ZAUDIT_ALERT_MAGIC	0x31414c5aU /* "ZLA1" */
+#define ZAUDIT_ALERT_VERSION	1U
+#define ZAUDIT_MAX_ALERTS	96U
+#define ZAUDIT_ALERT_SOURCE_LEN	32U
+#define ZAUDIT_ALERT_TARGET_LEN	64U
+#define ZAUDIT_ALERT_MSG_LEN	160U
+#define ZAUDIT_ALERT_ACTOR_LEN	32U
+#define ZAUDIT_ALERT_HEALTH_SLOTS	4U
+#define ZAUDIT_LOG_STORE_FILE	"/etc/zte-audit/logs.zba"
+#define ZAUDIT_LOG_STORE_TMP	"/etc/zte-audit/.logs.zba.tmp"
+#define ZAUDIT_LOG_STORE_MAGIC	0x314c4c5aU /* "ZLL1" */
+#define ZAUDIT_LOG_STORE_VERSION 1U
+#define ZAUDIT_WEBHOOK_QUEUE_MAX	4U
+#define ZAUDIT_WEBHOOK_PAYLOAD_LEN	1536U
 #define ZAUDIT_METRICS_MAX_BYTES 16384U
 #define ZAUDIT_ALERT_MIN_SILENCE 30U
 #define ZAUDIT_ALERT_MAX_SILENCE 3600U
@@ -165,6 +181,41 @@ struct zaudit_rule_stats_hdr {
 	uint32_t count;
 	uint32_t crc32;
 	uint64_t saved_ts;
+};
+
+struct zaudit_alert_event {
+	uint32_t id;
+	uint8_t  severity;
+	uint8_t  state;		/* 0 = active, 1 = acknowledged */
+	uint8_t  kind;		/* 0 = rule, 1 = admission, 2 = engine health */
+	uint8_t  reserved;
+	uint64_t first_ts;
+	uint64_t last_ts;
+	uint64_t ack_ts;
+	uint32_t count;
+	char     source[ZAUDIT_ALERT_SOURCE_LEN];
+	char     target[ZAUDIT_ALERT_TARGET_LEN];
+	char     message[ZAUDIT_ALERT_MSG_LEN];
+	char     ack_actor[ZAUDIT_ALERT_ACTOR_LEN];
+};
+
+struct zaudit_alert_store_hdr {
+	uint32_t magic;
+	uint32_t version;
+	uint32_t count;
+	uint32_t crc32;
+	uint64_t saved_ts;
+	uint32_t next_id;
+	uint32_t reserved;
+};
+
+struct zaudit_log_store_hdr {
+	uint32_t magic;
+	uint32_t version;
+	uint32_t count;
+	uint32_t crc32;
+	uint64_t saved_ts;
+	uint64_t next_seq;
 };
 
 static_assert(sizeof(struct zaudit_rule_stat_disk) == 128,
@@ -276,6 +327,20 @@ static uint64_t g_persist_saved_ts;
 static uint64_t g_last_drain_ts;
 static uint64_t g_last_reload_ts;
 static uint64_t g_start_mono;
+static struct zaudit_alert_event g_alerts[ZAUDIT_MAX_ALERTS];
+static uint32_t g_alert_event_count;
+static uint32_t g_alert_next_id = 1U;
+static bool g_alert_dirty;
+static uint64_t g_alert_store_errors;
+static uint64_t g_log_store_errors;
+static uint64_t g_webhook_dropped;
+static char g_webhook_queue[ZAUDIT_WEBHOOK_QUEUE_MAX][ZAUDIT_WEBHOOK_PAYLOAD_LEN];
+static uint32_t g_webhook_queue_count;
+static struct uloop_timeout g_webhook_timer;
+static uint64_t g_health_mono[ZAUDIT_ALERT_HEALTH_SLOTS];
+static uint64_t g_seen_dropped_ring;
+static uint64_t g_seen_quic_skips;
+static bool g_health_stats_seeded;
 
 static uint64_t zaudit_mono_sec(void)
 {
@@ -302,6 +367,8 @@ static struct zaudit_log_entry g_logs[ZAUDIT_MAX_LOGS];
 static uint32_t g_log_head;
 static uint32_t g_log_count;
 static uint64_t g_log_seq;
+static bool g_logs_dirty;
+static bool zaudit_log_store_save(void);
 
 static uint64_t g_alert_emitted;
 static uint64_t g_alert_suppressed;
@@ -494,6 +561,7 @@ static void zaudit_log_v(uint8_t level, uint8_t kind, const char *fmt,
 	g_log_head = (g_log_head + 1U) % ZAUDIT_MAX_LOGS;
 	if (g_log_count < ZAUDIT_MAX_LOGS)
 		g_log_count++;
+	g_logs_dirty = true;
 
 	/* Bounded one-line trace for logread / procd stderr capture */
 	fprintf(stderr, "zte-auditd: [%s%s] %s\n",
@@ -528,6 +596,428 @@ static void zaudit_admin_log(const char *op, const char *fmt, ...)
 
 		g_logs[idx].kind = 1U;
 	}
+	if (g_cfg.persist)
+		(void)zaudit_log_store_save();
+}
+
+/* Admin operation audit trail with an explicit actor identity. */
+static void zaudit_admin_log_actor(const char *actor, const char *op,
+				   const char *fmt, ...)
+{
+	char buf[ZAUDIT_LOG_MSG_LEN];
+	char who[ZAUDIT_ALERT_ACTOR_LEN];
+	va_list ap;
+	size_t n = 0;
+
+	va_start(ap, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, ap);
+	va_end(ap);
+	buf[sizeof(buf) - 1] = '\0';
+	if (actor) {
+		while (actor[n] && n + 1U < sizeof(who)) {
+			unsigned char c = (unsigned char)actor[n];
+
+			who[n] = (c >= 0x20U && c < 0x7fU) ? (char)c : '_';
+			n++;
+		}
+	}
+	if (!n) {
+		snprintf(who, sizeof(who), "unknown");
+		n = strlen(who);
+	}
+	who[n] = '\0';
+	g_admin_ops++;
+	zaudit_log(ZAUDIT_LOG_NOTICE,
+		   "操作审计 actor=%s op=%s %s", who, op, buf);
+	{
+		uint32_t idx = (g_log_head + ZAUDIT_MAX_LOGS - 1U) %
+			       ZAUDIT_MAX_LOGS;
+
+		g_logs[idx].kind = 1U;
+	}
+	if (g_cfg.persist)
+		(void)zaudit_log_store_save();
+}
+
+/* ------------------------------------------------------------------ */
+/* Alert event store: bounded, CRC-protected, power-cut-safe snapshot   */
+/* ------------------------------------------------------------------ */
+
+static void zaudit_alert_copy(char *dst, size_t dst_sz, const char *src)
+{
+	size_t n = 0;
+
+	if (!dst_sz)
+		return;
+	if (src) {
+		while (src[n] && n + 1U < dst_sz) {
+			unsigned char c = (unsigned char)src[n];
+
+			if (c < 0x20U || c == 0x7fU)
+				c = ' ';
+			dst[n++] = (char)c;
+		}
+		if (src[n] && n > 0U) {
+			while (n > 0U &&
+			       ((unsigned char)dst[n - 1U] & 0xc0U) == 0x80U)
+				n--;
+			if (n > 0U &&
+			    ((unsigned char)dst[n - 1U] & 0xe0U) == 0xc0U)
+				n--;
+			else if (n > 0U &&
+				 ((unsigned char)dst[n - 1U] & 0xf0U) == 0xe0U)
+				n--;
+			else if (n > 0U &&
+				 ((unsigned char)dst[n - 1U] & 0xf8U) == 0xf0U)
+				n--;
+		}
+	}
+	dst[n] = '\0';
+}
+
+static uint32_t zaudit_alert_active_count(void)
+{
+	uint32_t active = 0;
+
+	for (uint32_t i = 0; i < g_alert_event_count; i++)
+		if (g_alerts[i].state == 0U)
+			active++;
+	return active;
+}
+
+static bool zaudit_alert_store_save(void)
+{
+	struct zaudit_alert_store_hdr hdr;
+	uint32_t crc_state = 0xffffffffU;
+	int fd, dir_fd;
+
+	if (mkdir(ZAUDIT_PERSIST_DIR, 0700) != 0 && errno != EEXIST) {
+		g_alert_store_errors++;
+		return false;
+	}
+	if (g_alert_event_count)
+		crc_state = zaudit_crc32_update(crc_state, g_alerts,
+						(size_t)g_alert_event_count *
+						sizeof(g_alerts[0]));
+	memset(&hdr, 0, sizeof(hdr));
+	hdr.magic = ZAUDIT_ALERT_MAGIC;
+	hdr.version = ZAUDIT_ALERT_VERSION;
+	hdr.count = g_alert_event_count;
+	hdr.crc32 = g_alert_event_count ? ~crc_state : 0U;
+	hdr.saved_ts = (uint64_t)time(NULL);
+	hdr.next_id = g_alert_next_id;
+
+	fd = open(ZAUDIT_ALERT_TMP,
+		  O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (fd < 0) {
+		g_alert_store_errors++;
+		return false;
+	}
+	if (!zaudit_write_full(fd, &hdr, sizeof(hdr)) ||
+	    (g_alert_event_count &&
+	     !zaudit_write_full(fd, g_alerts,
+				(size_t)g_alert_event_count *
+				sizeof(g_alerts[0])))) {
+		int e = errno ? errno : EIO;
+
+		close(fd);
+		unlink(ZAUDIT_ALERT_TMP);
+		g_alert_store_errors++;
+		zaudit_log(ZAUDIT_LOG_WARN, "告警历史写入失败: %s",
+			   strerror(e));
+		return false;
+	}
+	if (fsync(fd) != 0) {
+		int e = errno;
+
+		close(fd);
+		unlink(ZAUDIT_ALERT_TMP);
+		g_alert_store_errors++;
+		zaudit_log(ZAUDIT_LOG_WARN, "告警历史 fsync 失败: %s",
+			   strerror(e));
+		return false;
+	}
+	close(fd);
+	if (rename(ZAUDIT_ALERT_TMP, ZAUDIT_ALERT_FILE) != 0) {
+		int e = errno;
+
+		unlink(ZAUDIT_ALERT_TMP);
+		g_alert_store_errors++;
+		zaudit_log(ZAUDIT_LOG_WARN, "告警历史替换失败: %s",
+			   strerror(e));
+		return false;
+	}
+	dir_fd = open(ZAUDIT_PERSIST_DIR, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (dir_fd >= 0) {
+		(void)fsync(dir_fd);
+		close(dir_fd);
+	}
+	g_alert_dirty = false;
+	return true;
+}
+
+static void zaudit_alert_store_load(void)
+{
+	struct zaudit_alert_store_hdr hdr;
+	struct stat st;
+	size_t body_bytes;
+	uint32_t crc_state = 0xffffffffU;
+	int fd;
+
+	if (!g_cfg.enabled)
+		return;
+	fd = open(ZAUDIT_ALERT_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (fd < 0)
+		return;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+	    st.st_size < (off_t)sizeof(hdr) ||
+	    st.st_size > (off_t)(sizeof(hdr) + sizeof(g_alerts))) {
+		close(fd);
+		zaudit_log(ZAUDIT_LOG_WARN, "忽略告警历史快照: 大小异常");
+		return;
+	}
+	if (!zaudit_read_full(fd, &hdr, sizeof(hdr)) ||
+	    hdr.magic != ZAUDIT_ALERT_MAGIC ||
+	    hdr.version != ZAUDIT_ALERT_VERSION ||
+	    hdr.count > ZAUDIT_MAX_ALERTS) {
+		close(fd);
+		zaudit_log(ZAUDIT_LOG_WARN, "忽略告警历史快照: 文件头不匹配");
+		return;
+	}
+	body_bytes = (size_t)hdr.count * sizeof(g_alerts[0]);
+	if ((off_t)(sizeof(hdr) + body_bytes) != st.st_size) {
+		close(fd);
+		zaudit_log(ZAUDIT_LOG_WARN, "忽略告警历史快照: 长度不一致");
+		return;
+	}
+	if (hdr.count) {
+		if (!zaudit_read_full(fd, g_alerts, body_bytes)) {
+			close(fd);
+			zaudit_log(ZAUDIT_LOG_WARN, "读取告警历史快照失败");
+			return;
+		}
+		crc_state = zaudit_crc32_update(crc_state, g_alerts, body_bytes);
+		if (~crc_state != hdr.crc32) {
+			close(fd);
+			memset(g_alerts, 0, sizeof(g_alerts));
+			g_alert_event_count = 0;
+			zaudit_log(ZAUDIT_LOG_WARN,
+				   "告警历史快照 CRC 校验失败，已忽略");
+			return;
+		}
+	}
+	close(fd);
+	g_alert_event_count = hdr.count;
+	g_alert_next_id = hdr.next_id ? hdr.next_id : 1U;
+	for (uint32_t i = 0; i < g_alert_event_count; i++) {
+		struct zaudit_alert_event *ev = &g_alerts[i];
+
+		ev->source[sizeof(ev->source) - 1U] = '\0';
+		ev->target[sizeof(ev->target) - 1U] = '\0';
+		ev->message[sizeof(ev->message) - 1U] = '\0';
+		ev->ack_actor[sizeof(ev->ack_actor) - 1U] = '\0';
+		if (ev->id >= g_alert_next_id)
+			g_alert_next_id = ev->id + 1U;
+	}
+	g_alert_dirty = false;
+}
+
+static bool zaudit_log_store_save(void)
+{
+	struct zaudit_log_store_hdr hdr;
+	struct zaudit_log_entry entries[ZAUDIT_MAX_LOGS];
+	uint32_t crc_state = 0xffffffffU;
+	int fd, dir_fd;
+
+	if (!g_cfg.persist)
+		return false;
+	if (mkdir(ZAUDIT_PERSIST_DIR, 0700) != 0 && errno != EEXIST) {
+		g_log_store_errors++;
+		return false;
+	}
+	for (uint32_t i = 0; i < g_log_count; i++) {
+		uint32_t pos = (g_log_head + ZAUDIT_MAX_LOGS - g_log_count + i) %
+			       ZAUDIT_MAX_LOGS;
+
+		entries[i] = g_logs[pos];
+	}
+	if (g_log_count)
+		crc_state = zaudit_crc32_update(crc_state, entries,
+						(size_t)g_log_count *
+						sizeof(entries[0]));
+	memset(&hdr, 0, sizeof(hdr));
+	hdr.magic = ZAUDIT_LOG_STORE_MAGIC;
+	hdr.version = ZAUDIT_LOG_STORE_VERSION;
+	hdr.count = g_log_count;
+	hdr.crc32 = g_log_count ? ~crc_state : 0U;
+	hdr.saved_ts = (uint64_t)time(NULL);
+	hdr.next_seq = g_log_seq + 1U;
+
+	fd = open(ZAUDIT_LOG_STORE_TMP,
+		  O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (fd < 0) {
+		g_log_store_errors++;
+		return false;
+	}
+	if (!zaudit_write_full(fd, &hdr, sizeof(hdr)) ||
+	    (g_log_count &&
+	     !zaudit_write_full(fd, entries,
+				(size_t)g_log_count * sizeof(entries[0])))) {
+		close(fd);
+		unlink(ZAUDIT_LOG_STORE_TMP);
+		g_log_store_errors++;
+		return false;
+	}
+	if (fsync(fd) != 0) {
+		close(fd);
+		unlink(ZAUDIT_LOG_STORE_TMP);
+		g_log_store_errors++;
+		return false;
+	}
+	close(fd);
+	if (rename(ZAUDIT_LOG_STORE_TMP, ZAUDIT_LOG_STORE_FILE) != 0) {
+		unlink(ZAUDIT_LOG_STORE_TMP);
+		g_log_store_errors++;
+		return false;
+	}
+	dir_fd = open(ZAUDIT_PERSIST_DIR, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (dir_fd >= 0) {
+		(void)fsync(dir_fd);
+		close(dir_fd);
+	}
+	g_logs_dirty = false;
+	return true;
+}
+
+static void zaudit_log_store_load(void)
+{
+	struct zaudit_log_store_hdr hdr;
+	struct zaudit_log_entry entries[ZAUDIT_MAX_LOGS];
+	struct stat st;
+	size_t body_bytes;
+	uint32_t crc_state = 0xffffffffU;
+	int fd;
+
+	if (!g_cfg.persist)
+		return;
+	fd = open(ZAUDIT_LOG_STORE_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (fd < 0)
+		return;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+	    st.st_size < (off_t)sizeof(hdr) ||
+	    st.st_size > (off_t)(sizeof(hdr) + sizeof(entries))) {
+		close(fd);
+		return;
+	}
+	if (!zaudit_read_full(fd, &hdr, sizeof(hdr)) ||
+	    hdr.magic != ZAUDIT_LOG_STORE_MAGIC ||
+	    hdr.version != ZAUDIT_LOG_STORE_VERSION ||
+	    hdr.count > ZAUDIT_MAX_LOGS) {
+		close(fd);
+		zaudit_log(ZAUDIT_LOG_WARN, "忽略操作日志快照: 文件头不匹配");
+		return;
+	}
+	body_bytes = (size_t)hdr.count * sizeof(entries[0]);
+	if ((off_t)(sizeof(hdr) + body_bytes) != st.st_size) {
+		close(fd);
+		return;
+	}
+	if (hdr.count) {
+		if (!zaudit_read_full(fd, entries, body_bytes)) {
+			close(fd);
+			return;
+		}
+		crc_state = zaudit_crc32_update(crc_state, entries, body_bytes);
+		if (~crc_state != hdr.crc32) {
+			close(fd);
+			zaudit_log(ZAUDIT_LOG_WARN,
+				   "操作日志快照 CRC 校验失败，已忽略");
+			return;
+		}
+	}
+	close(fd);
+	memset(g_logs, 0, sizeof(g_logs));
+	g_log_head = 0;
+	g_log_count = 0;
+	for (uint32_t i = 0; i < hdr.count; i++) {
+		g_logs[i] = entries[i];
+		g_logs[i].msg[sizeof(g_logs[i].msg) - 1U] = '\0';
+		g_log_count++;
+	}
+	g_log_head = g_log_count % ZAUDIT_MAX_LOGS;
+	g_log_seq = hdr.next_seq ? hdr.next_seq - 1U : g_log_count;
+	g_logs_dirty = false;
+	zaudit_log(ZAUDIT_LOG_NOTICE,
+		   "已从操作日志快照恢复 %u 条日志",
+		   (unsigned int)g_log_count);
+}
+
+static void zaudit_alert_record(uint8_t kind, uint8_t severity,
+				const char *source, const char *target,
+				const char *message)
+{
+	struct zaudit_alert_event *ev = NULL;
+	char src[ZAUDIT_ALERT_SOURCE_LEN], tgt[ZAUDIT_ALERT_TARGET_LEN];
+	uint64_t now = (uint64_t)time(NULL);
+	bool created = false;
+
+	/* Normalize before lookup so truncated/control strings still merge. */
+	zaudit_alert_copy(src, sizeof(src), source);
+	zaudit_alert_copy(tgt, sizeof(tgt), target);
+	/*
+	 * Rule and engine alerts are keyed by source alone so one noisy rule
+	 * cannot fill the store with per-target duplicates; admission alerts
+	 * stay per target so each endpoint is tracked independently.
+	 */
+	for (uint32_t i = 0; i < g_alert_event_count; i++) {
+		if (g_alerts[i].kind == kind &&
+		    !strcmp(g_alerts[i].source, src) &&
+		    (kind != 1U || !strcmp(g_alerts[i].target, tgt))) {
+			ev = &g_alerts[i];
+			break;
+		}
+	}
+	if (!ev) {
+		if (g_alert_event_count >= ZAUDIT_MAX_ALERTS) {
+			uint32_t oldest = 0;
+
+			for (uint32_t i = 1; i < g_alert_event_count; i++)
+				if (g_alerts[i].last_ts <
+				    g_alerts[oldest].last_ts)
+					oldest = i;
+			ev = &g_alerts[oldest];
+			memset(ev, 0, sizeof(*ev));
+		} else {
+			ev = &g_alerts[g_alert_event_count++];
+			memset(ev, 0, sizeof(*ev));
+		}
+		ev->id = g_alert_next_id++;
+		if (!g_alert_next_id)
+			g_alert_next_id = 1U;
+		ev->first_ts = now;
+		ev->severity = severity;
+		ev->kind = kind;
+		ev->count = 1U;
+		created = true;
+	} else {
+		if (ev->count < UINT32_MAX)
+			ev->count++;
+		if (severity > ev->severity)
+			ev->severity = severity;
+		if (ev->state != 0U) {
+			ev->state = 0U;
+			ev->ack_ts = 0;
+			ev->ack_actor[0] = '\0';
+			created = true;
+		}
+	}
+	ev->last_ts = now;
+	zaudit_alert_copy(ev->source, sizeof(ev->source), src);
+	zaudit_alert_copy(ev->target, sizeof(ev->target), tgt);
+	zaudit_alert_copy(ev->message, sizeof(ev->message), message);
+	g_alert_dirty = true;
+	if (created)
+		(void)zaudit_alert_store_save();
 }
 
 static const char *zaudit_rule_field_name(uint8_t field)
@@ -994,6 +1484,53 @@ fail:
 	return false;
 }
 
+static void zaudit_webhook_retry_cb(struct uloop_timeout *t)
+{
+	uint64_t now_mono = zaudit_mono_sec();
+
+	if (!g_webhook_queue_count)
+		return;
+	if (g_webhook_backoff_until > now_mono) {
+		uloop_timeout_set(t, (int)((g_webhook_backoff_until -
+					    now_mono) * 1000U + 100U));
+		return;
+	}
+	if (zaudit_webhook_post(g_webhook_queue[0])) {
+		if (g_webhook_queue_count > 1U) {
+			memmove(g_webhook_queue[0], g_webhook_queue[1],
+				(size_t)(g_webhook_queue_count - 1U) *
+				ZAUDIT_WEBHOOK_PAYLOAD_LEN);
+		}
+		g_webhook_queue_count--;
+		if (g_webhook_queue_count)
+			uloop_timeout_set(t, 2000);
+		return;
+	}
+	uloop_timeout_set(t, 10000);
+}
+
+/*
+ * Queue failed webhook payloads with bounded memory; delivery is retried
+ * from the uloop timer so a dead collector cannot stall the audit path.
+ */
+static void zaudit_webhook_deliver(const char *payload)
+{
+	if (!g_cfg.webhook_enable)
+		return;
+	if (!g_webhook_queue_count && zaudit_webhook_post(payload))
+		return;
+	if (g_webhook_queue_count >= ZAUDIT_WEBHOOK_QUEUE_MAX) {
+		g_webhook_dropped++;
+		g_webhook_errors++;
+		return;
+	}
+	snprintf(g_webhook_queue[g_webhook_queue_count],
+		 ZAUDIT_WEBHOOK_PAYLOAD_LEN, "%s", payload);
+	g_webhook_queue_count++;
+	g_webhook_timer.cb = zaudit_webhook_retry_cb;
+	uloop_timeout_set(&g_webhook_timer, 5000);
+}
+
 static uint8_t zaudit_syslog_prio(uint8_t severity)
 {
 	if (severity >= 2U)
@@ -1008,22 +1545,20 @@ static uint8_t zaudit_syslog_prio(uint8_t severity)
  * alert_silence_sec so a busy rule cannot flood a collector.
  */
 static void zaudit_alert_emit(uint64_t *last_mono, uint8_t severity,
-			       const char *rule_name, const char *field,
-			       const char *value, const char *target,
-			       const char *mac_s, const char *proto,
-			       uint32_t hits)
+			       uint8_t kind, const char *rule_name,
+			       const char *field, const char *value,
+			       const char *target, const char *mac_s,
+			       const char *proto, uint32_t hits)
 {
 	static char esc_name[96], esc_field[64], esc_val[160], esc_target[256];
 	static char esc_dev[96], esc_site[96], esc_mac[32], esc_proto[32];
 	static char payload[1536], text[320];
+	static char rec_msg[ZAUDIT_ALERT_MSG_LEN];
+	static char rec_target[ZAUDIT_ALERT_TARGET_LEN];
 	uint64_t now = (uint64_t)time(NULL);
 	uint64_t mono = zaudit_mono_sec();
 	size_t off = 0;
 
-	if (severity < g_cfg.alert_min_severity)
-		return;
-	if (!g_cfg.syslog_enable && !g_cfg.webhook_enable)
-		return;
 	if (last_mono && *last_mono &&
 	    mono < *last_mono + g_cfg.alert_silence_sec) {
 		g_alert_suppressed++;
@@ -1032,6 +1567,20 @@ static void zaudit_alert_emit(uint64_t *last_mono, uint8_t severity,
 	if (last_mono)
 		*last_mono = mono;
 	g_last_alert_ts = now;
+
+	snprintf(rec_target, sizeof(rec_target), "%s",
+		 target && target[0] ? target : (mac_s && mac_s[0] ? mac_s : "-"));
+	snprintf(rec_msg, sizeof(rec_msg),
+		 "%s=%s target=%s mac=%s proto=%s hits=%u",
+		 field ? field : "-", value ? value : "-",
+		 target && target[0] ? target : "-",
+		 mac_s && mac_s[0] ? mac_s : "-",
+		 proto && proto[0] ? proto : "-", (unsigned int)hits);
+	zaudit_alert_record(kind, severity, rule_name, rec_target, rec_msg);
+
+	if (severity < g_cfg.alert_min_severity ||
+	    (!g_cfg.syslog_enable && !g_cfg.webhook_enable))
+		return;
 
 	zaudit_json_escape(rule_name, esc_name, sizeof(esc_name));
 	zaudit_json_escape(field, esc_field, sizeof(esc_field));
@@ -1065,7 +1614,60 @@ static void zaudit_alert_emit(uint64_t *last_mono, uint8_t severity,
 					 g_cfg.syslog_json ? payload : text,
 					 g_cfg.syslog_json);
 	if (g_cfg.webhook_enable)
-		(void)zaudit_webhook_post(payload);
+		zaudit_webhook_deliver(payload);
+}
+
+/*
+ * Proactive engine-health alerts (ring overflow, persistence failures,
+ * drain errors, QUIC budget throttling). Silenced by alert_silence_sec and
+ * recorded in the same alert history as rule and admission events.
+ */
+static void zaudit_health_alert(uint8_t slot, uint8_t severity,
+				const char *component, const char *message)
+{
+	static char esc_dev[96], esc_site[96], esc_msg[320], esc_comp[64];
+	static char payload[1024], text[320];
+	uint64_t now = (uint64_t)time(NULL);
+	uint64_t mono = zaudit_mono_sec();
+	size_t off = 0;
+
+	if (slot < ZAUDIT_ALERT_HEALTH_SLOTS) {
+		if (g_health_mono[slot] &&
+		    mono < g_health_mono[slot] + g_cfg.alert_silence_sec) {
+			g_alert_suppressed++;
+			return;
+		}
+		g_health_mono[slot] = mono;
+	}
+	g_last_alert_ts = now;
+	zaudit_alert_record(2U, severity, component, "-", message);
+	if (severity < g_cfg.alert_min_severity ||
+	    (!g_cfg.syslog_enable && !g_cfg.webhook_enable))
+		return;
+
+	zaudit_json_escape(g_cfg.device_id, esc_dev, sizeof(esc_dev));
+	zaudit_json_escape(g_cfg.site_id, esc_site, sizeof(esc_site));
+	zaudit_json_escape(message, esc_msg, sizeof(esc_msg));
+	zaudit_json_escape(component, esc_comp, sizeof(esc_comp));
+	if (!zaudit_append(payload, sizeof(payload), &off,
+			   "{\"kind\":\"engine_alert\",\"ts\":%" PRIu64 "," 
+			   "\"device\":\"%s\",\"site\":\"%s\",\"severity\":\"%s\","
+			   "\"component\":\"%s\",\"message\":\"%s\"}",
+			   now, esc_dev, esc_site,
+			   zaudit_rule_severity_name(severity), esc_comp,
+			   esc_msg)) {
+		g_alert_suppressed++;
+		return;
+	}
+	snprintf(text, sizeof(text), "component=%s severity=%s message=%s",
+		 component, zaudit_rule_severity_name(severity), message);
+	g_alert_emitted++;
+	if (g_cfg.syslog_enable)
+		(void)zaudit_syslog_send(zaudit_syslog_prio(severity),
+					 g_cfg.syslog_json ? payload : text,
+					 g_cfg.syslog_json);
+	if (g_cfg.webhook_enable)
+		zaudit_webhook_deliver(payload);
 }
 
 /* Build bounded JSONL (records or operation/trace logs) for export RPC. */
@@ -1256,19 +1858,32 @@ static size_t zaudit_metrics_text(char *out, size_t out_sz)
 		      "%s_syslog_errors_total %" PRIu64 "\n"
 		      "# TYPE zte_audit_webhook_errors_total counter\n"
 		      "%s_webhook_errors_total %" PRIu64 "\n"
+		      "# TYPE zte_audit_webhook_dropped_total counter\n"
+		      "%s_webhook_dropped_total %" PRIu64 "\n"
+		      "# TYPE zte_audit_webhook_pending gauge\n"
+		      "%s_webhook_pending %u\n"
 		      "# TYPE zte_audit_persist_errors_total counter\n"
 		      "%s_persist_errors_total %" PRIu64 "\n"
 		      "# TYPE zte_audit_drain_errors_total counter\n"
 		      "%s_drain_errors_total %" PRIu64 "\n"
 		      "# TYPE zte_audit_dropped_ring_total counter\n"
 		      "%s_dropped_ring_total %" PRIu64 "\n"
+		      "# TYPE zte_audit_alerts_active gauge\n"
+		      "%s_alerts_active %u\n"
+		      "# TYPE zte_audit_alerts_total gauge\n"
+		      "%s_alerts_total %u\n"
+		      "# TYPE zte_audit_alert_store_errors_total counter\n"
+		      "%s_alert_store_errors_total %" PRIu64 "\n"
 		      "# TYPE zte_audit_uptime_seconds gauge\n"
 		      "%s_uptime_seconds %" PRIu64 "\n",
 		      lbl, g_alert_emitted, lbl, g_alert_suppressed, lbl,
 		      g_syslog_errors, lbl, g_webhook_errors, lbl,
+		      g_webhook_dropped, lbl,
+		      (unsigned int)g_webhook_queue_count, lbl,
 		      g_persist_errors, lbl, g_drain_errors, lbl,
 		      (uint64_t)kst.dropped_ring, lbl,
-		      zaudit_uptime_sec());
+		      zaudit_alert_active_count(), lbl, g_alert_event_count,
+		      lbl, g_alert_store_errors, lbl, zaudit_uptime_sec());
 	return off;
 }
 
@@ -1644,8 +2259,8 @@ static void zaudit_eval_rules(const struct zaudit_entry *e, uint32_t add_hits)
 				   zaudit_l7_name(e->l7proto, e->flags),
 				   mac_s, (unsigned int)add_hits);
 			r->last_log_ts = mono;
-			zaudit_alert_emit(&r->last_alert_mono, r->severity, r->name,
-					  zaudit_rule_field_name(r->field),
+			zaudit_alert_emit(&r->last_alert_mono, r->severity, 0U,
+					  r->name, zaudit_rule_field_name(r->field),
 					  r->value,
 					  target[0] ? target :
 					  (e->host[0] ? e->host : "-"),
@@ -2103,7 +2718,7 @@ static void zaudit_admission_observe(struct zaudit_client *c,
 		   state == 1U ? "拒绝名单终端" : "未登记终端",
 		   hname, mac_s, e->host[0] ? e->host : "-");
 	zaudit_alert_emit(&g_alert_admit_mono[state == 1U ? 1U : 0U],
-			  state == 1U ? 2U : 1U,
+			  state == 1U ? 2U : 1U, 1U,
 			  state == 1U ? "准入拒绝名单终端" : "未登记终端接入",
 			  "admission", zaudit_admission_state_name(state),
 			  hname, mac_s,
@@ -2328,10 +2943,14 @@ static void zaudit_drain_kernel(int fd)
 
 			g_drain_errors++;
 			if (!last_err_mono || mono >= last_err_mono + 60U) {
+				char msg[80];
+
 				zaudit_log(ZAUDIT_LOG_ERROR,
 					   "内核审计环读取失败: %s (累计 %llu 次)",
 					   strerror(e),
 					   (unsigned long long)g_drain_errors);
+				snprintf(msg, sizeof(msg), "内核审计环读取失败: %s", strerror(e));
+				zaudit_health_alert(2U, 2U, "kernel_drain", msg);
 				last_err_mono = mono;
 			}
 			break;
@@ -2343,6 +2962,40 @@ static void zaudit_drain_kernel(int fd)
 		    req.cursor_seq >= req.write_seq)
 			break;
 	}
+	{
+		static uint64_t last_stat_mono;
+		struct zte_npu_audit_op_req sr;
+		uint64_t mono_now = zaudit_mono_sec();
+
+		if (last_stat_mono && mono_now < last_stat_mono + 30U)
+			goto drain_stats_done;
+		last_stat_mono = mono_now;
+		memset(&sr, 0, sizeof(sr));
+		sr.version = ZTE_NPU_AUDIT_VERSION;
+		sr.op = ZTE_NPU_AUDIT_OP_GET_STATUS;
+		if (ioctl(fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &sr) == 0) {
+			if (!g_health_stats_seeded) {
+				g_seen_dropped_ring = sr.dropped_ring;
+				g_seen_quic_skips = sr.quic_budget_skips;
+				g_health_stats_seeded = true;
+			}
+			if (sr.dropped_ring > g_seen_dropped_ring) {
+				g_seen_dropped_ring = sr.dropped_ring;
+				zaudit_log(ZAUDIT_LOG_WARN,
+					   "内核审计环已丢弃 %llu 条记录",
+					   (unsigned long long)sr.dropped_ring);
+				zaudit_health_alert(1U, 1U, "ring_overflow",
+						    "内核审计环溢出，已丢弃部分行为记录");
+			}
+			if (sr.quic_budget_skips > g_seen_quic_skips) {
+				g_seen_quic_skips = sr.quic_budget_skips;
+				zaudit_health_alert(3U, 0U, "quic_budget",
+						    "QUIC 首包解密达到速率预算，已跳过部分握手");
+			}
+		}
+drain_stats_done:
+		;
+	}
 	g_last_drain_ts = (uint64_t)time(NULL);
 }
 
@@ -2352,9 +3005,14 @@ static void zaudit_drain_kernel(int fd)
  */
 static void zaudit_persist_error(const char *stage, int err)
 {
+	char msg[96];
+
 	g_persist_errors++;
 	zaudit_log(ZAUDIT_LOG_ERROR, "持久化快照%s失败: %s", stage,
 		   err ? strerror(err) : "I/O 错误");
+	snprintf(msg, sizeof(msg), "持久化%s失败: %s", stage,
+		 err ? strerror(err) : "I/O 错误");
+	zaudit_health_alert(0U, 2U, "storage", msg);
 }
 
 static bool zaudit_rule_stats_save(void)
@@ -2729,6 +3387,10 @@ static void zaudit_persist_load(void)
 static void zaudit_persist_timer_cb(struct uloop_timeout *t)
 {
 	zaudit_persist_save();
+	if (g_logs_dirty)
+		(void)zaudit_log_store_save();
+	if (g_alert_dirty)
+		(void)zaudit_alert_store_save();
 	if (g_cfg.enabled && g_cfg.persist)
 		uloop_timeout_set(t, (int)(g_cfg.persist_interval_sec * 1000U));
 }
@@ -2885,6 +3547,8 @@ static int zaudit_ubus_status(struct ubus_context *ctx,
 	blobmsg_add_u64(&g_bb, "syslog_errors", g_syslog_errors);
 	blobmsg_add_u64(&g_bb, "webhook_ok", g_webhook_ok);
 	blobmsg_add_u64(&g_bb, "webhook_errors", g_webhook_errors);
+	blobmsg_add_u64(&g_bb, "webhook_dropped", g_webhook_dropped);
+	blobmsg_add_u32(&g_bb, "webhook_pending", g_webhook_queue_count);
 	blobmsg_add_u64(&g_bb, "export_calls", g_export_calls);
 	blobmsg_add_u64(&g_bb, "last_alert_ts", g_last_alert_ts);
 	blobmsg_add_u64(&g_bb, "admission_events", g_admission_events);
@@ -2892,6 +3556,10 @@ static int zaudit_ubus_status(struct ubus_context *ctx,
 	blobmsg_add_u64(&g_bb, "report_calls", g_report_calls);
 	blobmsg_add_u32(&g_bb, "admission_entries", g_admission_count);
 	blobmsg_add_u32(&g_bb, "admission_mode", g_cfg.admission_mode);
+	blobmsg_add_u32(&g_bb, "alerts_active", zaudit_alert_active_count());
+	blobmsg_add_u32(&g_bb, "alerts_total", g_alert_event_count);
+	blobmsg_add_u64(&g_bb, "alert_store_errors", g_alert_store_errors);
+	blobmsg_add_u64(&g_bb, "log_store_errors", g_log_store_errors);
 
 	return ubus_send_reply(ctx, req, g_bb.head);
 }
@@ -3715,6 +4383,10 @@ static int zaudit_ubus_summary(struct ubus_context *ctx,
 	return ubus_send_reply(ctx, req, g_bb.head);
 }
 
+static const struct blobmsg_policy g_clear_policy[] = {
+	{ .name = "actor", .type = BLOBMSG_TYPE_STRING },
+};
+
 static int zaudit_ubus_clear(struct ubus_context *ctx,
 			     struct ubus_object *obj,
 			     struct ubus_request_data *req,
@@ -3722,10 +4394,16 @@ static int zaudit_ubus_clear(struct ubus_context *ctx,
 			     struct blob_attr *msg)
 {
 	struct zte_npu_audit_op_req kreq;
+	struct blob_attr *tb[1];
+	const char *actor = "ubus";
 
 	(void)obj;
 	(void)method;
-	(void)msg;
+	memset(tb, 0, sizeof(tb));
+	if (msg && blob_len(msg) > 0)
+		blobmsg_parse(g_clear_policy, 1, tb, blob_data(msg), blob_len(msg));
+	if (tb[0])
+		actor = blobmsg_get_string(tb[0]);
 
 	if (g_ctl_ufd.fd >= 0) {
 		memset(&kreq, 0, sizeof(kreq));
@@ -3765,17 +4443,25 @@ static int zaudit_ubus_clear(struct ubus_context *ctx,
 	g_syslog_errors = 0;
 	g_webhook_ok = 0;
 	g_webhook_errors = 0;
+	g_webhook_dropped = 0;
 	g_webhook_backoff_until = 0;
 	g_export_calls = 0;
 	g_report_calls = 0;
 	g_alert_admit_mono[0] = 0;
 	g_alert_admit_mono[1] = 0;
+	memset(g_health_mono, 0, sizeof(g_health_mono));
+	g_health_stats_seeded = false;
+	g_seen_dropped_ring = 0;
+	g_seen_quic_skips = 0;
 	unlink(ZAUDIT_PERSIST_TMP);
 	unlink(ZAUDIT_PERSIST_FILE);
 	unlink(ZAUDIT_RULE_STATS_TMP);
 	unlink(ZAUDIT_RULE_STATS_FILE);
+	g_webhook_queue_count = 0;
+	uloop_timeout_cancel(&g_webhook_timer);
 	zaudit_log(ZAUDIT_LOG_NOTICE, "审计记录与规则命中统计已清空");
-	zaudit_admin_log("clear", "records/clients/domains/rule-stats/snapshots reset");
+	zaudit_admin_log_actor(actor, "clear",
+			       "records/clients/domains/rule-stats/snapshots reset");
 
 	blob_buf_init(&g_bb, 0);
 	blobmsg_add_u8(&g_bb, "ok", 1);
@@ -4675,12 +5361,141 @@ static int zaudit_ubus_report(struct ubus_context *ctx,
 	return ubus_send_reply(ctx, req, g_bb.head);
 }
 
+enum {
+	ALERT_ACK_ID,
+	ALERT_ACK_ALL,
+	ALERT_ACK_ACTOR,
+	__ALERT_ACK_MAX,
+};
+
+static const struct blobmsg_policy g_alert_ack_policy[__ALERT_ACK_MAX] = {
+	[ALERT_ACK_ID]    = { .name = "id",    .type = BLOBMSG_TYPE_INT32 },
+	[ALERT_ACK_ALL]   = { .name = "all",   .type = BLOBMSG_TYPE_BOOL },
+	[ALERT_ACK_ACTOR] = { .name = "actor", .type = BLOBMSG_TYPE_STRING },
+};
+
+static int zaudit_ubus_alerts(struct ubus_context *ctx,
+			      struct ubus_object *obj,
+			      struct ubus_request_data *req,
+			      const char *method,
+			      struct blob_attr *msg)
+{
+	void *arr;
+
+	(void)obj;
+	(void)method;
+	(void)msg;
+	blob_buf_init(&g_bb, 0);
+	blobmsg_add_u8(&g_bb, "available", 1);
+	blobmsg_add_u32(&g_bb, "capacity", ZAUDIT_MAX_ALERTS);
+	blobmsg_add_u32(&g_bb, "total", g_alert_event_count);
+	blobmsg_add_u32(&g_bb, "active", zaudit_alert_active_count());
+	blobmsg_add_u64(&g_bb, "store_errors", g_alert_store_errors);
+	arr = blobmsg_open_array(&g_bb, "alerts");
+	for (int i = (int)g_alert_event_count - 1; i >= 0; i--) {
+		const struct zaudit_alert_event *ev = &g_alerts[i];
+		void *t = blobmsg_open_table(&g_bb, NULL);
+
+		blobmsg_add_u32(&g_bb, "id", ev->id);
+		blobmsg_add_u32(&g_bb, "count", ev->count);
+		blobmsg_add_u64(&g_bb, "first_ts", ev->first_ts);
+		blobmsg_add_u64(&g_bb, "last_ts", ev->last_ts);
+		blobmsg_add_u64(&g_bb, "ack_ts", ev->ack_ts);
+		blobmsg_add_u8(&g_bb, "severity", ev->severity);
+		blobmsg_add_u8(&g_bb, "state", ev->state);
+		blobmsg_add_string(&g_bb, "kind",
+				   ev->kind == 2U ? "engine" :
+				   (ev->kind == 1U ? "admission" : "rule"));
+		blobmsg_add_string(&g_bb, "source", ev->source);
+		blobmsg_add_string(&g_bb, "target", ev->target);
+		blobmsg_add_string(&g_bb, "message", ev->message);
+		blobmsg_add_string(&g_bb, "ack_actor", ev->ack_actor);
+		blobmsg_close_table(&g_bb, t);
+	}
+	blobmsg_close_array(&g_bb, arr);
+	return ubus_send_reply(ctx, req, g_bb.head);
+}
+
+static int zaudit_ubus_alert_ack(struct ubus_context *ctx,
+				 struct ubus_object *obj,
+				 struct ubus_request_data *req,
+				 const char *method,
+				 struct blob_attr *msg)
+{
+	struct blob_attr *tb[__ALERT_ACK_MAX];
+	bool ack_all = false;
+	uint32_t id = 0, acked = 0;
+	char actor[ZAUDIT_ALERT_ACTOR_LEN];
+	uint64_t now = (uint64_t)time(NULL);
+
+	(void)obj;
+	(void)method;
+	memset(tb, 0, sizeof(tb));
+	if (msg && blob_len(msg) > 0)
+		blobmsg_parse(g_alert_ack_policy, __ALERT_ACK_MAX, tb,
+			      blob_data(msg), blob_len(msg));
+	if (tb[ALERT_ACK_ALL])
+		ack_all = blobmsg_get_bool(tb[ALERT_ACK_ALL]);
+	if (tb[ALERT_ACK_ID]) {
+		int32_t v = (int32_t)blobmsg_get_u32(tb[ALERT_ACK_ID]);
+
+		if (v > 0)
+			id = (uint32_t)v;
+	}
+	zaudit_alert_copy(actor, sizeof(actor), tb[ALERT_ACK_ACTOR] ?
+			  blobmsg_get_string(tb[ALERT_ACK_ACTOR]) : "ubus");
+	if (!actor[0])
+		snprintf(actor, sizeof(actor), "%s", "ubus");
+	if (!ack_all && !id) {
+		blob_buf_init(&g_bb, 0);
+		blobmsg_add_u8(&g_bb, "ok", 0);
+		blobmsg_add_string(&g_bb, "error", "missing alert id or all");
+		return ubus_send_reply(ctx, req, g_bb.head);
+	}
+	for (uint32_t i = 0; i < g_alert_event_count; i++) {
+		struct zaudit_alert_event *ev = &g_alerts[i];
+
+		if (ack_all ? (ev->state != 0U) : (ev->id != id))
+			continue;
+		if (!ack_all && ev->state != 0U) {
+			blob_buf_init(&g_bb, 0);
+			blobmsg_add_u8(&g_bb, "ok", 1);
+			blobmsg_add_u32(&g_bb, "acked", 0);
+			blobmsg_add_u32(&g_bb, "active",
+					zaudit_alert_active_count());
+			return ubus_send_reply(ctx, req, g_bb.head);
+		}
+		ev->state = 1U;
+		ev->ack_ts = now;
+		zaudit_alert_copy(ev->ack_actor, sizeof(ev->ack_actor),
+				  actor);
+		acked++;
+	}
+	if (!ack_all && !acked) {
+		blob_buf_init(&g_bb, 0);
+		blobmsg_add_u8(&g_bb, "ok", 0);
+		blobmsg_add_string(&g_bb, "error", "alert not found");
+		return ubus_send_reply(ctx, req, g_bb.head);
+	}
+	if (acked) {
+		(void)zaudit_alert_store_save();
+		zaudit_admin_log_actor(actor, "alert-ack",
+				       "id=%s acked=%u", ack_all ? "all" : "one",
+				       (unsigned int)acked);
+	}
+	blob_buf_init(&g_bb, 0);
+	blobmsg_add_u8(&g_bb, "ok", 1);
+	blobmsg_add_u32(&g_bb, "acked", acked);
+	blobmsg_add_u32(&g_bb, "active", zaudit_alert_active_count());
+	return ubus_send_reply(ctx, req, g_bb.head);
+}
+
 static const struct ubus_method g_ubus_methods[] = {
 	UBUS_METHOD_NOARG("status",  zaudit_ubus_status),
 	UBUS_METHOD("list",          zaudit_ubus_list, g_list_policy),
 	UBUS_METHOD_NOARG("clients", zaudit_ubus_clients),
 	UBUS_METHOD_NOARG("domains", zaudit_ubus_domains),
-	UBUS_METHOD_NOARG("clear",   zaudit_ubus_clear),
+	UBUS_METHOD("clear",         zaudit_ubus_clear, g_clear_policy),
 	UBUS_METHOD("summary",       zaudit_ubus_summary, g_summary_policy),
 	UBUS_METHOD_NOARG("reload",  zaudit_ubus_reload),
 	UBUS_METHOD_NOARG("rules",   zaudit_ubus_rules),
@@ -4690,6 +5505,8 @@ static const struct ubus_method g_ubus_methods[] = {
 	UBUS_METHOD_NOARG("inventory", zaudit_ubus_inventory),
 	UBUS_METHOD_NOARG("admission", zaudit_ubus_admission),
 	UBUS_METHOD("report", zaudit_ubus_report, g_report_policy),
+	UBUS_METHOD_NOARG("alerts", zaudit_ubus_alerts),
+	UBUS_METHOD("alert-ack", zaudit_ubus_alert_ack, g_alert_ack_policy),
 };
 
 static struct ubus_object_type g_ubus_obj_type =
@@ -4841,6 +5658,8 @@ int main(int argc, char **argv)
 	zaudit_refresh_leases();
 	zaudit_persist_load();
 	zaudit_rule_stats_load();
+	zaudit_log_store_load();
+	zaudit_alert_store_load();
 
 	uloop_init();
 
@@ -4908,6 +5727,10 @@ int main(int argc, char **argv)
 
 	zaudit_drain_kernel(g_ctl_ufd.fd);
 	zaudit_persist_save();
+	if (g_logs_dirty)
+		(void)zaudit_log_store_save();
+	if (g_alert_dirty)
+		(void)zaudit_alert_store_save();
 	(void)zaudit_apply_kernel_cfg(g_ctl_ufd.fd, true);
 
 	ubus_auto_shutdown(&g_ubus_conn);

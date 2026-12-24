@@ -1962,3 +1962,27 @@
 		background-position: 50% 0;
 	}
 }
+
+/* Alert history, scope state and empty-state actions */
+.zac-filter-state.is-scope-off {
+	opacity: 0.78;
+	border-style: dashed;
+}
+
+.zac-filter-state.is-scope-off.is-active {
+	opacity: 0.9;
+}
+
+.zac-empty-inline .zac-btn {
+	margin-top: 9px;
+}
+
+.zac-kpi-unit {
+	white-space: nowrap;
+}
+
+.zac-table td.zac-log-msg {
+	max-width: 360px;
+	white-space: normal;
+	word-break: break-word;
+}

@@ -109,7 +109,27 @@ var callAuditInventory = rpc.declare({
 var callAuditClear = rpc.declare({
 	object: 'zte.audit',
 	method: 'clear',
+	params: [ 'actor' ],
 	expect: { }
+});
+
+var callAuditAlerts = rpc.declare({
+	object: 'zte.audit',
+	method: 'alerts',
+	expect: { }
+});
+
+var callAuditAlertAck = rpc.declare({
+	object: 'zte.audit',
+	method: 'alert-ack',
+	params: [ 'id', 'all', 'actor' ],
+	expect: { }
+});
+
+var callSessionGet = rpc.declare({
+	object: 'session',
+	method: 'get',
+	expect: {}
 });
 
 var callUciCommit = rpc.declare({
@@ -205,8 +225,8 @@ var ENTERPRISE_TEXT_FIELDS = {
 	device_id: { label: '设备标识 (device_id)', hint: '写入 JSONL / Prometheus 标签，留空时守护进程使用主机名。', placeholder: '例如 sg350h-01' },
 	site_id: { label: '站点 / 分组标识 (site_id)', hint: '集中管理时区分分支/园区/客户，作为导出标签。', placeholder: '例如 branch-a' },
 	syslog_host: { label: 'Syslog 服务器地址', hint: 'IPv4 或 IPv6 数字地址（IPv6 请勿加方括号）；开启 Syslog 外发时必填。', placeholder: '192.168.1.100' },
-	webhook_url: { label: 'Webhook URL (http://)', hint: '仅支持明文 http:// 数字地址（IPv4 或 [IPv6]）+ 可选端口 + 路径，无 TLS 依赖；开启 Webhook 时必填。', placeholder: 'http://192.168.1.100:8080/audit' },
-	webhook_token: { label: 'Webhook Token (可选)', hint: '作为 X-Audit-Token 请求头发送，供接收端鉴权。', placeholder: '可选' }
+	webhook_url: { label: 'Webhook URL (http://)', hint: '仅支持明文 http:// 数字地址（IPv4 或 [IPv6]）+ 可选端口 + 路径，无 TLS 依赖；仅建议在可信管理网使用，开启 Webhook 时必填。', placeholder: 'http://192.168.1.100:8080/audit' },
+	webhook_token: { label: 'Webhook Token (可选)', hint: '作为 X-Audit-Token 请求头发送，供接收端鉴权；输入框已隐藏显示，页面不回显明文提示。', placeholder: '可选，已保存时留空或重新输入' }
 };
 
 var ALERT_SEVERITIES = [
@@ -463,7 +483,8 @@ function emptyData(status) {
 		report: null,
 		reports: {},
 		admission: null,
-		inventory: null
+		inventory: null,
+		alerts: { available: false, capacity: 96, total: 0, active: 0, alerts: [] }
 	};
 }
 
@@ -1770,6 +1791,8 @@ return view.extend({
 	lastData: null,
 	lastUpdated: null,
 	appMap: null,
+	actor: '',
+	_alertAcking: false,
 	_reqGen: 0,
 	_inFlight: false,
 	_saving: false,
@@ -1936,6 +1959,18 @@ return view.extend({
 		};
 	},
 
+	resolveActor: function() {
+		if (typeof callSessionGet !== 'function')
+			return Promise.resolve('');
+		return callSessionGet().then(function(r) {
+			var u = (r && r.values && r.values.username) ||
+				(r && r.username) || (r && r.data && r.data.username) || '';
+			return u ? String(u) : '';
+		}).catch(function() {
+			return '';
+		});
+	},
+
 	load: function() {
 		if (!document.getElementById('zaudit-css')) {
 			var link = document.createElement('link');
@@ -1954,10 +1989,12 @@ return view.extend({
 		return Promise.all([
 			L.resolveDefault(uci.load('zte_audit'), null),
 			L.resolveDefault(callAuditStatus(), { running: 0, enabled: 0 }),
-			L.resolveDefault(fs.read_direct('/tmp/run/sqm-npu-apps.json', 'json'), null)
+			L.resolveDefault(fs.read_direct('/tmp/run/sqm-npu-apps.json', 'json'), null),
+			this.resolveActor()
 		]).then(L.bind(function(res) {
 			var st = res[1] || { running: 0, enabled: 0 };
 			this.appMap = this.parseSqmApps(res[2]);
+			this.actor = res[3] || '';
 			if (!st.running)
 				return emptyData(st);
 			/* Only pull the payloads the initial module really needs. */
@@ -1985,6 +2022,7 @@ return view.extend({
 				data.reports = this.lastData.reports || data.reports;
 				data.admission = this.lastData.admission || data.admission;
 				data.inventory = this.lastData.inventory || data.inventory;
+				data.alerts = this.lastData.alerts || data.alerts;
 			}
 			var need = this.consoleNeeds();
 			var jobs = {};
@@ -2014,6 +2052,8 @@ return view.extend({
 				push('clients', L.resolveDefault(callAuditClients(), null));
 			if (need.domains)
 				push('domains', L.resolveDefault(callAuditDomains(), null));
+			if (need.alerts)
+				push('alerts', L.resolveDefault(callAuditAlerts(), null));
 
 			var extras = [];
 
@@ -2044,6 +2084,7 @@ return view.extend({
 				if (m.logs) data.logs = m.logs;
 				if (m.inventory) data.inventory = m.inventory;
 				if (m.admission) data.admission = m.admission;
+				if (m.alerts) data.alerts = m.alerts;
 				return data;
 			});
 		}, this));
@@ -2056,8 +2097,8 @@ return view.extend({
 	consoleNeeds: function() {
 		var need = {
 			summary: false, rules: false, logs: false, inventory: false,
-			admission: false, list: false, clients: false, domains: false,
-			report: false, rankReport: false
+			admission: false, alerts: false, list: false, clients: false,
+			domains: false, report: false, rankReport: false
 		};
 		var m = this.consoleModule;
 
@@ -2116,6 +2157,7 @@ return view.extend({
 			need.rules = true;
 			need.list = true;
 			need.admission = true;
+			need.alerts = true;
 			break;
 		case 'policy':
 			need.rules = true;
@@ -2268,6 +2310,66 @@ return view.extend({
 				v.updateClock();
 		}, 1000);
 		this.updateClock();
+	},
+
+	ackAlert: function(entry, all) {
+		var self = this;
+
+		if (this._alertAcking)
+			return;
+		this._alertAcking = true;
+		this.refreshDomOnly();
+		callAuditAlertAck(all ? 0 : Number(entry && entry.id),
+				  !!all, this.actor || '').then(function(res) {
+			if (res && res.ok === false)
+				throw new Error(res.error || '确认失败');
+			ui.addTimeLimitedNotification(null, E('p',
+				all ? '已确认全部活动告警。' :
+				('告警 #' + Number(entry && entry.id) + ' 已确认。')),
+				2500, 'notice');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', '告警确认失败: ' +
+				((err && err.message) ? err.message : String(err))), 'danger');
+		}).then(function() {
+			self._alertAcking = false;
+			self.refreshView(true);
+		});
+	},
+
+	toggleAuditEnabled: function(isRunning) {
+		var self = this;
+
+		if (this._saving)
+			return;
+		if (this.activeTab === 'settings' && this._draft && this.draftDirty()) {
+			this.notifyDraftPending();
+			return;
+		}
+		var settings = this.readUciSettings();
+
+		if (!isRunning) {
+			settings.enabled = true;
+			this.saveSettings(settings);
+			return;
+		}
+		ui.showModal('确认停用行为审计', [
+			E('p', {}, '停用后将停止 NPU 行为审计采集与实时告警外发，已保存的历史记录和告警仍会保留。'),
+			E('div', { 'style': 'display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-neutral',
+					click: ui.hideModal
+				}, '取消'),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-negative',
+					click: function() {
+						ui.hideModal();
+						self.saveSettings(settings);
+					}
+				}, '确认停用')
+			])
+		], 'cbi-modal');
 	},
 
 	setRankDim: function(dim) {
@@ -3066,7 +3168,7 @@ return view.extend({
 				'class': 'cbi-button cbi-button-remove',
 				click: function() {
 					ui.showModal('确认清空行为审计记录', [
-						E('p', {}, '确认清空当前内存、内核环与持久化快照中的全部 NPU 行为审计记录及规则命中统计吗？此操作不可撤销。'),
+						E('p', {}, '确认清空当前内存、内核环与持久化快照中的全部 NPU 行为审计记录及规则命中统计吗？此操作不可撤销；告警历史、规则配置与操作日志会保留。'),
 						E('div', { 'class': 'button-row' }, [
 							E('button', {
 								'type': 'button',
@@ -3078,7 +3180,7 @@ return view.extend({
 								'class': 'btn cbi-button cbi-button-negative',
 								'click': function() {
 									ui.hideModal();
-									callAuditClear().then(function(res) {
+									callAuditClear(self.actor || '').then(function(res) {
 										if (res && res.ok === false)
 											throw new Error(res.error || '守护进程返回失败');
 										ui.addTimeLimitedNotification(null, E('p', '审计记录已清空。'), 2500, 'notice');
@@ -4563,8 +4665,11 @@ return view.extend({
 
 		var textField = function(key) {
 			var spec = ENTERPRISE_TEXT_FIELDS[key];
+			var isSecret = (key === 'webhook_token');
 			var input = E('input', {
-				type: 'text',
+				type: isSecret ? 'password' : 'text',
+				autocomplete: isSecret ? 'new-password' : 'off',
+				spellcheck: 'false',
 				maxlength: '191',
 				placeholder: spec.placeholder || '',
 				value: String(draft[key] == null ? '' : draft[key]),
@@ -4656,7 +4761,7 @@ return view.extend({
 				]),
 				E('div', { 'class': 'zaudit-setting-group' }, [
 					E('div', { 'class': 'zaudit-setting-group-title' }, '断电安全持久化'),
-					toggleField('persist', '开启 UBIFS 持久化快照', '重启后恢复最近聚合记录与去重计数；快照硬上限 96 KiB。'),
+					toggleField('persist', '开启断电安全持久化', '重启后恢复最近聚合记录、去重计数与最近操作日志（各快照容量有硬上限）；告警历史与确认记录独立留存。默认关闭以保持最低写入与内存占用。'),
 					intervalWrap
 				]),
 				E('div', { 'class': 'zaudit-setting-group' }, [
@@ -4695,7 +4800,7 @@ return view.extend({
 			report: { label: '合规报表', desc: '多维度统计报表、图表下钻与合规导出' },
 			admission: { label: '终端准入', desc: '终端准入授权台账与状态流转' },
 			rules: { label: '规则与告警', desc: '审计规则配置、命中统计与运行日志' },
-			settings: { label: '引擎与 NPU 协同设置', desc: '采集引擎参数、持久化与企业对接设置' }
+			settings: { label: '引擎设置', desc: '采集引擎参数、持久化与企业对接设置' }
 		};
 
 		return map[tab] || { label: '明细工作台', desc: '' };
