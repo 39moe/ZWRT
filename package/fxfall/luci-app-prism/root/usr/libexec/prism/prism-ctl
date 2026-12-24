@@ -3,7 +3,7 @@
 # Prism routing controller, YAML profile mixin, FW4 nftables ACL,
 # flash-store persistence, NPU direct-TUN bridge, and core manager.
 
-umask 022
+umask 077
 
 . /lib/functions.sh
 . /usr/share/libubox/jshn.sh
@@ -1106,11 +1106,19 @@ safe_core_target_path() {
 }
 
 safe_profile_target_path() {
-	local p="${1:-}"
+	local p="${1:-}" rest
 	[ -n "$p" ] || p="${CFG_PROFILE:-/etc/prism/profiles/default.yaml}"
 	case "$p" in
 		''|*..*|*/|*[\'\"\\\$\`\;\&\|\<\>[:space:][:cntrl:]]*) return 1 ;;
-		/etc/prism/*)
+		/etc/prism/profiles/*.yaml|/etc/prism/profiles/*.yml|/etc/prism/profiles/*.json)
+			rest="${p#/etc/prism/profiles/}"
+			case "$rest" in ''|*/*) return 1 ;; esac
+			printf '%s\n' "$p"
+			return 0
+			;;
+		/etc/prism/*.yaml|/etc/prism/*.yml|/etc/prism/*.json)
+			rest="${p#/etc/prism/}"
+			case "$rest" in ''|*/*) return 1 ;; esac
 			printf '%s\n' "$p"
 			return 0
 			;;
@@ -4033,7 +4041,16 @@ cmd_apply_profile() {
 			json_error "invalid staging file path"
 			return 1
 			;;
-		/tmp/prism_profile_stage.yaml|/tmp/prism_profile_stage.json|/tmp/prism_profile_stage.[0-9]*.yaml|/tmp/prism_profile_stage.[0-9]*.json) ;;
+		/tmp/prism_profile_stage.*)
+			case "${stage_file#/tmp/}" in
+				*/*)
+					rm -f "$stage_file" 2>/dev/null || true
+					json_error "invalid staging file path"
+					return 1
+					;;
+			esac
+			chmod 600 "$stage_file" 2>/dev/null || true
+			;;
 		*)
 			rm -f "$stage_file" 2>/dev/null || true
 			json_error "invalid staging file path"
@@ -4068,7 +4085,7 @@ cmd_apply_profile() {
 
 	mkdir -p "$(dirname "$target_path")"
 	local dst_tmp="${target_path}.tmp.$$"
-	if ! cp -f "$stage_file" "$dst_tmp" || ! mv -f "$dst_tmp" "$target_path"; then
+	if ! cp -f "$stage_file" "$dst_tmp" || ! chmod 600 "$dst_tmp" 2>/dev/null || ! mv -f "$dst_tmp" "$target_path"; then
 		rm -f "$stage_file" "$dst_tmp"
 		json_error "failed to write profile to target path"
 		return 1
@@ -4107,7 +4124,14 @@ cmd_validate_profile() {
 				json_error "invalid staging file path"
 				return 1
 				;;
-			/tmp/prism_profile_stage.yaml|/tmp/prism_profile_stage.json|/tmp/prism_profile_stage.[0-9]*.yaml|/tmp/prism_profile_stage.[0-9]*.json)
+			/tmp/prism_profile_stage.*)
+				case "${stage_src#/tmp/}" in
+					*/*)
+						json_error "invalid staging file path"
+						return 1
+						;;
+				esac
+				chmod 600 "$stage_src" 2>/dev/null || true
 				cleanup_stage=1
 				;;
 			*)
