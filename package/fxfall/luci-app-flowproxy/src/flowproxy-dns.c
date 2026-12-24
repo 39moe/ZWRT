@@ -30,7 +30,7 @@
 #define SUFFIX_HASH_MASK	(SUFFIX_HASH_BUCKETS - 1U)
 #define MAX_IPS			128
 #define MAX_CACHE		8192
-#define MAX_CHILDREN		8
+#define MAX_CHILDREN		16
 #define MAX_UDP_TX		64
 #define NFT_DEDUP_SLOTS		1024U
 #define UDP_BUF_SIZE		4096
@@ -1388,8 +1388,9 @@ static ssize_t resolve_blocking_query(const struct config *c, struct ab_runtime 
 		size_t count = 0;
 		if (extract_answers(r, (size_t)n, a, &count) != 0)
 			return -1;
-		if (install_answers(c, host, a, count, 0) != 0)
-			return -1;
+		/* Cache/nft install is best-effort: never turn a valid direct
+		 * upstream answer into SERVFAIL if nftables is temporarily busy. */
+		(void)install_answers(c, host, a, count, 0);
 	}
 	return n;
 }
@@ -1819,9 +1820,18 @@ int main(int argc, char **argv)
 			if (tx->is_direct) {
 				struct answer ans[MAX_IPS];
 				size_t acnt = 0;
-				if (extract_answers(rep_buf, (size_t)rn, ans, &acnt) != 0 ||
-				    install_answers(c, tx->qname, ans, acnt, 1) != 0)
+				if (extract_answers(rep_buf, (size_t)rn, ans, &acnt) != 0)
 					ok = 0;
+				else if (install_answers(c, tx->qname, ans, acnt, 1) != 0) {
+					static time_t last_nft_warn;
+					time_t now_warn = time(NULL);
+					if (now_warn - last_nft_warn >= 30) {
+						last_nft_warn = now_warn;
+						fprintf(stderr,
+							"flowproxy-dns: nft set update failed for %s (serving DNS answer)\n",
+							tx->qname[0] ? tx->qname : "<unknown>");
+					}
+				}
 			}
 
 			if (!ok) {

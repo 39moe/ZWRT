@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 # rpcd ubus backend for luci-app-prism
 
+umask 077
+
 if [ "$1" = "list" ]; then
 	cat <<'EOF'
 {
@@ -32,7 +34,7 @@ CTL="/usr/libexec/prism/prism-ctl"
 MEM="/usr/libexec/prism/prism-mem"
 
 safe_profile_path() {
-	local p="$1" ctype
+	local p="$1" ctype rest
 	if [ -z "$p" ]; then
 		ctype="$(uci -q get prism.config.core_type || echo 'mihomo')"
 		case "$ctype" in
@@ -46,7 +48,16 @@ safe_profile_path() {
 	fi
 	case "$p" in
 		''|*..*|*/|*[\'\"\\\$\`\;\&\|\<\>[:space:][:cntrl:]]*) return 1 ;;
-		/etc/prism/*) printf '%s\n' "$p"; return 0 ;;
+		/etc/prism/profiles/*.yaml|/etc/prism/profiles/*.yml|/etc/prism/profiles/*.json)
+			rest="${p#/etc/prism/profiles/}"
+			case "$rest" in ''|*/*) return 1 ;; esac
+			printf '%s\n' "$p"; return 0
+			;;
+		/etc/prism/*.yaml|/etc/prism/*.yml|/etc/prism/*.json)
+			rest="${p#/etc/prism/}"
+			case "$rest" in ''|*/*) return 1 ;; esac
+			printf '%s\n' "$p"; return 0
+			;;
 		*) return 1 ;;
 	esac
 }
@@ -67,8 +78,10 @@ file_size_bytes() {
 }
 
 read_input_json() {
-	local tmp="/tmp/prism_rpc_in.$$"
+	local tmp=""
 	RPC_INPUT_BYTES=0
+	tmp="$(mktemp /tmp/prism_rpc_in.XXXXXX 2>/dev/null || true)"
+	[ -n "$tmp" ] || return 0
 	cat > "$tmp" 2>/dev/null || true
 	if [ -s "$tmp" ]; then
 		RPC_INPUT_BYTES="$(file_size_bytes "$tmp")"
@@ -222,8 +235,19 @@ case "$1" in
 				fi
 				rflag="0"
 				case "$do_reload" in 1|true) rflag="1" ;; esac
-				tmp="/tmp/prism_profile_stage.$$.yaml"
-				printf '%s\n' "$body" > "$tmp"
+				tmp="$(mktemp /tmp/prism_profile_stage.XXXXXX 2>/dev/null || true)"
+				if [ -z "$tmp" ]; then
+					json_cleanup
+					printf '{"ok":false,"error":"Unable to create staging file"}\n'
+					exit 0
+				fi
+				if ! printf '%s\n' "$body" > "$tmp"; then
+					rm -f "$tmp"
+					json_cleanup
+					printf '{"ok":false,"error":"Unable to write staging profile"}\n'
+					exit 0
+				fi
+				chmod 600 "$tmp" 2>/dev/null || true
 				json_cleanup
 				"$CTL" apply-profile "$tmp" "$target" "$rflag"
 				;;
@@ -272,8 +296,19 @@ case "$1" in
 						printf '{"ok":false,"error":"profile content cannot be empty"}\n'
 						exit 0
 					fi
-					tmp="/tmp/prism_profile_stage.$$.yaml"
-					printf '%s\n' "$body" > "$tmp"
+					tmp="$(mktemp /tmp/prism_profile_stage.XXXXXX 2>/dev/null || true)"
+					if [ -z "$tmp" ]; then
+						json_cleanup
+						printf '{"ok":false,"error":"Unable to create staging file"}\n'
+						exit 0
+					fi
+					if ! printf '%s\n' "$body" > "$tmp"; then
+						rm -f "$tmp"
+						json_cleanup
+						printf '{"ok":false,"error":"Unable to write staging profile"}\n'
+						exit 0
+					fi
+					chmod 600 "$tmp" 2>/dev/null || true
 					json_cleanup
 					"$CTL" validate-profile "$target" "$tmp"
 				else
