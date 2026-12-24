@@ -2641,8 +2641,8 @@ static void sqm_ctl_lock_release(int fd)
 
 static bool sqm_ctl_cmd_is_mutating(const char *sub, int argc, char **argv)
 {
-	if (!strcmp(sub, "status") || !strcmp(sub, "mac-snap") ||
-	    !strcmp(sub, "connections"))
+	if (!strcmp(sub, "status") || !strcmp(sub, "metrics") ||
+	    !strcmp(sub, "mac-snap") || !strcmp(sub, "connections"))
 		return false;
 	if (!strcmp(sub, "app-limit") && argc >= 3 && !strcmp(argv[2], "list"))
 		return false;
@@ -2723,6 +2723,8 @@ int sqm_npu_ctl_main(int argc, char **argv)
 
 	if (!strcmp(sub, "status")) {
 		rc = cmd_status_json();
+	} else if (!strcmp(sub, "metrics")) {
+		rc = cmd_metrics_text();
 	} else if (!strcmp(sub, "history")) {
 		rc = cmd_history_json(argc, argv);
 	} else if (!strcmp(sub, "history-rollback")) {
@@ -2841,7 +2843,7 @@ int sqm_npu_ctl_main(int argc, char **argv)
 		rc = zc_npu_sqm_cmd("reset-stats\n", 12U) == 0 ? 0 : 1;
 	} else {
 		fprintf(stderr,
-			"Usage: sqm-npu-ctl <status|history [limit]|history-rollback <id>|"
+			"Usage: sqm-npu-ctl <status|metrics|history [limit]|history-rollback <id>|"
 			"mac-snap [start end]|mac-clear [mac|all]|"
 			"hist-flush [--force]|hist-clear <all|before date|start [end]>|"
 			"sync-mac-policy|connections|apply|start|stop|oaf-reload|set-weights|"

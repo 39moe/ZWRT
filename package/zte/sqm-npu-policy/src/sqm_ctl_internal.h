@@ -311,6 +311,7 @@ void append_app_limits_json(struct zc_buf *jb, const struct zc_oaf_catalog *app_
 void sqm_sync_oaf_icons(bool en_oaf);
 void sqm_ensure_oaf_icons_ready(bool en_oaf, const struct zc_oaf_db_info *dbi);
 int cmd_status_json(void);
+int cmd_metrics_text(void);
 int cmd_history_json(int argc, char **argv);
 int sqm_audit_after_command(const char *sub, int argc, char **argv, int rc);
 int sqm_audit_snapshot_read(const char *id, char **out, size_t *out_len);

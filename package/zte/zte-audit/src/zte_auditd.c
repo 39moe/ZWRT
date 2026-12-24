@@ -272,8 +272,12 @@ static bool g_persist_loaded;
 static struct zaudit_kbase g_kbase;
 static uint64_t g_persist_errors;
 static uint64_t g_drain_errors;
+static uint64_t g_drain_throttled;
 static uint64_t g_persist_saved_ts;
 static uint64_t g_last_drain_ts;
+static uint64_t g_last_drain_mono_ms;
+static uint64_t g_ring_drop_seen;
+static uint64_t g_ring_drop_alert_mono;
 static uint64_t g_last_reload_ts;
 static uint64_t g_start_mono;
 
@@ -284,6 +288,16 @@ static uint64_t zaudit_mono_sec(void)
 	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0 && ts.tv_sec >= 0)
 		return (uint64_t)ts.tv_sec + 1U;
 	return 1U;
+}
+
+static uint64_t zaudit_mono_ms(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0 && ts.tv_sec >= 0)
+		return (uint64_t)ts.tv_sec * 1000ULL +
+		       (uint64_t)(ts.tv_nsec / 1000000L);
+	return 0U;
 }
 
 static uint64_t zaudit_uptime_sec(void)
@@ -1068,6 +1082,26 @@ static void zaudit_alert_emit(uint64_t *last_mono, uint8_t severity,
 		(void)zaudit_webhook_post(payload);
 }
 
+/*
+ * The kernel ring counts what it had to drop when the consumer fell
+ * behind.  A non-zero delta means the numbers an operator sees are
+ * incomplete, so raise one warning log plus one out-of-band alert
+ * (syslog/webhook, rate limited by alert_silence_sec) rather than a
+ * silent counter bump.
+ */
+static void zaudit_note_ring_drop(uint64_t dropped)
+{
+	if (dropped <= g_ring_drop_seen)
+		return;
+	g_ring_drop_seen = dropped;
+	zaudit_log(ZAUDIT_LOG_WARN,
+		   "内核审计环溢出，累计丢弃 %llu 条记录（可提高 max_records 或缩短去重窗口）",
+		   (unsigned long long)dropped);
+	zaudit_alert_emit(&g_ring_drop_alert_mono, 2U, "内核审计环溢出",
+			  "dropped_ring", "overflow", "kernel-ring",
+			  "", "", (uint32_t)dropped);
+}
+
 /* Build bounded JSONL (records or operation/trace logs) for export RPC. */
 static size_t zaudit_export_jsonl(char *out, size_t out_sz, uint32_t limit,
 				  uint64_t since, uint64_t until, uint8_t kind,
@@ -1184,6 +1218,7 @@ static size_t zaudit_metrics_text(char *out, size_t out_sz)
 	kst.op = ZTE_NPU_AUDIT_OP_GET_STATUS;
 	if (g_ctl_ufd.fd >= 0)
 		(void)ioctl(g_ctl_ufd.fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &kst);
+	zaudit_note_ring_drop(kst.dropped_ring);
 	for (uint32_t i = 0; i < ZAUDIT_MAX_CLIENTS; i++)
 		if (g_clients[i].used)
 			clients++;
@@ -1260,6 +1295,8 @@ static size_t zaudit_metrics_text(char *out, size_t out_sz)
 		      "%s_persist_errors_total %" PRIu64 "\n"
 		      "# TYPE zte_audit_drain_errors_total counter\n"
 		      "%s_drain_errors_total %" PRIu64 "\n"
+		      "# TYPE zte_audit_drain_throttled_total counter\n"
+		      "%s_drain_throttled_total %" PRIu64 "\n"
 		      "# TYPE zte_audit_dropped_ring_total counter\n"
 		      "%s_dropped_ring_total %" PRIu64 "\n"
 		      "# TYPE zte_audit_uptime_seconds gauge\n"
@@ -1267,6 +1304,7 @@ static size_t zaudit_metrics_text(char *out, size_t out_sz)
 		      lbl, g_alert_emitted, lbl, g_alert_suppressed, lbl,
 		      g_syslog_errors, lbl, g_webhook_errors, lbl,
 		      g_persist_errors, lbl, g_drain_errors, lbl,
+		      g_drain_throttled, lbl,
 		      (uint64_t)kst.dropped_ring, lbl,
 		      zaudit_uptime_sec());
 	return off;
@@ -2344,6 +2382,33 @@ static void zaudit_drain_kernel(int fd)
 			break;
 	}
 	g_last_drain_ts = (uint64_t)time(NULL);
+	g_last_drain_mono_ms = zaudit_mono_ms();
+}
+
+/*
+ * The ubus handlers each drain the kernel ring before answering, so a fast
+ * polling UI turns into one ioctl plus a DHCP lease re-read per request
+ * even when nothing new has arrived.  The ring is also drained from the
+ * poll callback as soon as the kernel signals data, so the RPC path only
+ * needs to guarantee freshness within a short window.  Reads through this
+ * wrapper are rate limited; the poll callback, reload and shutdown paths
+ * keep calling the unthrottled helper.
+ */
+#define ZAUDIT_RPC_DRAIN_MIN_MS	1000ULL
+
+static void zaudit_drain_kernel_rpc(int fd)
+{
+	uint64_t now;
+
+	if (fd < 0)
+		return;
+	now = zaudit_mono_ms();
+	if (g_last_drain_mono_ms && now &&
+	    now < g_last_drain_mono_ms + ZAUDIT_RPC_DRAIN_MIN_MS) {
+		g_drain_throttled++;
+		return;
+	}
+	zaudit_drain_kernel(fd);
 }
 
 /*
@@ -2803,13 +2868,14 @@ static int zaudit_ubus_status(struct ubus_context *ctx,
 	(void)msg;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 
 	memset(&kst, 0, sizeof(kst));
 	kst.version = ZTE_NPU_AUDIT_VERSION;
 	kst.op = ZTE_NPU_AUDIT_OP_GET_STATUS;
 	if (g_ctl_ufd.fd >= 0)
 		(void)ioctl(g_ctl_ufd.fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &kst);
+	zaudit_note_ring_drop(kst.dropped_ring);
 	memset(&kb, 0, sizeof(kb));
 	if (g_persist_loaded)
 		kb = g_kbase;
@@ -2866,6 +2932,7 @@ static int zaudit_ubus_status(struct ubus_context *ctx,
 	blobmsg_add_u64(&g_bb, "persist_saved_ts", g_persist_saved_ts);
 	blobmsg_add_u64(&g_bb, "persist_errors", g_persist_errors);
 	blobmsg_add_u64(&g_bb, "drain_errors", g_drain_errors);
+	blobmsg_add_u64(&g_bb, "drain_throttled", g_drain_throttled);
 	blobmsg_add_u64(&g_bb, "last_drain_ts", g_last_drain_ts);
 	blobmsg_add_u64(&g_bb, "last_reload_ts", g_last_reload_ts);
 	blobmsg_add_u32(&g_bb, "log_entries", g_log_count);
@@ -2959,7 +3026,7 @@ static int zaudit_ubus_list(struct ubus_context *ctx,
 	(void)method;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 	zaudit_refresh_leases();
 
 	memset(tb, 0, sizeof(tb));
@@ -3147,7 +3214,7 @@ static int zaudit_ubus_clients(struct ubus_context *ctx,
 	(void)msg;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 	zaudit_refresh_leases();
 
 	for (uint32_t i = 0; i < ZAUDIT_MAX_CLIENTS; i++)
@@ -3212,7 +3279,7 @@ static int zaudit_ubus_domains(struct ubus_context *ctx,
 	(void)msg;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 
 	for (uint32_t i = 0; i < ZAUDIT_MAX_DOMAINS; i++)
 		if (g_domains[i].used)
@@ -3467,7 +3534,7 @@ static int zaudit_ubus_summary(struct ubus_context *ctx,
 	(void)method;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 	zaudit_refresh_leases();
 
 	memset(tb, 0, sizeof(tb));
@@ -3880,7 +3947,7 @@ static int zaudit_ubus_rules(struct ubus_context *ctx,
 	(void)msg;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 
 	blob_buf_init(&g_bb, 0);
 	arr = blobmsg_open_array(&g_bb, "rules");
@@ -4059,7 +4126,7 @@ static int zaudit_ubus_export(struct ubus_context *ctx,
 	(void)method;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 	memset(tb, 0, sizeof(tb));
 	if (msg && blob_len(msg) > 0)
 		blobmsg_parse(g_export_policy, __EXPORT_MAX, tb,
@@ -4129,7 +4196,7 @@ static int zaudit_ubus_metrics(struct ubus_context *ctx,
 	(void)msg;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 	bytes = zaudit_metrics_text(g_metrics_buf, sizeof(g_metrics_buf));
 
 	blob_buf_init(&g_bb, 0);
@@ -4334,7 +4401,7 @@ static int zaudit_ubus_admission(struct ubus_context *ctx,
 	(void)msg;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 	for (uint32_t i = 0; i < g_admission_count; i++)
 		if (g_admission[i].authorized)
 			listed++;
@@ -4445,7 +4512,7 @@ static int zaudit_ubus_report(struct ubus_context *ctx,
 	(void)method;
 
 	if (g_cfg.enabled)
-		zaudit_drain_kernel(g_ctl_ufd.fd);
+		zaudit_drain_kernel_rpc(g_ctl_ufd.fd);
 	memset(tb, 0, sizeof(tb));
 	if (msg && blob_len(msg) > 0)
 		blobmsg_parse(g_report_policy, __REPORT_MAX, tb,
