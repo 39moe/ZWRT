@@ -715,7 +715,28 @@ static bool sqm_port_in_wan_req(const char *ifname,
 	return false;
 }
 
+struct sqm_extra_wan {
+	char l3[16];
+	char phys[16];
+	uint32_t upload;
+	uint32_t weights[8];
+	uint8_t strict_mask;
+};
+
+static bool sqm_is_extra_wan(const char *ifname,
+			     const struct sqm_extra_wan *extra, size_t nextra)
+{
+	if (!ifname || !*ifname)
+		return false;
+	for (size_t i = 0; i < nextra; i++) {
+		if (strcmp(ifname, extra[i].phys) == 0)
+			return true;
+	}
+	return false;
+}
+
 static void collect_lan_shaper_ports(const char *wan_phys,
+				     const struct sqm_extra_wan *extra, size_t nextra,
 				     const struct zte_npu_wan_ports_req *wreq,
 				     char out_ports[8][16], size_t *out_cnt)
 {
@@ -749,6 +770,7 @@ static void collect_lan_shaper_ports(const char *wan_phys,
 		if (!sqm_is_direct_eth_port(de->d_name))
 			continue;
 		if ((wan_phys && strcmp(de->d_name, wan_phys) == 0) ||
+		    sqm_is_extra_wan(de->d_name, extra, nextra) ||
 		    sqm_port_in_wan_req(de->d_name, wreq))
 			continue;
 		snprintf(out_ports[*out_cnt], 16, "%.15s", de->d_name);
@@ -1347,9 +1369,51 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 
 	int rc = 0;
 
+	/*
+	 * Optional additional WAN instances: extra `config wan` sections with
+	 * enabled=1 and an explicit, currently present wan_ifname receive their
+	 * own uplink shaper and scheduler weights. Classification/OAF/DNS/DSCP
+	 * policy stays anchored on the primary `wan` section.
+	 */
+	struct sqm_extra_wan extra_wans[4];
+	size_t n_extra_wan = 0;
+	for (const struct zc_uci_sec *es = doc.secs;
+	     es && n_extra_wan < 4U; es = es->next) {
+		if (!es->type || strcmp(es->type, "wan") != 0 || es == wan)
+			continue;
+		if (!zc_uci_get_bool(es, "enabled", false))
+			continue;
+		const char *eif = zc_uci_get(es, "wan_ifname", "");
+		if (!eif || !*eif || !strcmp(eif, "auto") || !zc_valid_ifname(eif))
+			continue;
+		char ephys[16];
+		snprintf(ephys, sizeof(ephys), "%.15s", eif);
+		char *edot = strchr(ephys, '.');
+		if (edot)
+			*edot = '\0';
+		if (strncmp(ephys, "pppoe-", 6) == 0 ||
+		    (wan_phys[0] && strcmp(ephys, wan_phys) == 0) ||
+		    sqm_is_extra_wan(ephys, extra_wans, n_extra_wan))
+			continue;
+		char sysp[64], sysrel[384];
+		snprintf(sysp, sizeof(sysp), "/sys/class/net/%s", ephys);
+		if (access(zc_rel_path(sysp, sysrel, sizeof(sysrel)), F_OK) != 0)
+			continue;
+		struct sqm_extra_wan *ew = &extra_wans[n_extra_wan];
+		memset(ew, 0, sizeof(*ew));
+		snprintf(ew->l3, sizeof(ew->l3), "%.15s", eif);
+		snprintf(ew->phys, sizeof(ew->phys), "%.15s", ephys);
+		ew->upload = zc_uci_get_u32(es, "upload", upload);
+		if (!parse_weights_str(zc_uci_get(es, "wan_weights", NULL), ew->weights))
+			memcpy(ew->weights, weights, sizeof(ew->weights));
+		ew->strict_mask = resolve_strict_mask_uci(es, is_smart);
+		n_extra_wan++;
+	}
+
 	char lan_ports[8][16];
 	size_t n_lan = 0;
-	collect_lan_shaper_ports(wan_phys, &wreq, lan_ports, &n_lan);
+	collect_lan_shaper_ports(wan_phys, extra_wans, n_extra_wan, &wreq,
+				 lan_ports, &n_lan);
 
 	/*
 	 * Reconcile stale SQM shapers & schedulers on ports no longer serving as
@@ -1366,7 +1430,8 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 				if (prev_sqm) {
 					for (uint32_t i = 0; i < qst_prev->shaper_count && i < ZTE_NPU_QOS_MAX_SHAPERS; i++) {
 						const char *ifn = qst_prev->shapers[i].ifname;
-						bool is_wan = wan_phys[0] && strcmp(ifn, wan_phys) == 0;
+						bool is_wan = (wan_phys[0] && strcmp(ifn, wan_phys) == 0) ||
+							      sqm_is_extra_wan(ifn, extra_wans, n_extra_wan);
 						bool is_lan = false;
 
 						if (!ifn[0] || strcmp(ifn, "detached") == 0 ||
@@ -1397,6 +1462,8 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 						continue;
 					if (is_smart) {
 						if (wan_phys[0] && strcmp(ifn, wan_phys) == 0)
+							keep = true;
+						if (sqm_is_extra_wan(ifn, extra_wans, n_extra_wan))
 							keep = true;
 						for (size_t j = 0; !keep && j < n_lan; j++) {
 							if (strcmp(ifn, lan_ports[j]) == 0)
@@ -1511,6 +1578,58 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 				}
 			} else {
 				reset_pon_secsch_quiet("pon");
+			}
+		}
+	}
+
+	/* 1b. Additional WAN instances: per-interface uplink shaper + scheduler */
+	for (size_t xi = 0; err == 0 && xi < n_extra_wan; xi++) {
+		const struct sqm_extra_wan *ew = &extra_wans[xi];
+		struct zte_npu_qos_op_req op;
+
+		memset(&op, 0, sizeof(op));
+		op.version = ZTE_NPU_CTL_VERSION;
+		snprintf(op.ifname, sizeof(op.ifname), "%s", ew->phys);
+		op.queue = 8U;
+		if (ew->upload > 0U) {
+			op.op = ZTE_NPU_QOS_OP_SET_SHAPER;
+			op.rate_kbps = ew->upload;
+			rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
+			if (rc < 0) {
+				fprintf(stderr,
+					"sqm-npu-ctl: wan[%s] shaper %s (%u kbps) failed: %s\n",
+					ew->phys, ew->phys, ew->upload, strerror(-rc));
+				err = 1;
+			}
+		} else {
+			op.op = ZTE_NPU_QOS_OP_CLEAR_SHAPER;
+			(void)zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
+			for (uint32_t q = 0; q < 8U; q++) {
+				op.queue = (uint8_t)q;
+				(void)zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
+			}
+		}
+		if (err == 0) {
+			memset(&op, 0, sizeof(op));
+			op.version = ZTE_NPU_CTL_VERSION;
+			snprintf(op.ifname, sizeof(op.ifname), "%s", ew->phys);
+			if (is_smart) {
+				op.op = ZTE_NPU_QOS_OP_SET_SCHED;
+				op.strict_queue = (ew->strict_mask & 1U) ? 0U : 8U;
+				op.strict_mask = ew->strict_mask;
+				op.pipe_flags = ZTE_NPU_QOS_PIPE_F_USE_STRICT_MASK;
+				for (int q = 0; q < 8; q++)
+					op.weights[q] = ew->weights[q];
+				rc = set_sched_retry(&op);
+				if (rc < 0) {
+					fprintf(stderr,
+						"sqm-npu-ctl: wan[%s] sched %s failed: %s\n",
+						ew->phys, ew->phys, strerror(-rc));
+					err = 1;
+				}
+			} else {
+				op.op = ZTE_NPU_QOS_OP_CLEAR_SCHED;
+				(void)zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
 			}
 		}
 	}
@@ -1770,6 +1889,8 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 		(void)cmd_stop_policy();
 		if (wan_phys[0])
 			clear_staged_qos(wan_phys, 0U);
+		for (size_t xi = 0; xi < n_extra_wan; xi++)
+			clear_staged_qos(extra_wans[xi].phys, 0U);
 		for (size_t i = 0; i < n_lan; i++)
 			clear_staged_qos(lan_ports[i], 8U);
 		reapply_saved_host_limits(&doc);
@@ -2655,7 +2776,8 @@ static bool sqm_ctl_cmd_is_mutating(const char *sub, int argc, char **argv)
 	       !strcmp(sub, "flow-limit") || !strcmp(sub, "app-limit") ||
 	       !strcmp(sub, "host-limit") || !strcmp(sub, "unlearn") ||
 	       !strcmp(sub, "whitelist-add") || !strcmp(sub, "whitelist-del") ||
-	       !strcmp(sub, "reset-stats") || !strcmp(sub, "history-rollback");
+	       !strcmp(sub, "reset-stats") || !strcmp(sub, "history-rollback") ||
+	       !strcmp(sub, "alerts-ack");
 }
 
 static int cmd_history_rollback(int argc, char **argv)
@@ -2702,6 +2824,33 @@ static int cmd_history_rollback(int argc, char **argv)
 
 int sqm_npu_ctl_main(int argc, char **argv)
 {
+	/* Strip optional trailing --actor=<user> before subcommand validation.
+	 * The LuCI front-end appends it for mutating requests so audit entries
+	 * record the logged-in operator without relying on file exec env. */
+	const char *actor_arg = NULL;
+	int out_argc = (argc > 1) ? 2 : argc;
+	for (int i = 2; i < argc; i++) {
+		if (!strncmp(argv[i], "--actor=", 8)) {
+			actor_arg = argv[i] + 8;
+			continue;
+		}
+		argv[out_argc++] = argv[i];
+	}
+	argc = out_argc;
+	if (argc >= 0 && argc <= 256)
+		argv[argc] = NULL;
+	if (actor_arg && *actor_arg) {
+		char clean[40];
+		size_t o = 0;
+		for (const char *p = actor_arg; *p && o + 1U < sizeof(clean); p++) {
+			unsigned char c = (unsigned char)*p;
+			clean[o++] = (c < 0x20U || c == 0x7fU) ? ' ' : (char)c;
+		}
+		clean[o] = '\0';
+		if (clean[0])
+			setenv("SQM_NPU_ACTOR", clean, 1);
+	}
+
 	const char *sub = (argc >= 2) ? argv[1] : "status";
 	int lock_fd = -1;
 	int rc = 2;
@@ -2730,6 +2879,10 @@ int sqm_npu_ctl_main(int argc, char **argv)
 	} else if (!strcmp(sub, "history-rollback")) {
 		rc = cmd_history_rollback(argc, argv);
 		need_procd_notify = (rc == 0 && !from_init);
+	} else if (!strcmp(sub, "alerts")) {
+		rc = cmd_alerts_json(argc, argv);
+	} else if (!strcmp(sub, "alerts-ack")) {
+		rc = cmd_alerts_ack(argc, argv);
 	} else if (!strcmp(sub, "mac-snap")) {
 		rc = cmd_mac_snap_json(argc, argv);
 	} else if (!strcmp(sub, "mac-clear")) {
@@ -2844,7 +2997,7 @@ int sqm_npu_ctl_main(int argc, char **argv)
 	} else {
 		fprintf(stderr,
 			"Usage: sqm-npu-ctl <status|metrics|history [limit]|history-rollback <id>|"
-			"mac-snap [start end]|mac-clear [mac|all]|"
+			"alerts|alerts-ack <id|all>|mac-snap [start end]|mac-clear [mac|all]|"
 			"hist-flush [--force]|hist-clear <all|before date|start [end]>|"
 			"sync-mac-policy|connections|apply|start|stop|oaf-reload|set-weights|"
 			"flow-limit|app-limit|host-limit|unlearn|whitelist-add|whitelist-del|reset-stats>\n");

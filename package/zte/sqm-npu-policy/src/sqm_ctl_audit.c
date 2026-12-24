@@ -18,6 +18,8 @@
 #define SQM_AUDIT_MAX_CHANGES	60U
 #define SQM_AUDIT_DISPLAY_BYTES	240U
 
+static void audit_alert_clean(char *dst, size_t dst_sz, const char *src);
+
 struct audit_kv {
 	char   *key;
 	char   *val;
@@ -542,7 +544,7 @@ int sqm_audit_record(const char *action, int argc, char **argv,
 {
 	struct timespec ts;
 	struct audit_kv_list kb = { 0 }, ka = { 0 };
-	char id[64], detail[256], snap_abs[440];
+	char id[64], detail[256], snap_abs[440], actor[48];
 	char *snap_data = NULL;
 	size_t snap_len = 0;
 	bool changed = (before_len != after_len) ||
@@ -550,6 +552,11 @@ int sqm_audit_record(const char *action, int argc, char **argv,
 	bool snapshot_ok = false;
 	struct zc_buf jb;
 	int rc_ret = 0;
+
+	const char *env_actor = getenv("SQM_NPU_ACTOR");
+	if (!env_actor || !*env_actor)
+		env_actor = "local-admin";
+	audit_alert_clean(actor, sizeof(actor), env_actor);
 
 	if (!action || !*action)
 		return -EINVAL;
@@ -593,6 +600,8 @@ int sqm_audit_record(const char *action, int argc, char **argv,
 	zc_buf_json_str(&jb, action);
 	zc_buf_puts(&jb, ",\"detail\":");
 	zc_buf_json_str(&jb, detail);
+	zc_buf_puts(&jb, ",\"actor\":");
+	zc_buf_json_str(&jb, actor);
 	zc_buf_printf(&jb, ",\"ok\":%s", rc == 0 ? "true" : "false");
 	if (rc != 0)
 		zc_buf_printf(&jb, ",\"rc\":%d", rc);
@@ -624,7 +633,8 @@ static bool audit_is_explicit_operation(const char *sub)
 	       !strcmp(sub, "oaf-reload") || !strcmp(sub, "oaf-install") ||
 	       !strcmp(sub, "unlearn") || !strcmp(sub, "reset-stats") ||
 	       !strcmp(sub, "mac-clear") || !strcmp(sub, "hist-clear") ||
-	       !strcmp(sub, "whitelist-add") || !strcmp(sub, "whitelist-del");
+	       !strcmp(sub, "whitelist-add") || !strcmp(sub, "whitelist-del") ||
+	       !strcmp(sub, "alerts-ack");
 }
 
 int sqm_audit_after_command(const char *sub, int argc, char **argv, int rc)
@@ -702,4 +712,391 @@ int cmd_history_json(int argc, char **argv)
 		fputs(jb.data, stdout);
 	zc_buf_free(&jb);
 	return 0;
+}
+
+/* --- SQM warning history & acknowledgement ------------------------------ */
+
+#define SQM_ALERT_HISTORY_PATH	"/etc/sqm-npu/alert-history.tsv"
+#define SQM_ALERT_LOCK_PATH	"/var/run/sqm-npu-alerts.lock"
+#define SQM_ALERT_MAX_ENTRIES	48U
+#define SQM_ALERT_MSG_LEN	200U
+#define SQM_ALERT_ACTOR_LEN	32U
+
+struct sqm_alert_rec {
+	char      key[16];
+	long long first_ts;
+	long long last_ts;
+	long long resolved_ts;
+	long long acked_ts;
+	int       active;
+	int       acked;
+	unsigned int count;
+	char      acked_by[SQM_ALERT_ACTOR_LEN];
+	char      message[SQM_ALERT_MSG_LEN];
+};
+
+static int audit_alert_lock(void)
+{
+	char rel[440];
+	int fd = open(zc_rel_path(SQM_ALERT_LOCK_PATH, rel, sizeof(rel)),
+		      O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+
+	if (fd < 0)
+		return -errno;
+	while (flock(fd, LOCK_EX) != 0) {
+		if (errno != EINTR) {
+			int e = errno;
+			close(fd);
+			return -e;
+		}
+	}
+	return fd;
+}
+
+static void audit_alert_unlock(int fd)
+{
+	if (fd >= 0) {
+		(void)flock(fd, LOCK_UN);
+		close(fd);
+	}
+}
+
+static void audit_alert_key(const char *msg, char out[16])
+{
+	uint32_t h = 2166136261U;
+
+	for (const unsigned char *p = (const unsigned char *)(msg ? msg : "");
+	     *p; p++) {
+		h ^= *p;
+		h *= 16777619U;
+	}
+	snprintf(out, 16, "%08x", (unsigned int)h);
+}
+
+static void audit_alert_clean(char *dst, size_t dst_sz, const char *src)
+{
+	size_t o = 0;
+
+	if (!dst || dst_sz == 0U)
+		return;
+	for (const char *p = src ? src : ""; *p && o + 1U < dst_sz; p++) {
+		unsigned char c = (unsigned char)*p;
+		if (c == '\t' || c == '\n' || c == '\r' || c < 0x20U)
+			c = ' ';
+		dst[o++] = (char)c;
+	}
+	dst[o] = '\0';
+}
+
+static size_t audit_alerts_read(struct sqm_alert_rec *arr, size_t cap,
+				char **raw_out, size_t *raw_len)
+{
+	char *buf = NULL;
+	size_t len = 0, n = 0;
+
+	if (raw_out)
+		*raw_out = NULL;
+	if (raw_len)
+		*raw_len = 0;
+	if (audit_read_file(SQM_ALERT_HISTORY_PATH, &buf, &len) != 0 || len == 0U) {
+		free(buf);
+		return 0;
+	}
+	if (raw_out) {
+		*raw_out = buf;
+		if (raw_len)
+			*raw_len = len;
+	}
+	char *p = buf;
+	while (p && *p && n < cap) {
+		char *nl = strchr(p, '\n');
+		if (nl)
+			*nl = '\0';
+		size_t l = strlen(p);
+		while (l > 0U && (p[l - 1U] == '\r'))
+			p[--l] = '\0';
+		if (l > 0U) {
+			char *f[10];
+			char *q = p;
+			bool ok = true;
+			for (int i = 0; i < 10; i++) {
+				f[i] = q;
+				if (i < 9) {
+					char *t = strchr(q, '\t');
+					if (!t) {
+						ok = false;
+						break;
+					}
+					*t = '\0';
+					q = t + 1;
+				}
+			}
+			if (ok) {
+				struct sqm_alert_rec *r = &arr[n];
+				memset(r, 0, sizeof(*r));
+				snprintf(r->key, sizeof(r->key), "%.15s", f[0]);
+				r->first_ts = strtoll(f[1], NULL, 10);
+				r->last_ts = strtoll(f[2], NULL, 10);
+				r->resolved_ts = strtoll(f[3], NULL, 10);
+				r->active = atoi(f[4]) ? 1 : 0;
+				r->acked = atoi(f[5]) ? 1 : 0;
+				r->acked_ts = strtoll(f[6], NULL, 10);
+				snprintf(r->acked_by, sizeof(r->acked_by), "%.31s", f[7]);
+				r->count = (unsigned int)strtoul(f[8], NULL, 10);
+				snprintf(r->message, sizeof(r->message), "%.199s", f[9]);
+				if (r->key[0] && r->message[0])
+					n++;
+			}
+		}
+		if (!nl)
+			break;
+		p = nl + 1;
+	}
+	if (!raw_out)
+		free(buf);
+	return n;
+}
+
+static void audit_alerts_serialize(const struct sqm_alert_rec *arr, size_t n,
+				   char **out, size_t *out_len)
+{
+	struct zc_buf b;
+
+	zc_buf_init(&b, 1024);
+	for (size_t i = 0; i < n; i++) {
+		const struct sqm_alert_rec *r = &arr[i];
+		char msg[SQM_ALERT_MSG_LEN], by[SQM_ALERT_ACTOR_LEN];
+		audit_alert_clean(msg, sizeof(msg), r->message);
+		audit_alert_clean(by, sizeof(by), r->acked_by);
+		zc_buf_printf(&b, "%s\t%lld\t%lld\t%lld\t%d\t%d\t%lld\t%s\t%u\t%s\n",
+			      r->key, r->first_ts, r->last_ts, r->resolved_ts,
+			      r->active, r->acked, r->acked_ts, by,
+			      r->count, msg);
+	}
+	if (b.oom || !b.data) {
+		zc_buf_free(&b);
+		*out = NULL;
+		*out_len = 0;
+		return;
+	}
+	*out = b.data;
+	*out_len = b.len;
+}
+
+static int audit_alerts_write_locked(const struct sqm_alert_rec *arr, size_t n)
+{
+	char *raw = NULL, *old = NULL;
+	size_t raw_len = 0, old_len = 0;
+	int rc;
+
+	audit_mkdir();
+	audit_alerts_serialize(arr, n, &raw, &raw_len);
+	if (!raw)
+		return -ENOMEM;
+	(void)audit_read_file(SQM_ALERT_HISTORY_PATH, &old, &old_len);
+	if (old && old_len == raw_len && memcmp(old, raw, raw_len) == 0) {
+		free(old);
+		free(raw);
+		return 0;
+	}
+	free(old);
+	rc = audit_write_atomic(SQM_ALERT_HISTORY_PATH, raw, raw_len, 0600);
+	free(raw);
+	return rc;
+}
+
+int sqm_alerts_sync(const char *const *warnings, size_t nwarn)
+{
+	struct sqm_alert_rec arr[SQM_ALERT_MAX_ENTRIES];
+	size_t n = 0;
+	int lock_fd;
+
+	if (nwarn > 8U)
+		nwarn = 8U;
+	lock_fd = audit_alert_lock();
+	if (lock_fd < 0)
+		return lock_fd;
+	n = audit_alerts_read(arr, SQM_ALERT_MAX_ENTRIES, NULL, NULL);
+	bool matched[SQM_ALERT_MAX_ENTRIES];
+	memset(matched, 0, sizeof(matched));
+	long long now = (long long)time(NULL);
+
+	for (size_t i = 0; i < nwarn; i++) {
+		const char *msg = warnings && warnings[i] ? warnings[i] : "";
+		if (!*msg)
+			continue;
+		char key[16];
+		size_t idx = n;
+		audit_alert_key(msg, key);
+		for (size_t j = 0; j < n; j++) {
+			if (strcmp(arr[j].key, key) == 0) {
+				idx = j;
+				break;
+			}
+		}
+		if (idx == n) {
+			if (n >= SQM_ALERT_MAX_ENTRIES) {
+				/* Drop the oldest resolved entry to make room. */
+				size_t drop = 0;
+				for (size_t j = 0; j < n; j++) {
+					if (!arr[j].active) {
+						drop = j;
+						break;
+					}
+				}
+				memmove(&arr[drop], &arr[drop + 1U],
+					(n - drop - 1U) * sizeof(arr[0]));
+				memset(&matched[0], 0, sizeof(matched));
+				n--;
+				/* Re-match prior warnings after compacting. */
+				for (size_t k = 0; k < i; k++) {
+					char pk[16];
+					audit_alert_key(warnings[k], pk);
+					for (size_t j = 0; j < n; j++)
+						if (strcmp(arr[j].key, pk) == 0)
+							matched[j] = true;
+				}
+				idx = n;
+			}
+			memset(&arr[idx], 0, sizeof(arr[idx]));
+			snprintf(arr[idx].key, sizeof(arr[idx].key), "%s", key);
+			snprintf(arr[idx].message, sizeof(arr[idx].message), "%.199s", msg);
+			arr[idx].first_ts = now;
+			arr[idx].last_ts = now;
+			arr[idx].resolved_ts = 0;
+			arr[idx].active = 1;
+			arr[idx].acked = 0;
+			arr[idx].acked_ts = 0;
+			arr[idx].acked_by[0] = '\0';
+			arr[idx].count = 1;
+			n++;
+			matched[idx] = true;
+		} else {
+			if (!arr[idx].active) {
+				arr[idx].active = 1;
+				arr[idx].resolved_ts = 0;
+				arr[idx].first_ts = now;
+				arr[idx].acked = 0;
+				arr[idx].acked_ts = 0;
+				arr[idx].acked_by[0] = '\0';
+				arr[idx].count++;
+			}
+			arr[idx].last_ts = now;
+			matched[idx] = true;
+		}
+	}
+	for (size_t i = 0; i < n; i++) {
+		if (!matched[i] && arr[i].active) {
+			arr[i].active = 0;
+			arr[i].resolved_ts = now;
+		}
+	}
+	int rc = audit_alerts_write_locked(arr, n);
+	audit_alert_unlock(lock_fd);
+	return rc;
+}
+
+int cmd_alerts_json(int argc, char **argv)
+{
+	struct sqm_alert_rec arr[SQM_ALERT_MAX_ENTRIES];
+	size_t n;
+	int lock_fd;
+	(void)argc;
+	(void)argv;
+
+	(void)sqm_status_sync_alerts();
+	lock_fd = audit_alert_lock();
+	if (lock_fd < 0)
+		return 1;
+	n = audit_alerts_read(arr, SQM_ALERT_MAX_ENTRIES, NULL, NULL);
+	audit_alert_unlock(lock_fd);
+
+	unsigned int unacked = 0, active = 0;
+	for (size_t i = 0; i < n; i++) {
+		if (arr[i].active)
+			active++;
+		if (arr[i].active && !arr[i].acked)
+			unacked++;
+	}
+
+	struct zc_buf jb;
+	zc_buf_init(&jb, 1024);
+	zc_buf_puts(&jb, "{\"available\":true,\"unacked\":");
+	zc_buf_printf(&jb, "%u,\"active\":%u,\"entries\":[", unacked, active);
+	bool first = true;
+	for (size_t i = n; i > 0U; i--) {
+		const struct sqm_alert_rec *r = &arr[i - 1U];
+		if (!first)
+			zc_buf_puts(&jb, ",");
+		first = false;
+		zc_buf_puts(&jb, "{\"id\":");
+		zc_buf_json_str(&jb, r->key);
+		zc_buf_puts(&jb, ",\"message\":");
+		zc_buf_json_str(&jb, r->message);
+		zc_buf_printf(&jb,
+			      ",\"ts\":%lld,\"last_ts\":%lld,\"resolved_ts\":%lld,"
+			      "\"active\":%s,\"acked\":%s,\"acked_ts\":%lld,\"acked_by\":",
+			      r->first_ts, r->last_ts, r->resolved_ts,
+			      r->active ? "true" : "false",
+			      r->acked ? "true" : "false", r->acked_ts);
+		zc_buf_json_str(&jb, r->acked_by);
+		zc_buf_printf(&jb, ",\"count\":%u}", r->count);
+	}
+	zc_buf_puts(&jb, "]}\n");
+	if (!jb.oom && jb.data)
+		fputs(jb.data, stdout);
+	zc_buf_free(&jb);
+	return 0;
+}
+
+int cmd_alerts_ack(int argc, char **argv)
+{
+	struct sqm_alert_rec arr[SQM_ALERT_MAX_ENTRIES];
+	size_t n, matched = 0;
+	int lock_fd;
+
+	if (argc != 3 || !argv[2] || !*argv[2]) {
+		fprintf(stderr, "Usage: sqm-npu-ctl alerts-ack <id|all>\n");
+		return 2;
+	}
+	const char *target = argv[2];
+	bool all = (strcmp(target, "all") == 0);
+	if (!all && !audit_id_valid(target)) {
+		fprintf(stderr, "sqm-npu-ctl: invalid alert id '%s'\n", target);
+		return 1;
+	}
+	char actor[SQM_ALERT_ACTOR_LEN];
+	const char *env_actor = getenv("SQM_NPU_ACTOR");
+	if (!env_actor || !*env_actor)
+		env_actor = "local-admin";
+	audit_alert_clean(actor, sizeof(actor), env_actor);
+
+	lock_fd = audit_alert_lock();
+	if (lock_fd < 0)
+		return 1;
+	n = audit_alerts_read(arr, SQM_ALERT_MAX_ENTRIES, NULL, NULL);
+	long long now = (long long)time(NULL);
+	for (size_t i = 0; i < n; i++) {
+		if (!all && strcmp(arr[i].key, target) != 0)
+			continue;
+		matched++;
+		if (!arr[i].acked) {
+			arr[i].acked = 1;
+			arr[i].acked_ts = now;
+			snprintf(arr[i].acked_by, sizeof(arr[i].acked_by), "%s", actor);
+		}
+	}
+	if (all) {
+		/* "all" is a valid target even when there are no entries. */
+		matched = (n > 0U) ? matched : 0U;
+	}
+	int rc = 0;
+	if (!all && matched == 0U) {
+		fprintf(stderr, "sqm-npu-ctl: alert '%s' not found\n", target);
+		rc = 1;
+	} else {
+		rc = audit_alerts_write_locked(arr, n);
+	}
+	audit_alert_unlock(lock_fd);
+	return rc < 0 ? 1 : rc;
 }

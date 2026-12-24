@@ -139,6 +139,12 @@ var callUciCommit = rpc.declare({
 	reject: true
 });
 
+var callSessionGet = rpc.declare({
+	object: 'session',
+	method: 'get',
+	expect: {}
+});
+
 var QUEUE_META = [
 	{ q: 0, name: 'Q0 · 控制与实时通话', short: '控制/通话', color: '#ef4444' },
 	{ q: 1, name: 'Q1 · 游戏对战与会议', short: '游戏/会议', color: '#f97316' },
@@ -737,6 +743,7 @@ var AUDIT_ACTION_META = {
 	'whitelist-del':    { label: '移除白名单',       cls: 'zsqm-tag-neutral' },
 	'unlearn':          { label: '清空学习缓存',     cls: 'zsqm-tag-neutral' },
 	'reset-stats':      { label: '重置统计计数',     cls: 'zsqm-tag-neutral' },
+	'alerts-ack':       { label: '确认告警',         cls: 'zsqm-tag-warn' },
 	'mac-clear':        { label: '清空终端统计',     cls: 'zsqm-tag-neutral' },
 	'hist-clear':       { label: '清空行为归档',     cls: 'zsqm-tag-neutral' }
 };
@@ -1004,6 +1011,12 @@ var STYLESHEET = (function() {
 		'.zsqm-hero { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); border:1px solid var(--zsqm-border); margin-bottom:14px; box-shadow:0 1px 3px rgba(15,23,42,0.06); }',
 		'.zsqm-alertbar { margin:0 0 12px; padding:9px 14px; border-radius:10px; border:1px solid var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); display:flex; flex-direction:column; gap:4px; font-size:12.5px; }',
 		'.zsqm-alertbar-item { display:flex; gap:6px; align-items:flex-start; line-height:1.5; }',
+		'.zsqm-alertbar-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }',
+		'.zsqm-alert-history-row { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px 12px; padding:9px 11px; border-radius:8px; border:1px solid var(--zsqm-border-soft); background:var(--zsqm-surface-alt); color:var(--zsqm-text); font-size:12.5px; line-height:1.55; }',
+		'.zsqm-alert-history-row.is-active { border-color:var(--zsqm-warn-border); }',
+		'.zsqm-alert-history-main { flex:1 1 320px; min-width:0; }',
+		'.zsqm-alert-history-msg { font-weight:600; color:var(--zsqm-text); }',
+		'.zsqm-alert-history-meta { margin-top:2px; font-size:12px; color:var(--zsqm-text-muted); }',
 		'.zsqm-guide { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; padding:13px 16px; border-radius:12px; border:1px solid var(--zsqm-info-border); background:var(--zsqm-info-bg); color:var(--zsqm-info-fg); }',
 		'.zsqm-guide.is-warn { border-color:var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); }',
 		'.zsqm-guide-main { flex:1 1 320px; min-width:0; }',
@@ -1012,7 +1025,7 @@ var STYLESHEET = (function() {
 		'.zsqm-guide-steps { display:flex; flex-direction:column; gap:12px; }',
 		'.zsqm-guide-step { display:flex; flex-direction:column; gap:8px; padding:12px 14px; border:1px solid var(--zsqm-border-soft); border-radius:10px; background:var(--zsqm-surface-alt); color:var(--zsqm-text); }',
 		'.zsqm-guide-step-h { font-size:13px; font-weight:700; color:var(--zsqm-text); }',
-		'.zsqm-guide-note { font-size:12px; line-height:1.65; color:var(--zsqm-text-muted); }',
+		'.zsqm-guide-note { font-size:12.5px; line-height:1.65; color:var(--zsqm-text-muted); }',
 		'.zsqm-guide-calc { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; }',
 		'.zsqm-guide-summary { font-size:12.5px; line-height:1.6; color:var(--zsqm-text-sec); font-variant-numeric:tabular-nums; }',
 		'.zsqm-guide-err { display:none; padding:8px 10px; border-radius:8px; border:1px solid var(--zsqm-err-border); background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); font-size:12.5px; line-height:1.5; }',
@@ -1022,11 +1035,11 @@ var STYLESHEET = (function() {
 		'.zsqm-audit-row.is-rollback { border-color:var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); }',
 		'.zsqm-audit-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:5px; }',
 		'.zsqm-audit-time { font-size:12px; color:var(--zsqm-text-muted); font-variant-numeric:tabular-nums; }',
-		'.zsqm-audit-detail { font-size:11.5px; color:var(--zsqm-text-muted); line-height:1.5; word-break:break-all; }',
+		'.zsqm-audit-detail { font-size:12px; color:var(--zsqm-text-muted); line-height:1.55; word-break:break-all; }',
 		'.zsqm-audit-changes { display:flex; flex-direction:column; gap:5px; min-width:0; }',
 		'.zsqm-audit-change { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 6px; padding:5px 8px; border-radius:7px; background:var(--zsqm-surface-alt); border:1px solid var(--zsqm-border-soft); color:var(--zsqm-text); font-size:12px; line-height:1.5; }',
 		'.zsqm-audit-k { font-weight:700; color:var(--zsqm-text); word-break:break-all; }',
-		'.zsqm-audit-v { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11.5px; word-break:break-all; }',
+		'.zsqm-audit-v { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; word-break:break-all; }',
 		'.zsqm-audit-old { color:var(--zsqm-text-muted); text-decoration:line-through; }',
 		'.zsqm-audit-new { color:var(--zsqm-ok-fg); font-weight:600; }',
 		'.zsqm-audit-actions { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }',
@@ -1040,7 +1053,7 @@ var STYLESHEET = (function() {
 		'.zsqm-feedback-body { flex:1 1 auto; min-width:0; }',
 		'.zsqm-feedback-title { font-weight:600; }',
 		'.zsqm-feedback-detail { margin-top:2px; font-size:12px; opacity:0.92; word-break:break-word; }',
-		'.zsqm-feedback-ts { flex:0 0 auto; font-size:11px; opacity:0.78; font-variant-numeric:tabular-nums; margin-top:1px; }',
+		'.zsqm-feedback-ts { flex:0 0 auto; font-size:12px; opacity:0.8; font-variant-numeric:tabular-nums; margin-top:1px; }',
 		'.zsqm-feedback-close { flex:0 0 auto; border:none !important; background:transparent !important; color:inherit !important; cursor:pointer; font-size:15px; line-height:1.1; padding:0 2px !important; min-height:0 !important; opacity:0.75; }',
 		'.zsqm-feedback-close:hover { opacity:1; }',
 		'.zsqm-feedback-action { flex:0 0 auto; align-self:center; }',
@@ -1051,7 +1064,7 @@ var STYLESHEET = (function() {
 		'.zsqm-freshness.is-err { color:var(--zsqm-err-fg); }',
 		'.zsqm-freshness.is-err::before { background:var(--zsqm-err-fg); }',
 		'.zsqm-drill-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; margin-bottom:12px; }',
-		'.zsqm-drill-field { display:flex; flex-direction:column; gap:4px; font-size:11.5px; color:var(--zsqm-text-muted); font-weight:600; min-width:0; }',
+		'.zsqm-drill-field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--zsqm-text-muted); font-weight:600; min-width:0; }',
 		'.zsqm-drill-field select, .zsqm-drill-field input { min-width:150px; font-weight:400; }',
 		'.zsqm-drill-field.zsqm-drill-grow { flex:1 1 220px; }',
 		'.zsqm-drill-field.zsqm-drill-grow input { width:100%; }',
@@ -1064,20 +1077,27 @@ var STYLESHEET = (function() {
 		'.zsqm-drill-table th.is-snap-col { min-width:150px; }',
 		'.zsqm-drill-col-head { display:flex; flex-direction:column; gap:3px; align-items:flex-start; }',
 		'.zsqm-drill-col-name { font-size:12px; font-weight:700; color:var(--zsqm-text); word-break:break-word; }',
-		'.zsqm-drill-col-sub { font-size:11px; color:var(--zsqm-text-muted); font-weight:400; font-variant-numeric:tabular-nums; white-space:nowrap; }',
+		'.zsqm-drill-col-sub { font-size:12px; color:var(--zsqm-text-muted); font-weight:400; font-variant-numeric:tabular-nums; white-space:nowrap; }',
 		'.zsqm-drill-metric { min-width:150px; font-weight:600; color:var(--zsqm-text-sec); }',
-		'.zsqm-drill-metric-hint { display:block; margin-top:2px; font-weight:400; font-size:11px; line-height:1.45; color:var(--zsqm-text-muted); white-space:normal; }',
+		'.zsqm-drill-metric-hint { display:block; margin-top:2px; font-weight:400; font-size:11.5px; line-height:1.5; color:var(--zsqm-text-muted); white-space:normal; }',
 		'.zsqm-drill-cell { display:flex; flex-direction:column; gap:3px; align-items:flex-start; font-variant-numeric:tabular-nums; }',
 		'.zsqm-drill-cell-main { font-weight:600; color:var(--zsqm-text); }',
-		'.zsqm-drill-cell-sub { font-size:11px; color:var(--zsqm-text-muted); font-weight:400; line-height:1.45; }',
+		'.zsqm-drill-cell-sub { font-size:11.5px; color:var(--zsqm-text-muted); font-weight:400; line-height:1.5; }',
 		'.zsqm-drill-cell.is-changed { background:var(--zsqm-info-bg); }',
 		'.zsqm-miniq { display:flex; width:118px; height:8px; border-radius:999px; overflow:hidden; background:var(--zsqm-bar-track); }',
 		'.zsqm-miniq > span { display:block; height:100%; }',
-		'.zsqm-delta { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:999px; font-size:11px; font-weight:600; border:1px solid var(--zsqm-neutral-border); background:var(--zsqm-neutral-bg); color:var(--zsqm-neutral-fg); font-variant-numeric:tabular-nums; white-space:nowrap; }',
+		'.zsqm-delta { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:999px; font-size:11.5px; font-weight:600; border:1px solid var(--zsqm-neutral-border); background:var(--zsqm-neutral-bg); color:var(--zsqm-neutral-fg); font-variant-numeric:tabular-nums; white-space:nowrap; }',
 		'.zsqm-delta.is-good { border-color:var(--zsqm-ok-border); background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); }',
 		'.zsqm-delta.is-bad { border-color:var(--zsqm-err-border); background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); }',
 		'.zsqm-drill-pick { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--zsqm-text-sec); cursor:pointer; }',
-		'.zsqm-wrap .cbi-button:focus-visible, .zsqm-wrap input:focus-visible, .zsqm-wrap select:focus-visible, .zsqm-modal .cbi-button:focus-visible { outline:2px solid var(--zsqm-accent); outline-offset:1px; }',
+		'.zsqm-wrap .cbi-button:focus-visible, .zsqm-wrap input:focus-visible, .zsqm-wrap select:focus-visible, .zsqm-wrap textarea:focus-visible, .zsqm-wrap a:focus-visible, .zsqm-wrap .zsqm-tab:focus-visible, .zsqm-modal .cbi-button:focus-visible, .zsqm-modal input:focus-visible, .zsqm-modal select:focus-visible, .zsqm-modal textarea:focus-visible { outline:2px solid var(--zsqm-accent); outline-offset:2px; }',
+		'.zsqm-glossary { margin-top:14px; padding:0; border:1px solid var(--zsqm-border); border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); }',
+		'.zsqm-glossary summary { cursor:pointer; padding:11px 14px; font-size:13px; font-weight:700; color:var(--zsqm-text); }',
+		'.zsqm-glossary summary:focus-visible { outline:2px solid var(--zsqm-accent); outline-offset:-2px; border-radius:12px; }',
+		'.zsqm-glossary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:8px 14px; padding:0 14px 14px; }',
+		'.zsqm-glossary-item { font-size:12.5px; line-height:1.65; color:var(--zsqm-text-sec); }',
+		'.zsqm-glossary-item strong { color:var(--zsqm-text); }',
+		'@media (prefers-reduced-motion: reduce) { .zsqm-wrap *, .zsqm-modal * { transition:none !important; animation:none !important; scroll-behavior:auto !important; } }',
 		'@media (max-width: 760px) { .zsqm-drill-actions { margin-left:0; } .zsqm-drill-field, .zsqm-drill-field select, .zsqm-drill-field input { width:100%; } }',
 		'.zsqm-hero-title { font-size:17px; font-weight:700; letter-spacing:0.2px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; color:var(--zsqm-text); }',
 		'.zsqm-pill { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }',
@@ -1099,12 +1119,12 @@ var STYLESHEET = (function() {
 		'.zsqm-tab:hover { background:var(--zsqm-surface-hover); color:var(--zsqm-text); border-color:var(--zsqm-accent-border); transform:translateY(-1px); }',
 		'.zsqm-tab.is-active { background:var(--zsqm-surface-active); color:var(--zsqm-text); border-color:var(--zsqm-accent); box-shadow:0 4px 12px rgba(37,99,235,0.12); }',
 		'.zsqm-tab-head { font-size:13.5px; font-weight:700; color:var(--zsqm-text); display:flex; justify-content:space-between; align-items:center; gap:6px; }',
-		'.zsqm-tab-meta { font-size:11.5px; color:var(--zsqm-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }',
+		'.zsqm-tab-meta { font-size:12px; color:var(--zsqm-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }',
 		'.zsqm-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:12px; margin-bottom:14px; }',
 		'.zsqm-card { background:var(--zsqm-surface); color:var(--zsqm-text); border:1px solid var(--zsqm-border); border-radius:12px; padding:15px 16px; box-shadow:0 1px 3px rgba(15,23,42,0.06); }',
 		'.zsqm-kpi-lbl { font-size:12px; color:var(--zsqm-text-muted); font-weight:600; margin-bottom:6px; }',
 		'.zsqm-kpi-val { font-size:19px; font-weight:700; color:var(--zsqm-text); line-height:1.25; }',
-		'.zsqm-kpi-foot { font-size:11.5px; color:var(--zsqm-text-muted); margin-top:6px; }',
+		'.zsqm-kpi-foot { font-size:12px; color:var(--zsqm-text-muted); margin-top:6px; line-height:1.55; }',
 		'.zsqm-sec-hd { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }',
 		'.zsqm-sec-title { font-size:14.5px; font-weight:700; color:var(--zsqm-text); }',
 		'.zsqm-qrow { display:grid; grid-template-columns:172px 1fr 100px 92px; align-items:center; gap:10px; padding:7px 6px; border-radius:6px; background:var(--zsqm-surface); color:var(--zsqm-text); border-bottom:1px dashed var(--zsqm-border-soft); font-size:12.5px; }',
@@ -1134,7 +1154,7 @@ var STYLESHEET = (function() {
 		'.zsqm-b-low { background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); border:1px solid var(--zsqm-warn-border); }',
 		'.zsqm-b-blk { background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); border:1px solid var(--zsqm-err-border); }',
 		'.zsqm-b-p2p { background:var(--zsqm-purple-bg); color:var(--zsqm-purple-fg); border:1px solid var(--zsqm-purple-border); }',
-		'.zsqm-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:5px; font-size:11.5px; font-weight:600; }',
+		'.zsqm-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:5px; font-size:12px; font-weight:600; }',
 		'.zsqm-tag-ok { background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); border:1px solid var(--zsqm-ok-border); }',
 		'.zsqm-tag-warn { background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); border:1px solid var(--zsqm-warn-border); }',
 		'.zsqm-tag-err { background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); border:1px solid var(--zsqm-err-border); }',
@@ -1155,7 +1175,7 @@ var STYLESHEET = (function() {
 		'.zsqm-textarea { width:100%; min-height:240px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; line-height:1.55; padding:12px; border-radius:10px; background:var(--zsqm-input-bg); color:var(--zsqm-text); border:1px solid var(--zsqm-border); box-sizing:border-box; }',
 		'.zsqm-btn-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }',
 	'.zsqm-table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }',
-	'.zsqm-table { width:100%; border-collapse:collapse; font-size:12.5px; color:var(--zsqm-text); }',
+	'.zsqm-table { width:100%; border-collapse:collapse; font-size:13px; color:var(--zsqm-text); }',
 	'.zsqm-table th { text-align:left; padding:8px 10px; background:var(--zsqm-surface); color:var(--zsqm-text-muted); border-bottom:1.5px solid var(--zsqm-border); font-weight:600; white-space:normal; }',
 	'.zsqm-table td { padding:8px 10px; background:transparent; color:var(--zsqm-text); border-bottom:1px solid var(--zsqm-border-soft); vertical-align:middle; white-space:normal; }',
 	/* Sortable column headers */
@@ -1183,8 +1203,8 @@ var STYLESHEET = (function() {
 		'.zsqm-ctl-card { padding:13px 14px; border-radius:12px; border:1px solid var(--zsqm-border); background:var(--zsqm-surface); color:var(--zsqm-text); display:flex; flex-direction:column; gap:8px; }',
 		'.zsqm-qbar { height:6px; border-radius:999px; background:var(--zsqm-bar-track); overflow:hidden; margin-top:4px; }',
 		'.zsqm-qbar-fill { height:100%; border-radius:999px; transition:width .25s ease; }',
-		'.zsqm-muted { color:var(--zsqm-text-muted); font-size:12px; }',
-		'.zsqm-wrap .cbi-button, .zsqm-modal .cbi-button { background:var(--zsqm-surface-subtle) !important; color:var(--zsqm-text) !important; border:1px solid var(--zsqm-border) !important; border-radius:7px; padding:5px 12px; height:auto; min-height:30px; line-height:1.35; font-size:12.5px; font-weight:600; text-transform:none; box-shadow:none; }',
+		'.zsqm-muted { color:var(--zsqm-text-muted); font-size:12.5px; line-height:1.55; }',
+		'.zsqm-wrap .cbi-button, .zsqm-modal .cbi-button { background:var(--zsqm-surface-subtle) !important; color:var(--zsqm-text) !important; border:1px solid var(--zsqm-border) !important; border-radius:7px; padding:6px 12px; height:auto; min-height:32px; line-height:1.35; font-size:13px; font-weight:600; text-transform:none; box-shadow:none; }',
 		'.zsqm-wrap .cbi-button:not(.cbi-button-action):not(.cbi-button-add):not(.cbi-button-apply):not(.cbi-button-save):not(.cbi-button-positive):not(.cbi-button-remove):not(.cbi-button-negative):hover, .zsqm-modal .cbi-button:not(.cbi-button-action):not(.cbi-button-add):not(.cbi-button-apply):not(.cbi-button-save):not(.cbi-button-positive):not(.cbi-button-remove):not(.cbi-button-negative):hover { background:var(--zsqm-surface-hover) !important; color:var(--zsqm-text) !important; border-color:var(--zsqm-accent-border) !important; }',
 		'.zsqm-wrap .cbi-button.cbi-button-action, .zsqm-modal .cbi-button.cbi-button-action, .zsqm-wrap .cbi-button.cbi-button-add, .zsqm-modal .cbi-button.cbi-button-add { background:var(--zsqm-btn-pri-bg) !important; color:var(--zsqm-btn-on-solid) !important; border-color:var(--zsqm-btn-pri-bg) !important; }',
 		'.zsqm-wrap .cbi-button.cbi-button-apply, .zsqm-modal .cbi-button.cbi-button-apply, .zsqm-wrap .cbi-button.cbi-button-save, .zsqm-modal .cbi-button.cbi-button-save, .zsqm-wrap .cbi-button.cbi-button-positive, .zsqm-modal .cbi-button.cbi-button-positive { background:var(--zsqm-btn-ok-bg) !important; color:var(--zsqm-btn-on-solid) !important; border-color:var(--zsqm-btn-ok-bg) !important; }',
@@ -1226,6 +1246,8 @@ return view.extend({
 	lastMacSnap: null,
 	lastConns: null,
 	lastHistory: null,
+	lastAlerts: null,
+	actor: '',
 	mapWrap: null,
 	devListScrollTop: 0,
 	devListHovered: false,
@@ -1263,6 +1285,35 @@ return view.extend({
 			if (!res || typeof res !== 'object' || Array.isArray(res))
 				throw new Error('sqm-npu-ctl 未返回有效状态');
 			return res;
+		});
+	},
+
+	withActor: function(args) {
+		var out = Array.isArray(args) ? args.slice() : [];
+		if (this.actor)
+			out.push('--actor=' + String(this.actor));
+		return out;
+	},
+
+	isReadOnly: function() {
+		try {
+			return (typeof L !== 'undefined' && typeof L.hasViewPermission === 'function' &&
+				L.hasViewPermission() === false);
+		} catch (e) {
+			return false;
+		}
+	},
+
+	resolveActor: function() {
+		var self = this;
+		if (typeof callSessionGet !== 'function')
+			return Promise.resolve('');
+		return callSessionGet().then(function(r) {
+			var u = (r && r.values && r.values.username) ||
+				(r && r.username) || (r && r.data && r.data.username) || '';
+			return u ? String(u) : '';
+		}).catch(function() {
+			return '';
 		});
 	},
 
@@ -1347,7 +1398,9 @@ return view.extend({
 			uci.load('sqm-npu'),
 			self.execJson(['status'], {}),
 			self.execJson(['mac-snap'], { available: false, clients: [], rules: [] }),
-			self.execJson(['history'], { available: false, entries: [] })
+			self.execJson(['history'], { available: false, entries: [] }),
+			self.execJson(['alerts'], { available: false, entries: [] }),
+			self.resolveActor()
 		]);
 	},
 
@@ -1814,7 +1867,7 @@ return view.extend({
 				self.syncFormMapField('download', String(down), false, true);
 				self.syncFormMapField('profile', profile, false, true);
 				return self.commitSqmUci().then(function() {
-					return fs.exec('/usr/sbin/sqm-npu-ctl', ['apply']);
+					return fs.exec('/usr/sbin/sqm-npu-ctl', self.withActor(['apply']));
 				}).then(function(res) {
 					if (res && res.code !== 0)
 						throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
@@ -1835,6 +1888,11 @@ return view.extend({
 				});
 			}
 		}, '保存并应用');
+		if (self.isReadOnly()) {
+			applyBtn.disabled = true;
+			applyBtn.title = '当前账号只有只读权限，无法保存配置';
+			applyBtn.textContent = '只读权限（不可应用）';
+		}
 
 		ui.showModal('首次配置向导', [
 			body,
@@ -1894,6 +1952,10 @@ return view.extend({
 		var self = this;
 		if (!entry || !entry.id || !entry.snapshot)
 			return;
+		if (self.isReadOnly()) {
+			ui.addNotification(null, E('p', {}, ['当前账号只有只读权限，无法执行回滚。']), 'warning');
+			return;
+		}
 		var meta = AUDIT_ACTION_META[entry.action] || { label: entry.action || '操作', cls: 'zsqm-tag-neutral' };
 		var changes = Array.isArray(entry.changes) ? entry.changes : [];
 		var errEl = E('div', { 'class': 'zsqm-guide-err', 'role': 'alert' });
@@ -1912,7 +1974,7 @@ return view.extend({
 				okBtn.disabled = true;
 				cancelBtn.disabled = true;
 				okBtn.textContent = '正在回滚…';
-				return fs.exec('/usr/sbin/sqm-npu-ctl', ['history-rollback', String(entry.id)]).then(function(res) {
+				return fs.exec('/usr/sbin/sqm-npu-ctl', self.withActor(['history-rollback', String(entry.id)])).then(function(res) {
 					if (res && res.code !== 0)
 						throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 					ui.hideModal();
@@ -1972,6 +2034,77 @@ return view.extend({
 		var entries = Array.isArray(hist.entries) ? hist.entries : [];
 		var capacity = Number(hist.capacity) || 60;
 		var unavailable = hist.available === false;
+		var ro = self.isReadOnly();
+		var alertsData = self.lastAlerts || {};
+		var alertEntries = Array.isArray(alertsData.entries) ? alertsData.entries : [];
+
+		var alertRows = alertEntries.map(function(a) {
+			var active = (a.active !== false);
+			var acked = !!a.acked;
+			var tags = [
+				E('span', { 'class': 'zsqm-tag ' + (active ? 'zsqm-tag-warn' : 'zsqm-tag-ok') },
+					active ? '活动中' : '已恢复')
+			];
+			if (acked)
+				tags.push(E('span', { 'class': 'zsqm-tag zsqm-tag-ok' }, '已确认'));
+			else if (active)
+				tags.push(E('span', { 'class': 'zsqm-tag zsqm-tag-err' }, '未确认'));
+			var ackMeta = acked
+				? ('确认于 ' + fmtAuditTime(a.acked_ts) + (a.acked_by ? (' · ' + a.acked_by) : ''))
+				: '';
+			var metaText = '首次 ' + fmtAuditTime(a.ts) + ' · 最近 ' + fmtAuditTime(a.last_ts) +
+				(Number(a.count) > 1 ? (' · 累计 ' + Number(a.count) + ' 次') : '');
+			if (a.resolved_ts)
+				metaText += ' · 恢复 ' + fmtAuditTime(a.resolved_ts);
+			if (ackMeta)
+				metaText += ' · ' + ackMeta;
+			return E('div', { 'class': 'zsqm-alert-history-row' + (active ? ' is-active' : '') }, [
+				E('div', { 'class': 'zsqm-alert-history-main' }, [
+					E('div', { 'class': 'zsqm-audit-head' }, tags),
+					E('div', { 'class': 'zsqm-alert-history-msg' }, String(a.message || '')),
+					E('div', { 'class': 'zsqm-alert-history-meta' }, metaText)
+				]),
+				(!ro && !acked) ? E('button', {
+					'type': 'button', 'class': 'cbi-button',
+					'title': '确认该条告警并记录操作者',
+					'click': function() {
+						return self.runCtlAndRefresh(['alerts-ack', String(a.id)],
+							'已确认告警：' + String(a.message || ''));
+					}
+				}, '确认告警') : (ro && !acked ? E('span', { 'class': 'zsqm-muted' }, '只读权限') : '')
+			]);
+		});
+
+		var alertCard = E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
+			E('div', { 'class': 'zsqm-sec-hd' }, [
+				E('div', {}, [
+					E('div', { 'class': 'zsqm-sec-title' }, '告警历史与确认'),
+					E('div', { 'class': 'zsqm-muted' },
+						'自动记录 NPU 不可用、外部规则库未安装、多 WAN 配置、硬件流控桶 ≥80% 等告警并持久化确认状态；' +
+						'当前活动 ' + (Number(alertsData.active) || 0) + ' 条，待确认 ' + (Number(alertsData.unacked) || 0) + ' 条。')
+				]),
+				E('div', { 'class': 'zsqm-btn-row' }, [
+					(Number(alertsData.unacked) > 0 && !ro) ? E('button', {
+						'type': 'button', 'class': 'cbi-button cbi-button-action',
+						'title': '确认全部未确认告警',
+						'click': function() {
+							return self.runCtlAndRefresh(['alerts-ack', 'all'], '已确认全部告警。');
+						}
+					}, '全部确认') : '',
+					E('button', {
+						'type': 'button', 'class': 'cbi-button',
+						'title': '重新读取告警记录',
+						'click': function() { return self.fetchPanelData(false); }
+					}, '刷新告警')
+				])
+			]),
+			alertsData.available === false
+				? E('div', { 'class': 'zsqm-guide-err', 'style': 'display:block;', 'role': 'alert' },
+					'无法读取告警历史：sqm-npu-ctl alerts 调用失败或缺少只读 ACL。')
+				: (alertRows.length
+					? E('div', { 'class': 'zsqm-audit-list' }, alertRows)
+					: E('div', { 'class': 'zsqm-muted' }, '暂无告警记录。'))
+		]);
 
 		var header = E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
 			E('div', { 'class': 'zsqm-sec-hd' }, [
@@ -1994,6 +2127,7 @@ return view.extend({
 		if (unavailable) {
 			return E('div', {}, [
 				header,
+				alertCard,
 				E('div', { 'class': 'zsqm-card' }, [
 					E('div', { 'class': 'zsqm-guide-err', 'style': 'display:block;', 'role': 'alert' },
 						'无法读取变更历史：sqm-npu-ctl history 调用失败，或当前 LuCI 用户组缺少只读 ACL。'),
@@ -2010,6 +2144,7 @@ return view.extend({
 		if (!entries.length) {
 			return E('div', {}, [
 				header,
+				alertCard,
 				E('div', { 'class': 'zsqm-card' }, [
 					E('div', { 'class': 'zsqm-sec-title', 'style': 'margin-bottom:6px;' }, '暂无变更记录'),
 					E('div', { 'class': 'zsqm-muted' },
@@ -2050,12 +2185,14 @@ return view.extend({
 			}
 
 			var actionNode;
-			if (e.snapshot) {
+			if (e.snapshot && !ro) {
 				actionNode = E('button', {
 					'type': 'button', 'class': 'cbi-button',
 					'title': '恢复到该操作之前的完整配置并重新下发 NPU 硬件流控',
 					'click': function() { self.confirmRollback(e); }
 				}, '回滚到此前配置');
+			} else if (e.snapshot) {
+				actionNode = E('span', { 'class': 'zsqm-muted', 'title': '只读权限无法回滚' }, '只读权限');
 			} else {
 				actionNode = E('span', { 'class': 'zsqm-muted' }, '不可回滚');
 			}
@@ -2073,7 +2210,8 @@ return view.extend({
 			if (detailText)
 				leftChildren.push(E('div', { 'class': 'zsqm-audit-detail', 'title': detailText },
 					(e.action === 'history-rollback' ? '目标条目 #' : '参数：') + detailText));
-			leftChildren.push(E('div', { 'class': 'zsqm-audit-detail' }, '记录 #' + String(e.id || '-')));
+			leftChildren.push(E('div', { 'class': 'zsqm-audit-detail' },
+				'操作者：' + String(e.actor || 'local-admin') + ' · 记录 #' + String(e.id || '-')));
 
 			return E('div', { 'class': 'zsqm-audit-row' + (isRollback ? ' is-rollback' : '') }, [
 				E('div', {}, leftChildren),
@@ -2082,7 +2220,28 @@ return view.extend({
 			]);
 		});
 
-		return E('div', {}, [header, E('div', { 'class': 'zsqm-audit-list' }, rows)]);
+		return E('div', {}, [header, alertCard, E('div', { 'class': 'zsqm-audit-list' }, rows)]);
+	},
+
+	renderGlossaryCard: function() {
+		var items = [
+			['DWRR', 'Deficit Weighted Round Robin，八队列按权重分配发送机会；未划分队列时固定 4096 B 均匀轮询。'],
+			['Q0–Q7 队列划分', '需外部 OAF 规则 > 0 条且优先模式为智能优先才会激活；规则库/规则内容不随固件提供。'],
+			['OAF / oaf.db', '外部 ZOAF 规则库（非内置）；也可在应用规则中心自行编写 custom_oaf.cfg。'],
+			['L4S / ECN', '低延迟低损耗队列；PLCR Yellow 区间对支持 ECN 的报文硬件打 CE 标记，降低排队时延与重传。'],
+			['H-QoS / CIR / PIR', '分层 QoS：CIR 为保底承诺速率，PIR 为峰值上限；PLCR 4K/4095 为硬件令牌桶。'],
+			['Autorate', '依据 RTT 增量与队列水位自动伸缩上下行限速，空闲时休眠。'],
+			['流控桶容量', '硬件流控桶上限约 1024；≥80% 会触发状态告警并记入告警历史，建议清理过期临时限速或规划扩容。'],
+			['多 WAN 实例', '主实例 wan 提供分类/OAF/时段规则；附加 enabled=1 且指定 wan_ifname 的 config wan 段共享分类策略并各自应用上行整形与调度。']
+		];
+		return E('details', { 'class': 'zsqm-glossary' }, [
+			E('summary', {}, '术语与口径说明（DWRR / L4S / H-QoS / CIR / PIR / PLCR / OAF / 多 WAN 容量）'),
+			E('div', { 'class': 'zsqm-glossary-grid' }, items.map(function(it) {
+				return E('div', { 'class': 'zsqm-glossary-item' }, [
+					E('strong', {}, it[0] + '：'), it[1]
+				]);
+			}))
+		]);
 	},
 
 	renderHeroAndTabs: function() {
@@ -2093,6 +2252,9 @@ return view.extend({
 		var ms = self.lastMacSnap || {};
 		var hist = self.lastHistory || {};
 		var histEntries = Array.isArray(hist.entries) ? hist.entries : [];
+		var alerts = self.lastAlerts || {};
+		var alertUnacked = Number(alerts.unacked) || 0;
+		var ro = self.isReadOnly();
 		var hwSqm = (st.experimental_sqm === 'Y');
 		var enabled = hwSqm || !!cfg.enabled;
 		var queueSplit = enabled && !!cfg.queue_split;
@@ -2152,8 +2314,9 @@ return view.extend({
 			{
 				id: 'audit',
 				title: '7 · 变更审计',
-				badge: hist.available === false ? '读取失败' : (histEntries.length ? (histEntries.length + ' 条') : '暂无记录'),
-				meta: '操作记录 · 配置差异 · 权重/限速回滚'
+				badge: (hist.available === false ? '读取失败' : (histEntries.length ? (histEntries.length + ' 条') : '暂无记录')) +
+					(alertUnacked ? (' · ' + alertUnacked + ' 告警待确认') : ''),
+				meta: '告警确认 · 配置差异 · 权重/限速回滚'
 			},
 			{
 				id: 'drill',
@@ -2184,6 +2347,10 @@ return view.extend({
 					E('span', { 'class': 'zsqm-pill ' + (enabled ? 'zsqm-pill-ok' : (uciEn ? 'zsqm-pill-warn' : 'zsqm-pill-off')) },
 						enabled ? ('NPU 流控运行中 · ' + (cfg.wan_dev || 'auto')) : (uciEn ? _('Pending Apply / Rolled Back') : _('Disabled'))),
 					E('span', { 'class': 'zsqm-pill ' + modeCls }, modeText),
+					ro ? E('span', {
+						'class': 'zsqm-pill zsqm-pill-warn',
+						'title': '当前账号仅有只读权限：可查看监控、审计与告警，修改操作需管理员授予写权限组'
+					}, '只读权限') : '',
 					E('span', {
 						'class': 'zsqm-pill zsqm-pill-click ' + dbInfo.pillCls,
 						'title': dbInfo.detailText + '（点击跳转应用规则中心）',
@@ -2219,16 +2386,37 @@ return view.extend({
 					}, self.pollPaused ? _('Resume') : _('Pause'))
 				])
 			]),
-			(st.warnings && st.warnings.length) ? E('div', { 'class': 'zsqm-alertbar', 'role': 'status' }, (st.warnings || []).map(function(w) {
+			(st.warnings && st.warnings.length) ? E('div', { 'class': 'zsqm-alertbar', 'role': 'status' }, [
+				E('div', { 'class': 'zsqm-alertbar-head' }, [
+					E('strong', {}, '设备告警' + (alertUnacked ? ('（' + alertUnacked + ' 条待确认）') : '')),
+					E('button', {
+						'type': 'button', 'class': 'cbi-button zsqm-btn-sm',
+						'click': function() {
+							self.activePanel = 'audit';
+							self.refreshActiveView();
+							return self.fetchPanelData(false);
+						}
+					}, '查看告警历史与确认')
+				])
+			].concat((st.warnings || []).map(function(w) {
 				return E('div', { 'class': 'zsqm-alertbar-item' }, '⚠ ' + String(w));
-			})) : '',
+			}))) : '',
 			self.renderFeedbackBar(),
 			self.renderStaleBar(),
-			E('div', { 'class': 'zsqm-nav' }, tabs.map(function(t) {
+			E('div', { 'class': 'zsqm-nav', 'role': 'tablist', 'aria-label': 'SQM 功能页签' }, tabs.map(function(t) {
 				var active = (self.activePanel === t.id);
 				return E('div', {
 					'class': 'zsqm-tab' + (active ? ' is-active' : ''),
 					'data-panel': t.id,
+					'role': 'tab',
+					'aria-selected': active ? 'true' : 'false',
+					'tabindex': active ? '0' : '-1',
+					'keydown': function(ev) {
+						if (ev.key === 'Enter' || ev.key === ' ') {
+							ev.preventDefault();
+							ev.currentTarget.click();
+						}
+					},
 					'click': function() {
 						self.activePanel = t.id;
 						if (t.id === 'rules')
@@ -2286,7 +2474,12 @@ return view.extend({
 			'sync-mac-policy': '同步终端策略',
 			'apply': '应用 NPU 流控配置',
 			'start': '启动 NPU 流控',
-			'stop': '停止 NPU 流控'
+			'stop': '停止 NPU 流控',
+			'oaf-reload': '重载规则库',
+			'oaf-install': '安装外部规则库',
+			'unlearn': '清空学习缓存',
+			'history-rollback': '回滚配置',
+			'alerts-ack': '确认告警'
 		};
 		return map[cmd] || ('执行 ' + cmd);
 	},
@@ -2357,6 +2550,10 @@ return view.extend({
 		var enabled = hwSqm || !!cfg.enabled;
 		var queueSplit = enabled && !!cfg.queue_split;
 		var totalOaf = (Number(cfg.domain_rules) || 0) + (Number(cfg.sig_rules) || 0);
+		var capUsed = Number(cfg.cap_buckets) || 0;
+		var capMax = Number(cfg.cap_buckets_max) || 2028;
+		var capPct = capMax > 0 ? Math.min(100, Math.round(capUsed * 100 / capMax)) : 0;
+		var wanSections = Math.max(1, Number(cfg.wan_sections) || 1);
 
 		var totalBytes = 0;
 		qs.forEach(function(q) { totalBytes += Number(q.bytes) || 0; });
@@ -2429,7 +2626,9 @@ return view.extend({
 					E('div', { 'class': 'zsqm-kpi-val' },
 						((st.host_limits || []).length + (st.app_limits || []).length) + ' 条硬件限速'),
 					E('div', { 'class': 'zsqm-kpi-foot' },
-						'主机限速 ' + ((st.host_limits || []).length) + ' 条 · 应用限速 ' + ((st.app_limits || []).length) + ' 条 · 在线终端 ' + ((ms.clients || []).length) + ' 台')
+						'主机限速 ' + ((st.host_limits || []).length) + ' 条 · 应用限速 ' + ((st.app_limits || []).length) + ' 条 · 在线终端 ' + ((ms.clients || []).length) + ' 台' +
+						' · 流控桶 ' + capUsed + '/' + capMax + ' (' + capPct + '%)' +
+						' · WAN 实例 ' + wanSections + (wanSections > 1 ? '（多 WAN 共享分类/独立上行整形）' : ''))
 				])
 			]),
 
@@ -2525,7 +2724,8 @@ return view.extend({
 					queueSplit
 						? '当前暂无应用命中记录，产生匹配 OAF 规则的业务流量后将在此实时显示。'
 						: '当前未加载 OAF 规则或未启动流控（零内置规则模式，所有流量按五元组均匀散列至 Q0–Q7）。')
-			])
+			]),
+			this.renderGlossaryCard()
 		]);
 	},
 
@@ -2645,7 +2845,12 @@ return view.extend({
 						'type': 'button',
 						'class': 'cbi-button zsqm-btn-sm',
 						'click': function() {
-							return fs.exec('/usr/sbin/sqm-npu-ctl', ['hist-flush', '--force']).then(function(res) {
+							if (self.isReadOnly()) {
+								self.setFeedback('warn', '当前账号只有只读权限', '无法手动归档行为历史。');
+								self.refreshActiveView(true);
+								return;
+							}
+							return fs.exec('/usr/sbin/sqm-npu-ctl', self.withActor(['hist-flush', '--force'])).then(function(res) {
 								if (res && res.code !== 0)
 									throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 								var info = {};
@@ -2980,7 +3185,7 @@ return view.extend({
 
 		var doPurge = function(args) {
 			histErrEl.style.display = 'none';
-			return fs.exec('/usr/sbin/sqm-npu-ctl', args).then(function(res) {
+			return fs.exec('/usr/sbin/sqm-npu-ctl', self.withActor(args)).then(function(res) {
 				if (res && res.code !== 0)
 					throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 				var info = {};
@@ -5060,9 +5265,14 @@ return view.extend({
 						'type': 'button',
 						'class': 'cbi-button cbi-button-reset',
 						'click': function() {
+							if (self.isReadOnly()) {
+								self.setFeedback('warn', '当前账号只有只读权限', '无法清除硬件限速规则。');
+								self.refreshActiveView(true);
+								return;
+							}
 							return Promise.all([
-								fs.exec('/usr/sbin/sqm-npu-ctl', ['flow-limit', 'clear']),
-								fs.exec('/usr/sbin/sqm-npu-ctl', ['app-limit', 'clear'])
+								fs.exec('/usr/sbin/sqm-npu-ctl', self.withActor(['flow-limit', 'clear'])),
+								fs.exec('/usr/sbin/sqm-npu-ctl', self.withActor(['app-limit', 'clear']))
 							]).then(function() {
 								return self.runCtlAndRefresh(['host-limit', 'clear'], _('Cleared all per-flow, group, and MAC hardware rate limits.'));
 							});
@@ -5135,6 +5345,11 @@ return view.extend({
 	 */
 	runCtlAndRefresh: function(args, okMsg, verifyOpts) {
 		var self = this;
+		if (self.isReadOnly()) {
+			self.setFeedback('warn', '当前账号只有只读权限', '请由管理员授予 luci-app-zte-sqm-write 访问组后再执行修改操作。');
+			self.refreshActiveView(true);
+			return Promise.resolve();
+		}
 		var action = self.describeCtlAction(args);
 		self.busyCount++;
 		self.setFeedback('info', '正在' + action + '…', '完成后将自动回读设备状态。');
@@ -5144,7 +5359,7 @@ return view.extend({
 			self.setFeedback(level, title, detail);
 			self.refreshActiveView(true);
 		};
-		return fs.exec('/usr/sbin/sqm-npu-ctl', args).then(function(res) {
+		return fs.exec('/usr/sbin/sqm-npu-ctl', self.withActor(args)).then(function(res) {
 			if (res && res.code !== 0)
 				throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 			return self.fetchPanelData().then(function() {
@@ -5312,6 +5527,7 @@ return view.extend({
 		}
 		var wantFlows = (reqPanel === 'flows');
 		var wantHistory = (reqPanel === 'audit' && !fromPoll);
+		var wantAlerts = (reqPanel === 'audit' && !fromPoll);
 		var tasks = [self.execJsonStrict(['status'])];
 		if (wantMac)
 			tasks.push(self.execJson(self.buildMacSnapArgs(), self.lastMacSnap || { clients: [], rules: [] }));
@@ -5328,6 +5544,11 @@ return view.extend({
 		else
 			tasks.push(Promise.resolve(null));
 
+		if (wantAlerts)
+			tasks.push(self.execJson(['alerts'], self.lastAlerts || { available: false, entries: [] }));
+		else
+			tasks.push(Promise.resolve(null));
+
 		return Promise.all(tasks).then(function(res) {
 			if (seq !== self.panelReqSeq)
 				return;
@@ -5335,6 +5556,7 @@ return view.extend({
 			if (wantMac && res[1]) self.lastMacSnap = res[1];
 			if (wantFlows && res[2]) self.lastConns = res[2];
 			if (wantHistory && res[3]) self.lastHistory = res[3];
+			if (wantAlerts && res[4]) self.lastAlerts = res[4];
 			self.pollError = '';
 			self.lastRefreshTs = Date.now();
 			self.refreshActiveView(true);
@@ -5361,7 +5583,7 @@ return view.extend({
 		if (typeof document !== 'undefined') {
 			var actions = document.querySelector('.cbi-page-actions');
 			if (actions)
-				actions.style.display = showMap ? '' : 'none';
+				actions.style.display = (showMap && !this.isReadOnly()) ? '' : 'none';
 		}
 	},
 
@@ -5432,7 +5654,9 @@ return view.extend({
 			panelNode = E('div', { 'class': 'zsqm-config-hint' }, [
 				E('div', { 'class': 'zsqm-muted' },
 					'配置项分布在下方「核心流控与高级参数配置」表单中，共 4 个分组：基础设置、L4S 与色敏 H-QoS、动态调速 (Autorate)、高级参数。' +
-					'保存后请点击页面顶部的「保存并应用」以下发到 NPU 硬件。')
+					'保存后请点击页面顶部的「保存并应用」以下发到 NPU 硬件。' +
+					'多 WAN 容量规划：可在 /etc/config/sqm-npu 中追加 enabled=1 且显式填写 wan_ifname 的附加 config wan 段，' +
+					'附加实例共享主实例的分类/OAF 策略并分别应用上行整形与 Q0–Q7 调度；硬件流控桶上限约 1024，建议使用率低于 80%。')
 			]);
 		else
 			panelNode = this.renderOverviewPanel();
@@ -6310,6 +6534,8 @@ return view.extend({
 		self.lastStatus = data[1] || {};
 		self.lastMacSnap = data[2] || { clients: [], rules: [] };
 		self.lastHistory = data[3] || { available: true, entries: [] };
+		self.lastAlerts = data[4] || { available: true, entries: [], unacked: 0, active: 0 };
+		self.actor = data[5] || '';
 		self.customTextRef = { value: '', dirty: false };
 		self.netAliasMap = {};
 		self.guideDismissed = false;
@@ -6328,7 +6554,7 @@ return view.extend({
 		});
 
 		var styleEl = E('style', {}, STYLESHEET);
-		self.dashRoot = E('div', { 'class': 'zsqm-wrap' });
+		self.dashRoot = E('div', { 'class': 'zsqm-wrap' + (self.isReadOnly() ? ' is-readonly' : '') });
 		self.refreshActiveView();
 
 		poll.add(function() {
@@ -6891,6 +7117,11 @@ return view.extend({
 
 	handleSaveApply: function(ev, mode) {
 		var self = this;
+		if (self.isReadOnly()) {
+			self.setFeedback('warn', '当前账号只有只读权限', '无法保存并应用 SQM 配置。');
+			self.refreshActiveView(true);
+			return Promise.resolve();
+		}
 		self.busyCount++;
 		self.setFeedback('info', '正在保存并应用 NPU 配置…', '校验配置、写入 UCI 并下发到硬件，随后自动回读状态。');
 		self.refreshActiveView(true);
@@ -6907,7 +7138,7 @@ return view.extend({
 				uci.unset('sqm-npu', 'wan', 'enable_oaf_sigs');
 			return self.commitSqmUci();
 		}).then(function() {
-			return fs.exec('/usr/sbin/sqm-npu-ctl', ['apply']);
+			return fs.exec('/usr/sbin/sqm-npu-ctl', self.withActor(['apply']));
 		}).then(function(res) {
 			if (res && res.code !== 0) {
 				var msg = (res.stderr || res.stdout || '').trim() || ('code ' + res.code);

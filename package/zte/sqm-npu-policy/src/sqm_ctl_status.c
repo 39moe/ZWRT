@@ -299,6 +299,12 @@ int cmd_status_json(void)
 
 	uint32_t cap_max = snap->cap_buckets_max ? snap->cap_buckets_max :
 			   (qst->plcr_buckets ? qst->plcr_buckets : 2028U);
+	uint32_t wan_sections = 0;
+	if (have_uci) {
+		for (const struct zc_uci_sec *ws = uci_doc.secs; ws; ws = ws->next)
+			if (ws->type && !strcmp(ws->type, "wan"))
+				wan_sections++;
+	}
 
 	struct zc_buf jb;
 	zc_buf_init(&jb, 8192);
@@ -342,7 +348,7 @@ int cmd_status_json(void)
 	zc_buf_printf(&jb, ",\"wan_is_usb\":%s",
 		      zc_is_usb_wan_ifname(wan_phys) ? "true" : "false");
 	zc_buf_printf(&jb,
-		      ",\"active_probes\":%d,\"probes_max\":%u,"
+		      ",\"active_probes\":%d,\"probes_max\":%u,\"wan_sections\":%u,"
 		      "\"whitelist_count\":%u,\"learned_ports\":%u,"
 		      "\"active_p2p_clients\":%u,\"policy_gen\":%u,"
 		      "\"flow_caps\":%u,\"cap_buckets\":%u,\"cap_buckets_max\":%u,"
@@ -363,6 +369,7 @@ int cmd_status_json(void)
 		      "\"uci_weights\":[%u,%u,%u,%u,%u,%u,%u,%u]},",
 		      (int)snap->active_probes,
 		      (unsigned int)(snap->probes_max ? snap->probes_max : 512U),
+		      (unsigned int)wan_sections,
 		      (unsigned int)snap->whitelist_count,
 		      (unsigned int)snap->learned_ports,
 		      (unsigned int)snap->active_p2p_clients,
@@ -531,16 +538,14 @@ int cmd_status_json(void)
 			      (unsigned int)hits[i].hits);
 	}
 	zc_buf_puts(&jb, "],\"rule_hits\":[],\"warnings\":[");
+	const char *warn_list[8];
+	size_t nwarn = 0;
 	{
-		uint32_t wan_sections = 0;
 		bool first_warn = true;
 
-		if (have_uci) {
-			for (const struct zc_uci_sec *ws = uci_doc.secs; ws; ws = ws->next)
-				if (ws->type && !strcmp(ws->type, "wan"))
-					wan_sections++;
-		}
 #define SQM_STATUS_WARN(txt) do { \
+		if (nwarn < 8U) \
+			warn_list[nwarn++] = (txt); \
 		if (!first_warn) \
 			zc_buf_puts(&jb, ","); \
 		first_warn = false; \
@@ -548,13 +553,23 @@ int cmd_status_json(void)
 	} while (0)
 		if (!avail)
 			SQM_STATUS_WARN("NPU QoS 控制不可用，SQM 配置不会生效");
-		if (wan_sections > 1)
-			SQM_STATUS_WARN("检测到多个 wan 段，当前仅应用名为 wan 的实例");
 		if (en_oaf_db && !dbi.present)
 			SQM_STATUS_WARN("外部规则库 oaf.db 未安装，应用识别回退为端口/协议分类");
+		if (snap && snap->cap_buckets_max > 0U) {
+			uint32_t capmax = snap->cap_buckets_max;
+			uint32_t used = snap->cap_buckets;
+			if (used * 5U >= capmax * 4U) {
+				static char cap_warn[128];
+				snprintf(cap_warn, sizeof(cap_warn),
+					 "硬件流控桶已使用 %u/%u（≥80%%），请清理临时限速或规划扩容",
+					 (unsigned int)used, (unsigned int)capmax);
+				SQM_STATUS_WARN(cap_warn);
+			}
+		}
 #undef SQM_STATUS_WARN
 	}
 	zc_buf_puts(&jb, "]}\n");
+	(void)sqm_alerts_sync(warn_list, nwarn);
 
 	if (!jb.oom && jb.data)
 		fputs(jb.data, g_sqm_status_out ? g_sqm_status_out : stdout);
@@ -1456,4 +1471,17 @@ int cmd_metrics_text(void)
 	zc_buf_free(&ob);
 	free(json);
 	return 0;
+}
+
+int sqm_status_sync_alerts(void)
+{
+	FILE *fp = fopen("/dev/null", "w");
+	if (!fp)
+		return 1;
+	FILE *prev = g_sqm_status_out;
+	g_sqm_status_out = fp;
+	int rc = cmd_status_json();
+	g_sqm_status_out = prev;
+	fclose(fp);
+	return rc;
 }

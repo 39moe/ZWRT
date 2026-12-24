@@ -27,6 +27,7 @@ define Package/sqm-npu-policy/conffiles
 	/etc/sqm-npu/custom_oaf.cfg
 	/etc/sqm-npu/history
 	/etc/sqm-npu/config-history
+	/etc/sqm-npu/alert-history.tsv
 endef
 
 define Build/Prepare
