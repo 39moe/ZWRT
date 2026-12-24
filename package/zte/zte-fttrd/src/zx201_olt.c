@@ -371,8 +371,8 @@ static int zx201_urx_detect(struct fttr_ctx *ctx, uint32_t *rate)
 		return -EIO;
 	ctx->urx_2x = !(*rate & (1U << 25));
 	ctx->urx_prof = !ctx->urx_2x ? FTTR_URX_AUTO :
-			ctx->cfg.urx_profile == FTTR_URX_STOCK ? FTTR_URX_STOCK :
-			FTTR_URX_LEGACY;
+			ctx->cfg.urx_profile == FTTR_URX_LEGACY ? FTTR_URX_LEGACY :
+			FTTR_URX_STOCK;
 	return 0;
 }
 
