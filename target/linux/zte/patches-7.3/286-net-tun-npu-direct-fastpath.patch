@@ -390,7 +390,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  	rcu_read_unlock();
  	return nxmit;
  }
-@@ -2147,31 +2399,384 @@
+@@ -2147,31 +2399,424 @@
  	return result;
  }
  
@@ -543,6 +543,46 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
 +	return true;
 +}
 +
++static bool tun_xdp_csum_marked(const struct xdp_frame *xdpf)
++{
++	return xdpf->metasize >= sizeof(u32) &&
++	       xdpf->metasize <= xdpf->headroom &&
++	       get_unaligned((const u32 *)(xdpf->data - xdpf->metasize)) ==
++	       TUN_XDP_META_CSUM_VALID_MAGIC;
++}
++
++/*
++ * A merged frame gets a new checksum, so a segment with a wrong one must not
++ * get into it. Verify here what the hardware did not.
++ */
++static bool tun_xdp_tcp_csum_ok(const struct xdp_frame *xdpf,
++				const struct tun_xdp_tcp_meta *m)
++{
++	u32 len = m->l4_len + m->payload_len;
++	__wsum csum;
++
++	if (tun_xdp_csum_marked(xdpf))
++		return true;
++
++	csum = csum_partial(xdpf->data + m->l3_len, len, 0);
++	if (!m->is_v6) {
++		const struct iphdr *iph = xdpf->data;
++
++		return !csum_tcpudp_magic(iph->saddr, iph->daddr, len,
++					  IPPROTO_TCP, csum);
++	}
++#if IS_ENABLED(CONFIG_IPV6)
++	{
++		const struct ipv6hdr *ip6h = xdpf->data;
++
++		return !csum_ipv6_magic(&ip6h->saddr, &ip6h->daddr, len,
++					IPPROTO_TCP, csum);
++	}
++#else
++	return false;
++#endif
++}
++
 +static void __tun_wake_queue(struct tun_struct *tun,
 +			     struct tun_file *tfile, int n);
 +
@@ -587,6 +627,10 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
 +					      expected_seq, last_ip4_id))
 +			break;
 +		if (hdr_len + total_payload + next.payload_len > max_pkt_len)
++			break;
++		if (!extra_cnt && !tun_xdp_tcp_csum_ok(xdp_frame, head))
++			break;
++		if (!tun_xdp_tcp_csum_ok(next_xdpf, &next))
 +			break;
 +
 +		if (WARN_ON_ONCE(__ptr_ring_consume(&tfile->tx_ring) != next_ptr))
@@ -752,11 +796,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
 +		}
 +
 +		if ((tun_flags & TUN_TYPE_MASK) == IFF_TUN &&
-+		    xdp_frame->metasize >= sizeof(u32) &&
-+		    xdp_frame->metasize <= xdp_frame->headroom &&
-+		    get_unaligned((const u32 *)(xdp_frame->data -
-+						xdp_frame->metasize)) ==
-+		    TUN_XDP_META_CSUM_VALID_MAGIC)
++		    tun_xdp_csum_marked(xdp_frame))
 +			gso.flags = VIRTIO_NET_HDR_F_DATA_VALID;
 +
  		ret = tun_vnet_hdr_put(vnet_hdr_sz, iter, &gso);
@@ -779,7 +819,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  }
  
  /* Put packet to the user space buffer */
-@@ -2187,7 +2792,8 @@
+@@ -2187,7 +2832,8 @@
  	int vnet_hdr_sz = 0;
  	int ret;
  
@@ -789,7 +829,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  		vlan_hlen = VLAN_HLEN;
  
  	if (tun->flags & IFF_VNET_HDR)
-@@ -2464,8 +3070,8 @@
+@@ -2464,8 +3110,8 @@
  	dev->ethtool_ops = &tun_ethtool_ops;
  	dev->needs_free_netdev = true;
  	dev->priv_destructor = tun_free_netdev;
@@ -800,7 +840,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  }
  
  /* Trivial set of netlink ops to allow deleting tun or tap
-@@ -2972,6 +3578,9 @@
+@@ -2972,6 +3618,9 @@
  
  		WRITE_ONCE(tun->flags, (tun->flags & ~TUN_FEATURES) |
  				       (ifr->ifr_flags & TUN_FEATURES));
