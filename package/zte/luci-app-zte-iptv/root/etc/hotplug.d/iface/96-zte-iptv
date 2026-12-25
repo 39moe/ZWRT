@@ -54,12 +54,10 @@ if [ "$MODE" = "ipoe_bridge" ]; then
 		[ -w /sys/class/net/br-iptv/bridge/multicast_querier ] && \
 			echo 0 > /sys/class/net/br-iptv/bridge/multicast_querier 2>/dev/null || true
 	fi
-	if [ "$BRIDGE_SNOOP" = "1" ]; then
-		for up_dev in "$WAN_DEV" "$MCAST_DEV"; do
-			[ -n "$up_dev" ] && [ -w "/sys/class/net/br-iptv/brif/$up_dev/multicast_router" ] && \
-				echo 2 > "/sys/class/net/br-iptv/brif/$up_dev/multicast_router" 2>/dev/null || true
-		done
-	fi
+	for up_dev in "$WAN_DEV" "$MCAST_DEV"; do
+		[ -n "$up_dev" ] && [ -w "/sys/class/net/br-iptv/brif/$up_dev/multicast_router" ] && \
+			echo 2 > "/sys/class/net/br-iptv/brif/$up_dev/multicast_router" 2>/dev/null || true
+	done
 	if [ -n "$MCAST_VLAN" ] && [ "$MCAST_VLAN" != "$VLAN_ID" ] && [ -n "$MCAST_DEV" ] && \
 	   [ -d "/sys/class/net/br-iptv/brif/$MCAST_DEV" ]; then
 		[ -w "/sys/class/net/br-iptv/brif/$MCAST_DEV/unicast_flood" ] && \

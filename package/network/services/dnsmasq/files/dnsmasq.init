@@ -1303,7 +1303,8 @@ dnsmasq_start()
 	if [ "$dns_redirect" = 1 ]; then
 		nft add table inet dnsmasq
 		nft add chain inet dnsmasq prerouting "{ type nat hook prerouting priority -95; policy accept; }"
-		nft add rule inet dnsmasq prerouting "meta nfproto { ipv4, ipv6 } udp dport 53 counter redirect to :$dns_port comment \"DNSMASQ HIJACK\""
+		# br-iptv: a set-top box must reach the DNS servers of the IPTV network
+		nft add rule inet dnsmasq prerouting "meta nfproto { ipv4, ipv6 } iifname != \"br-iptv\" udp dport 53 counter redirect to :$dns_port comment \"DNSMASQ HIJACK\""
 	fi
 }
 

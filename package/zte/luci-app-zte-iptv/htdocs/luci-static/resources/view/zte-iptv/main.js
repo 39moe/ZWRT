@@ -1434,7 +1434,7 @@ return view.extend({
 		uci.set('zte_omcproxy', 'main', 'uplink', 'wan');
 		uci.set('zte_omcproxy', 'main', 'downlink', [ 'lan' ]);
 		uci.set('zte_omcproxy', 'main', 'igmp_version', '2');
-		uci.set('zte_omcproxy', 'main', 'quickleave', '1');
+		uci.set('zte_omcproxy', 'main', 'quickleave', '0');
 		uci.set('zte_omcproxy', 'main', 'snooping_guard', '1');
 
 		ui.showModal(_('正在一键配置光猫拨号单线复用'), [
@@ -1448,7 +1448,7 @@ return view.extend({
 		}).then(function() {
 			ui.hideModal();
 			self.busyAction = false;
-			ui.addTimeLimitedNotification(null, E('p', _('已一键启用光猫拨号单线复用（WAN → br-lan，强制 IGMPv2 + 快速离组 + 网桥 Snooping）。')), 4000, 'notice');
+			ui.addTimeLimitedNotification(null, E('p', _('已一键启用光猫拨号单线复用（WAN → br-lan，强制 IGMPv2 + 网桥 Snooping）。')), 4000, 'notice');
 			uci.unload('zte_omcproxy');
 			return Promise.all([
 				uci.load('zte_omcproxy'),
@@ -1893,8 +1893,10 @@ return view.extend({
 		o.default = '2';
 
 		o = s.option(form.Flag, 'quickleave', _('开启 IGMP 快速离组 (Fast Leave)'),
-			_('下游机顶盒换台发送 Leave 时立即回收上一频道内核转发项，避免多路 4K 组播流短暂叠加挤占带宽。'));
+			_('收到 Leave 后立即停止转发该频道，不再询问其他设备。仅在整个局域网只有一台机顶盒时开启：若有两台在看同一频道，其中一台换台会使另一台画面中断。'));
+		// not set means on: older versions left out their default when saving
 		o.default = '1';
+		o.rmempty = false;
 
 		o = s.option(form.Flag, 'snooping_guard', _('自动守护下游网桥 IGMP Snooping'),
 			_('启动时自动确保下游网桥开启 multicast_snooping=1，防止组播帧在网桥内退化为全端口广播冲击 Wi-Fi。'));

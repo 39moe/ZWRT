@@ -8,6 +8,10 @@
 # flooding (br_multicast_querier_exists), and the driver installs hardware
 # groups only while a querier is present, so turning it on is safe.
 #
+# The PON ports of br-iptv and br-pon-<vid> become permanent router ports, so
+# that joins still go out on every PON VLAN and not only on the one where the
+# querier is seen.
+#
 # Only runtime sysfs is written. The querier setting is left alone.
 
 . /lib/functions.sh
@@ -34,18 +38,25 @@ is_uplink() {
 }
 
 scan_bridge() {
-	local br="$1" port snoop
+	local br="$1" port snoop on=""
 
 	[ -d "/sys/class/net/$br/bridge" ] || return 0
 	for port in /sys/class/net/"$br"/brif/*; do
 		[ -e "$port" ] || continue
 		is_uplink "${port##*/}" || continue
+		case "$br" in
+		br-iptv|br-pon-*)
+			[ "$(cat "$port/multicast_router" 2>/dev/null)" = "2" ] ||
+				echo 2 > "$port/multicast_router" 2>/dev/null
+			;;
+		esac
+		[ -n "$on" ] && continue
+		on=1
 		snoop="$(cat "/sys/class/net/$br/bridge/multicast_snooping" 2>/dev/null)"
 		if [ "$snoop" != "1" ]; then
 			echo 1 > "/sys/class/net/$br/bridge/multicast_snooping" 2>/dev/null &&
 				logger -t zte-mcast "multicast snooping on for $br (uplink ${port##*/})"
 		fi
-		return 0
 	done
 }
 

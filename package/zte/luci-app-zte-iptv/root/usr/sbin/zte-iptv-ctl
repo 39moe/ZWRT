@@ -1111,12 +1111,11 @@ apply_config() {
 		uci set network.zte_iptv_br.multicast_querier='0'
 		uci set network.zte_iptv_br.bridge_empty='1'
 		uci set network.zte_iptv_br.ipv6='0'
-		if [ "${bridge_snoop}" = "1" ]; then
-			# Pin upstream signaling VLAN(s) as permanent multicast router ports so
-			# STB IGMP joins always reach OLT even if OLT queries only on mcast_vlan.
-			uci set network.zte_iptv_wan_dev.multicast_router='2'
-			[ -n "${mcast_subif}" ] && uci set network.zte_iptv_mcast_dev.multicast_router='2'
-		fi
+		# Pin upstream signaling VLAN(s) as permanent multicast router ports so
+		# STB IGMP joins always reach OLT even if OLT queries only on mcast_vlan.
+		# Also with snooping off here: zte-mcast-snoop may turn it on.
+		uci set network.zte_iptv_wan_dev.multicast_router='2'
+		[ -n "${mcast_subif}" ] && uci set network.zte_iptv_mcast_dev.multicast_router='2'
 		# Only set MAC on br-iptv when router itself runs L3/PPPoE dial on br-iptv; pure L2 bridge uses physical STB MAC
 		if [ "${bridge_ipoe}" = "1" ] && [ -n "${eff_mac}" ]; then
 			uci set "network.zte_iptv_br.macaddr=${eff_mac}"
@@ -1326,18 +1325,16 @@ apply_config() {
 				echo "${bridge_snoop}" > /sys/class/net/br-iptv/bridge/multicast_snooping 2>/dev/null || true
 			[ -w /sys/class/net/br-iptv/bridge/multicast_querier ] && \
 				echo 0 > /sys/class/net/br-iptv/bridge/multicast_querier 2>/dev/null || true
-			if [ "${bridge_snoop}" = "1" ]; then
-				for tok in "${wan_subif}" "${mcast_subif}"; do
-					[ -n "${tok}" ] || continue
-					wait_brif=10
-					while [ "${wait_brif}" -gt 0 ] && [ ! -d "/sys/class/net/br-iptv/brif/${tok}" ]; do
-						wait_brif=$((wait_brif - 1))
-						sleep 1
-					done
-					[ -w "/sys/class/net/br-iptv/brif/${tok}/multicast_router" ] && \
-						echo 2 > "/sys/class/net/br-iptv/brif/${tok}/multicast_router" 2>/dev/null || true
+			for tok in "${wan_subif}" "${mcast_subif}"; do
+				[ -n "${tok}" ] || continue
+				wait_brif=10
+				while [ "${wait_brif}" -gt 0 ] && [ ! -d "/sys/class/net/br-iptv/brif/${tok}" ]; do
+					wait_brif=$((wait_brif - 1))
+					sleep 1
 				done
-			fi
+				[ -w "/sys/class/net/br-iptv/brif/${tok}/multicast_router" ] && \
+					echo 2 > "/sys/class/net/br-iptv/brif/${tok}/multicast_router" 2>/dev/null || true
+			done
 			if [ -n "${mcast_subif}" ]; then
 				# Mark secondary multicast VLAN slave non-learning so D-13 v2 accelerates unicast VOD/time-shift on wan_subif
 				wait_brif=15

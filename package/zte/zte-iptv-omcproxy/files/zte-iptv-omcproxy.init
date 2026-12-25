@@ -254,6 +254,7 @@ start_service() {
 	fi
 
 	config_get igmp_ver main igmp_version "2"
+	# not set: saved by an older LuCI page, which left out its default (on)
 	config_get_bool quickleave main quickleave 1
 	config_get qint main query_interval "60"
 	config_get robust main robustness "2"

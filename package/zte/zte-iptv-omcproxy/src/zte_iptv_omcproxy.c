@@ -85,6 +85,7 @@ struct group_v4 {
 	struct in_addr grp;
 	uint32_t down_mask;
 	uint64_t expire_sec[MAX_DOWNLINKS];
+	uint64_t requery_sec[MAX_DOWNLINKS]; /* second query after a leave, 0 = none */
 	bool upstream_joined;
 };
 
@@ -101,6 +102,7 @@ struct group_v6 {
 	struct in6_addr grp;
 	uint32_t down_mask;
 	uint64_t expire_sec[MAX_DOWNLINKS];
+	uint64_t requery_sec[MAX_DOWNLINKS]; /* second query after a leave, 0 = none */
 	bool upstream_joined;
 };
 
@@ -475,6 +477,7 @@ static void handle_downlink_join_v4(struct omc_ctx *ctx, int dl_idx, struct in_a
 	old_mask = g->down_mask;
 	g->down_mask |= (1U << dl_idx);
 	g->expire_sec[dl_idx] = mono_sec() + group_hold_time(ctx);
+	g->requery_sec[dl_idx] = 0;
 
 	if (!g->upstream_joined)
 		upstream_join_v4(ctx, g, true);
@@ -500,10 +503,11 @@ static void handle_downlink_leave_v4(struct omc_ctx *ctx, int dl_idx, struct in_
 			g->used = false;
 		}
 	} else {
-		/* Group-specific query + short last-member timer (3s) */
+		/* Two group-specific queries 1s apart + short last-member timer (3s) */
 		uint64_t short_exp = mono_sec() + 3ULL;
 		if (g->expire_sec[dl_idx] > short_exp)
 			g->expire_sec[dl_idx] = short_exp;
+		g->requery_sec[dl_idx] = mono_sec() + 1ULL;
 		send_igmp_query(ctx, dl_idx, grp, 10); /* 1.0s max resp */
 	}
 }
@@ -909,6 +913,7 @@ static void handle_downlink_join_v6(struct omc_ctx *ctx, int dl_idx,
 	uint32_t old_mask = g->down_mask;
 	g->down_mask |= (1U << dl_idx);
 	g->expire_sec[dl_idx] = mono_sec() + group_hold_time(ctx);
+	g->requery_sec[dl_idx] = 0;
 	if (!g->upstream_joined)
 		upstream_join_v6(ctx, g, true);
 	if (g->down_mask != old_mask) {
@@ -935,6 +940,7 @@ static void handle_downlink_leave_v6(struct omc_ctx *ctx, int dl_idx,
 		uint64_t short_exp = mono_sec() + 3ULL;
 		if (g->expire_sec[dl_idx] > short_exp)
 			g->expire_sec[dl_idx] = short_exp;
+		g->requery_sec[dl_idx] = mono_sec() + 1ULL;
 		if (!ctx->downs[dl_idx].has_addr6_ll)
 			fetch_iface_ipv6_ll(ctx->downs[dl_idx].name,
 					    &ctx->downs[dl_idx].addr6_ll,
@@ -1156,8 +1162,14 @@ static void on_periodic_tick(struct omc_ctx *ctx)
 			continue;
 		uint32_t old_mask = g->down_mask;
 		for (int d = 0; d < ctx->num_downs; d++) {
-			if ((g->down_mask & (1U << d)) && now >= g->expire_sec[d])
+			if (!(g->down_mask & (1U << d)))
+				continue;
+			if (now >= g->expire_sec[d]) {
 				g->down_mask &= ~(1U << d);
+			} else if (g->requery_sec[d] && now >= g->requery_sec[d]) {
+				g->requery_sec[d] = 0;
+				send_igmp_query(ctx, d, g->grp, 10);
+			}
 		}
 		if (g->down_mask != old_mask) {
 			sync_group_mfcs_v4(ctx, g);
@@ -1182,8 +1194,14 @@ static void on_periodic_tick(struct omc_ctx *ctx)
 			continue;
 		uint32_t old_mask = g->down_mask;
 		for (int d = 0; d < ctx->num_downs; d++) {
-			if ((g->down_mask & (1U << d)) && now >= g->expire_sec[d])
+			if (!(g->down_mask & (1U << d)))
+				continue;
+			if (now >= g->expire_sec[d]) {
 				g->down_mask &= ~(1U << d);
+			} else if (g->requery_sec[d] && now >= g->requery_sec[d]) {
+				g->requery_sec[d] = 0;
+				send_mld_query(ctx, d, &g->grp, 1000);
+			}
 		}
 		if (g->down_mask != old_mask) {
 			sync_group_mfcs_v6(ctx, g);
