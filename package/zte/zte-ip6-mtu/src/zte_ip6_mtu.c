@@ -126,8 +126,8 @@ static void parse_option_line(char *line, bool is_list, struct mtu_cfg *c)
 {
 	char *p = line, *key, *val;
 
-	while (*p && *p != ' ' && *p != '\t')
-		p++;
+	/* cfg_load() passes the text after "option"/"list", so line starts at
+	 * the option key; skipping a token here would discard every setting. */
 	while (*p == ' ' || *p == '\t')
 		p++;
 	if (!*p)
