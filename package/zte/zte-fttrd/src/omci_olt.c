@@ -460,6 +460,7 @@ static void omci_prov_send(struct fttr_ctx *ctx, struct fttr_onu *onu, bool rese
 		if (ok && onu->state == ONU_STATE_O5_OPERATION) {
 			onu->state = ONU_STATE_OMCI_SYNCED;
 			onu->reregs = 0U;
+			onu->omci_relocks = 0U;
 			fprintf(stderr, "zte-fttrd: onu=%u SN=%s provisioned over OMCI (uni=%u veip=%d tcont=0x%x)\n",
 				onu->onu_id, onu->sn, onu->omci_uni_cnt,
 				onu->omci_has_veip, onu->omci_tcont);

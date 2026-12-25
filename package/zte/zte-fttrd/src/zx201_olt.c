@@ -2535,6 +2535,8 @@ void zx201_olt_relock_reset(struct fttr_ctx *ctx)
 	ctx->bringup_mono = 0;
 	ctx->tune_mono = 0;
 	ctx->tune_wait = 0;
+	for (int i = 0; i < FTTR_MAX_ONUS; i++)
+		ctx->onus[i].omci_relocks = 0;
 }
 
 static bool zx201_relock_bringup(const struct fttr_ctx *ctx, int64_t mono_now)
@@ -3601,6 +3603,22 @@ bool zx201_olt_poll_ploam_and_ranging(struct fttr_ctx *ctx)
 			fprintf(stderr, "zte-fttrd: onu=%u SN=%s %u OMCI runs timed out and its answers get lost, registering it again (%u/%u)\n",
 				o->onu_id, o->sn, o->omci_timeouts, o->reregs, FTTR_REREG_MAX);
 			zx201_onu_offline(ctx, o);
+			mask_changed = true;
+			continue;
+		}
+		/* A lone slave whose OMCI runs keep timing out can be left
+		 * with its OMCI stack wedged in O5, even though its PON
+		 * ranging still answers. With no other slave in service,
+		 * bounce the laser as a daemon restart does so both sides
+		 * start OMCI from scratch; zx201_relock() backs off.
+		 */
+		if (o->state == ONU_STATE_O5_OPERATION && !o->prov_phase &&
+		    fttr_onu_service_open(ctx, o) &&
+		    o->omci_timeouts >= FTTR_REREG_TIMEOUTS &&
+		    o->omci_relocks < FTTR_MAX_RELOCKS &&
+		    !zx201_other_onu_in_service(ctx, o) &&
+		    zx201_relock(ctx, o, mono_now, true)) {
+			o->omci_relocks++;
 			mask_changed = true;
 			continue;
 		}

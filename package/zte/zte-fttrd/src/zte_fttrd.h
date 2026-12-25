@@ -561,6 +561,7 @@ struct fttr_onu {
 	uint8_t sync_unanswered;	/* ME 2 polls since its last answer to one */
 	bool auth_lost;		/* a request of this LOID check timed out */
 	uint8_t reregs;		/* registered again for that since it was provisioned */
+	uint8_t omci_relocks;	/* solo-OMCI laser relocks since it was provisioned */
 	int64_t rereg_mono;	/* the last time */
 	/* LOID authentication; until it succeeds only the OMCC is open */
 	uint8_t auth_state;	/* enum fttr_auth_state */
