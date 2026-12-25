@@ -2178,10 +2178,14 @@ EOF
 	[ "$has_cndns" -gt 0 ] || printf '    - "223.5.5.5"\n    - "119.29.29.29"\n' >> "$out"
 
 	printf '  proxy-server-nameserver:\n' >> "$out"
-	if [ "$has_cndns" -gt 0 ]; then
-		config_list_foreach config cn_dns append_yaml_list_item "$out"
-	else
-		printf '    - "223.5.5.5"\n    - "119.29.29.29"\n' >> "$out"
+	YAML_LIST_CNT=0
+	config_list_foreach config node_dns append_yaml_list_item "$out"
+	if [ "$YAML_LIST_CNT" -eq 0 ]; then
+		if [ "$has_cndns" -gt 0 ]; then
+			config_list_foreach config cn_dns append_yaml_list_item "$out"
+		else
+			printf '    - "223.5.5.5"\n    - "119.29.29.29"\n' >> "$out"
+		fi
 	fi
 
 	printf '  direct-nameserver:\n' >> "$out"
@@ -2645,7 +2649,7 @@ write_runtime_singbox_json_to() {
 
 	resolve_geox_urls
 	collect_acl_state
-	local ui_url eff_stack="$CFG_TUN_STACK" eff_tun4="" eff_tun6="" core_bin="" cn_dns_nl="" proxy_dns_nl="" fake_flt_nl="" crules_nl="" synth_err=""
+	local ui_url eff_stack="$CFG_TUN_STACK" eff_tun4="" eff_tun6="" core_bin="" cn_dns_nl="" node_dns_nl="" proxy_dns_nl="" fake_flt_nl="" crules_nl="" synth_err=""
 	ui_url="$(resolve_ui_url "$CFG_UI_TYPE" "$CFG_GH_PROXY")"
 	if [ "$CFG_OVERRIDE" = "1" ]; then
 		eff_tun4="$(resolve_tun_ipv4_cidr)"
@@ -2670,6 +2674,10 @@ write_runtime_singbox_json_to() {
 	NL_ACCUM=""
 	config_list_foreach config cn_dns append_nl_var_item
 	cn_dns_nl="$NL_ACCUM"
+
+	NL_ACCUM=""
+	config_list_foreach config node_dns append_nl_var_item
+	node_dns_nl="$NL_ACCUM"
 
 	NL_ACCUM=""
 	config_list_foreach config proxy_dns append_nl_var_item
@@ -2713,6 +2721,7 @@ write_runtime_singbox_json_to() {
 		PRISM_FAKE6="${CFG_FAKE6:-fc00::/18}" \
 		PRISM_CACHE_FILE="$cache_file" \
 		PRISM_CN_DNS="$cn_dns_nl" \
+		PRISM_NODE_DNS="$node_dns_nl" \
 		PRISM_PROXY_DNS="$proxy_dns_nl" \
 		PRISM_FAKEIP_FILTER="$fake_flt_nl" \
 		PRISM_LOCAL_DNS_NAMES="$(collect_mihomo_local_dns_names)" \

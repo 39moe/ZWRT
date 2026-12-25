@@ -341,6 +341,11 @@ return view.extend({
 		o.placeholder = '223.5.5.5';
 		o.depends('override_enable', '1');
 
+		o = s.taboption('dns', form.DynamicList, 'node_dns', _('代理节点解析 DNS 服务器'),
+			_('可选：专用于解析代理节点服务器域名（Mihomo proxy-server-nameserver / sing-box 代理出站 domain_resolver），支持域名型 DoH / DoT；留空时回退本地递归 DNS。'));
+		o.placeholder = 'https://dns.example.com/dns-query';
+		o.depends('override_enable', '1');
+
 		o = s.taboption('dns', form.DynamicList, 'proxy_dns', _('上游安全 DNS 服务器'),
 			_('用于解析远程规则域名的加密 DNS（支持 DoH / DoT / H3 协议地址）。'));
 		o.placeholder = 'tls://8.8.8.8';

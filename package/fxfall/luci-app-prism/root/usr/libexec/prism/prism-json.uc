@@ -845,6 +845,8 @@ let proxy_dns_lines = split_lines(getenv('PRISM_PROXY_DNS') || '');
 if (length(proxy_dns_lines) == 0)
 	proxy_dns_lines = [ 'https://1.1.1.1/dns-query', 'tls://8.8.8.8:853' ];
 
+let node_dns_lines = split_lines(getenv('PRISM_NODE_DNS') || '');
+
 let dns_servers = [];
 let valid_dns_tags = {};
 let direct_dns_tag = null;
@@ -895,6 +897,18 @@ for (let i = 0; i < length(proxy_dns_lines); i++) {
 if (remote_dns_tag == null)
 	remote_dns_tag = direct_dns_tag;
 
+let node_dns_tag = null;
+for (let i = 0; i < length(node_dns_lines); i++) {
+	let t = (i == 0) ? 'dns-node' : ('dns-node-' + (i + 1));
+	let srv = parse_dns_server_url(node_dns_lines[i], t, '', bootstrap_ip_dns_tag, tag_map_lc, direct_tags);
+	if (srv) {
+		if (node_dns_tag == null)
+			node_dns_tag = t;
+		valid_dns_tags[t] = true;
+		push(dns_servers, srv);
+	}
+}
+
 let fakeip_srv = {
 	type: 'fakeip',
 	tag: 'dns-fakeip',
@@ -922,7 +936,25 @@ if (length(local_fip_domains) > 0 || length(local_fip_suffixes) > 0 || length(lo
 	});
 }
 
-function sanitize_dialer_fields(obj) {
+function is_domain_proxy_dialer(obj) {
+	if (type(obj) != 'object')
+		return false;
+	let ot = obj.type || '';
+	if (ot == '' || ot == 'direct' || ot == 'block' || ot == 'dns' || ot == 'selector' || ot == 'urltest')
+		return false;
+	if (type(obj.server) == 'string' && obj.server != '' && !is_ip_literal(obj.server))
+		return true;
+	if (type(obj.peers) == 'array') {
+		for (let peer in obj.peers) {
+			if (type(peer) == 'object' && type(peer.address) == 'string' &&
+			    peer.address != '' && !is_ip_literal(peer.address))
+				return true;
+		}
+	}
+	return false;
+}
+
+function sanitize_dialer_fields(obj, use_node_dns) {
 	if (type(obj) != 'object')
 		return;
 	if (exists(obj, 'detour')) {
@@ -932,25 +964,31 @@ function sanitize_dialer_fields(obj) {
 		else
 			obj.detour = det;
 	}
+	let apply_node = use_node_dns && node_dns_tag != null && is_domain_proxy_dialer(obj);
+	let fallback_dr = apply_node ? node_dns_tag : bootstrap_ip_dns_tag;
 	if (exists(obj, 'domain_resolver')) {
 		if (type(obj.domain_resolver) == 'string') {
 			if (!exists(valid_dns_tags, obj.domain_resolver))
-				obj.domain_resolver = bootstrap_ip_dns_tag;
+				obj.domain_resolver = fallback_dr;
 		} else if (type(obj.domain_resolver) == 'object') {
 			let dr = shallow_clone_obj(obj.domain_resolver);
 			if (type(dr.server) != 'string' || !exists(valid_dns_tags, dr.server))
-				dr.server = bootstrap_ip_dns_tag;
+				dr.server = fallback_dr;
 			obj.domain_resolver = dr;
+		} else if (apply_node) {
+			obj.domain_resolver = node_dns_tag;
 		} else {
 			delete obj.domain_resolver;
 		}
+	} else if (apply_node) {
+		obj.domain_resolver = node_dns_tag;
 	}
 }
 
 for (let ob in outbounds)
-	sanitize_dialer_fields(ob);
+	sanitize_dialer_fields(ob, true);
 for (let ep in endpoints)
-	sanitize_dialer_fields(ep);
+	sanitize_dialer_fields(ep, true);
 
 let http_clients = [];
 if (type(src.http_clients) == 'array') {
@@ -959,7 +997,7 @@ if (type(src.http_clients) == 'array') {
 			continue;
 		let clean_hc = shallow_clone_obj(hc);
 		delete clean_hc.domain_strategy;
-		sanitize_dialer_fields(clean_hc);
+		sanitize_dialer_fields(clean_hc, false);
 		push(http_clients, clean_hc);
 	}
 }
