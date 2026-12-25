@@ -1962,3 +1962,81 @@
 		background-position: 50% 0;
 	}
 }
+
+/* Alert history, scope state and empty-state actions */
+.zac-filter-state.is-scope-off {
+	opacity: 0.78;
+	border-style: dashed;
+}
+
+.zac-filter-state.is-scope-off.is-active {
+	opacity: 0.9;
+}
+
+.zac-empty-inline .zac-btn {
+	margin-top: 9px;
+}
+
+.zac-kpi-unit {
+	white-space: nowrap;
+}
+
+.zac-table td.zac-log-msg {
+	max-width: 360px;
+	white-space: normal;
+	word-break: break-word;
+}
+
+/* Alert history filtering, statistics and fleet telemetry */
+.zac-alert-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	align-items: flex-end;
+	margin-bottom: 10px;
+}
+
+.zac-alert-filter {
+	display: inline-flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 96px;
+}
+
+.zac-alert-filter-label {
+	font-size: 11px;
+	color: var(--zac-muted, #8a94a6);
+	letter-spacing: .02em;
+}
+
+.zac-alert-stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 10px;
+	margin-bottom: 10px;
+}
+
+.zac-alert-stat {
+	padding: 3px 9px;
+	border-radius: 999px;
+	font-size: 11px;
+	background: var(--zac-soft, rgba(128, 145, 175, .12));
+	color: var(--zac-text, inherit);
+	white-space: nowrap;
+}
+
+.zac-fleet-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 10px;
+}
+
+.zac-fleet-tag {
+	padding: 2px 8px;
+	border: 1px solid var(--zac-line, rgba(128, 145, 175, .28));
+	border-radius: 6px;
+	font-size: 11px;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	color: var(--zac-muted, #8a94a6);
+}
