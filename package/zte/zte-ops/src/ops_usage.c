@@ -230,14 +230,20 @@ int ops_usage_sample(bool quiet)
 		if (m->rx_bytes == 0ULL && m->tx_bytes == 0ULL)
 			continue;
 		le = last_find(mac);
-		if (le && m->rx_bytes >= le->rx)
-			drx = m->rx_bytes - le->rx;
-		else
-			drx = m->rx_bytes;
-		if (le && m->tx_bytes >= le->tx)
-			dtx = m->tx_bytes - le->tx;
-		else
-			dtx = m->tx_bytes;
+		if (!le) {
+			/* First sighting: record the baseline only; counters
+			 * accumulated since boot must not count as today's traffic. */
+			drx = 0ULL;
+			dtx = 0ULL;
+		} else {
+			drx = (m->rx_bytes >= le->rx) ? m->rx_bytes - le->rx
+						      : m->rx_bytes;
+			dtx = (m->tx_bytes >= le->tx) ? m->tx_bytes - le->tx
+						      : m->tx_bytes;
+		}
+		zc_buf_printf(&lb, "%s %llu %llu\n", mac,
+			      (unsigned long long)m->rx_bytes,
+			      (unsigned long long)m->tx_bytes);
 		if (drx == 0ULL && dtx == 0ULL)
 			continue;
 
@@ -248,9 +254,6 @@ int ops_usage_sample(bool quiet)
 			r->rx += drx;
 			r->tx += dtx;
 		}
-		zc_buf_printf(&lb, "%s %llu %llu\n", mac,
-			      (unsigned long long)m->rx_bytes,
-			      (unsigned long long)m->tx_bytes);
 	}
 	/* Keep baselines of clients that are temporarily absent from the live
 	 * snapshot; otherwise their whole boot-time counter would be counted
@@ -331,7 +334,8 @@ int ops_usage_json(struct zc_buf *jb, int days)
 	for (size_t i = 0; i < g_nrows && nseen < OPS_LIVE_MACS + 64; i++) {
 		bool dup = false;
 
-		if (g_rows[i].day < (cutoff ? cutoff : this_month * 100))
+		if (g_rows[i].day / 100 != this_month &&
+		    (!cutoff || g_rows[i].day < cutoff))
 			continue;
 		for (size_t k = 0; k < nseen; k++)
 			if (!strcasecmp(seen[k], g_rows[i].mac)) {
