@@ -457,12 +457,25 @@ static int run_probe(const struct mtu_cfg *c, struct probe_result *r,
 	const char *method = "link";
 
 	if (use_iface_arg && r->iface[0]) {
-		if (!iface_dev_valid(r->iface)) {
+		unsigned int test_mtu = 0;
+
+		if (!name_valid(r->iface)) {
 			fprintf(stderr, "zte-ip6-mtu: invalid interface name: %s\n",
 				r->iface);
 			return -1;
 		}
-		snprintf(iface, sizeof(iface), "%s", r->iface);
+		/* The UI passes UCI logical names (e.g. "wan"); accept both a
+		 * kernel device and the logical WAN mapped to its kernel device. */
+		if (iface_mtu(r->iface, &test_mtu) == 0 && test_mtu > 0U)
+			snprintf(iface, sizeof(iface), "%s", r->iface);
+		else if (!strcmp(r->iface, c->iface) &&
+			 find_wan_iface(iface, sizeof(iface)) == 0)
+			;
+		else {
+			fprintf(stderr, "zte-ip6-mtu: invalid interface name: %s\n",
+				r->iface);
+			return -1;
+		}
 	} else if (find_wan_iface(iface, sizeof(iface)) < 0) {
 		fprintf(stderr, "zte-ip6-mtu: no IPv6 capable interface found\n");
 		return -1;
