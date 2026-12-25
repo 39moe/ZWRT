@@ -8,8 +8,8 @@
 # - 256 MiB SPI-NAND on &spifc. ZWRT reclaims 0x01700000..0x10000000 into
 #   16 MiB FIT kernel @ 0x01700000 + 217 MiB UBI @ 0x02700000; no OEM
 #   bbt_reserved tail.
-# - 2x RJ45: 1x 2.5G RTL8226B (C45 @ MDIO0 PHY1, PHY_RST gpio0.8 active-low,
-#   NOT gpio1.0 as on F7615MV30) -> XMAC0/uni4 (eth0); 1x 1G internal GE PHY11
+# - 2x RJ45: 1x 2.5G RTL8221B (C45 @ MDIO0 PHY1, PHY ID 001c:c849, PHY_RST
+#   gpio1.0 active-low; OEM names it RTL8226B) -> XMAC0/uni4 (eth0); 1x 1G internal GE PHY11
 #   -> SMAC1/uni1 (eth1). Only two ports fitted; MDIO1 unused (mdio_sel=0).
 # - Upstream GN25L95 GPON BOSA on bit-bang pon_i2c (p0-8/p0-9), TX power-down
 #   gpio2.2; pwm_pins trimmed and OEM pad-cfg applied so calibration passes

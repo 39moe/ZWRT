@@ -13,8 +13,9 @@
  *  - Flash:    256 MiB SPI-NAND on &spifc (128 KiB eraseblock). ZWRT reclaims
  *              0x01700000..0x10000000 into 16 MiB kernel + 217 MiB UBI;
  *              no OEM 1 MiB bbt_reserved tail.
- *  - Ethernet: 1x 2.5GbE Realtek RTL8226B (C45 @ MDIO0 PHY1, PHY_RST =
- *              gpio0.8 active-low, NOT gpio1.0 as on F7615MV30) -> XMAC0/uni4;
+ *  - Ethernet: 1x 2.5GbE Realtek RTL8221B (C45 @ MDIO0 PHY1, PHY ID
+ *              001c:c849, PHY_RST = gpio1.0 active-low; vendor strings call it
+ *              RTL8226B) -> XMAC0/uni4;
  *              1x 1GbE internal GE PHY @ MDIO0 PHY11 -> SMAC1/uni1. Only two
  *              RJ45 ports are fitted; OEM mdio_sel=0, MDIO1 has no PHY.
  *  - Optical:  GN25L95 GPON BOSA on bit-bang pon_i2c (p0-8/p0-9 =
@@ -132,12 +133,12 @@
 	pinctrl-0 = <&mdio0_pins>;
 
 	/*
-	 * RTL8226B 2.5GbE PHY reset sits on gpio0.8 (p0-7), active-low -- live
-	 * tested on the OEM system; gpio1.0 is the F7615MV30 layout and must
-	 * not be used here. Keep reset at bus level so U-Boot-grown links are
-	 * released before C45 PHY1 is probed.
+	 * RTL8221B-VB-CG (ID 001c:c849; OEM calls it RTL8226B) 2.5GbE PHY reset
+	 * sits on gpio1.0 (bank1 bit0), active-low -- verified across U-Boot
+	 * V3.0.2P1N11 and V3.0.2P1N14 by toggling gpio1.0 live. Keep reset at
+	 * bus level so U-Boot-grown links are released before C45 PHY1 probes.
 	 */
-	reset-gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+	reset-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
 	reset-delay-us = <50000>;
 	reset-post-delay-us = <300000>;
 
