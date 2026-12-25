@@ -1020,6 +1020,7 @@ load_uci_cfg() {
 	esac
 	config_get CFG_GEOIP_URL config geoip_url ""
 	config_get CFG_GEOSITE_URL config geosite_url ""
+	config_get CFG_MRS_GEOSITE_URL config mrs_geosite_url ""
 	config_get CFG_SRS_GEOIP_URL config srs_geoip_url ""
 	config_get CFG_SRS_GEOSITE_URL config srs_geosite_url ""
 	config_get CFG_CHN_URL config chnroute_url ""
@@ -1225,13 +1226,14 @@ resolve_geox_urls() {
 	local _p="https" _s="://" _ghd="github"".com" _jsd="testingcf.jsdelivr"".net"
 	local _rgd="raw.githubusercontent"".com"
 	local _mr="MetaCubeX/meta-rules-dat" _sgi="SagerNet/sing-geoip" _sgs="SagerNet/sing-geosite"
-	local proxy_clean="" custom_geo="" custom_site="" custom_srs_geo="" custom_srs_site="" custom_chn4="" custom_chn6="" url_noq=""
+	local proxy_clean="" custom_geo="" custom_site="" custom_mrs_site="" custom_srs_geo="" custom_srs_site="" custom_chn4="" custom_chn6="" url_noq=""
 	proxy_clean="$(normalize_github_proxy "$CFG_GH_PROXY" 2>/dev/null || true)"
 
 	if [ -n "$proxy_clean" ]; then
 		EFF_GEOIP_URL="${proxy_clean}/${_p}${_s}${_ghd}/${_mr}/releases/download/latest/geoip-lite.metadb"
 		EFF_GEOIP_DAT_URL="${proxy_clean}/${_p}${_s}${_ghd}/${_mr}/releases/download/latest/geoip.dat"
 		EFF_GEOSITE_URL="${proxy_clean}/${_p}${_s}${_ghd}/${_mr}/releases/download/latest/geosite.dat"
+		EFF_MRS_GEOSITE_URL="${proxy_clean}/${_p}${_s}${_rgd}/${_mr}/meta/geo/geosite/cn.mrs"
 		EFF_GEOASN_URL="${proxy_clean}/${_p}${_s}${_ghd}/${_mr}/releases/download/latest/GeoLite2-ASN.mmdb"
 		EFF_SRS_GEOIP_URL="${proxy_clean}/${_p}${_s}${_rgd}/${_sgi}/rule-set/geoip-cn.srs"
 		EFF_SRS_GEOSITE_URL="${proxy_clean}/${_p}${_s}${_rgd}/${_sgs}/rule-set/geosite-cn.srs"
@@ -1239,6 +1241,7 @@ resolve_geox_urls() {
 		EFF_GEOIP_URL="${_p}${_s}${_jsd}/gh/${_mr}@release/geoip-lite.metadb"
 		EFF_GEOIP_DAT_URL="${_p}${_s}${_jsd}/gh/${_mr}@release/geoip.dat"
 		EFF_GEOSITE_URL="${_p}${_s}${_jsd}/gh/${_mr}@release/geosite.dat"
+		EFF_MRS_GEOSITE_URL="${_p}${_s}${_jsd}/gh/${_mr}@meta/geo/geosite/cn.mrs"
 		EFF_GEOASN_URL="${_p}${_s}${_jsd}/gh/${_mr}@release/GeoLite2-ASN.mmdb"
 		EFF_SRS_GEOIP_URL="${_p}${_s}${_jsd}/gh/${_sgi}@rule-set/geoip-cn.srs"
 		EFF_SRS_GEOSITE_URL="${_p}${_s}${_jsd}/gh/${_sgs}@rule-set/geosite-cn.srs"
@@ -1259,6 +1262,9 @@ resolve_geox_urls() {
 	fi
 	if custom_site="$(normalize_http_url "$CFG_GEOSITE_URL" 2>/dev/null)"; then
 		EFF_GEOSITE_URL="$(apply_github_proxy "$proxy_clean" "$custom_site")"
+	fi
+	if custom_mrs_site="$(normalize_http_url "$CFG_MRS_GEOSITE_URL" 2>/dev/null)"; then
+		EFF_MRS_GEOSITE_URL="$(apply_github_proxy "$proxy_clean" "$custom_mrs_site")"
 	fi
 	if custom_srs_geo="$(normalize_http_url "$CFG_SRS_GEOIP_URL" 2>/dev/null)"; then
 		EFF_SRS_GEOIP_URL="$(apply_github_proxy "$proxy_clean" "$custom_srs_geo")"
@@ -1625,7 +1631,7 @@ hydrate_reserved_mem() {
 	fi
 
 	local gf base cf
-	for gf in "$CFG_STORAGE/geodata"/*.metadb "$CFG_STORAGE/geodata"/*.mmdb "$CFG_STORAGE/geodata"/*.dat "$CFG_STORAGE/geodata"/*.srs; do
+	for gf in "$CFG_STORAGE/geodata"/*.metadb "$CFG_STORAGE/geodata"/*.mmdb "$CFG_STORAGE/geodata"/*.dat "$CFG_STORAGE/geodata"/*.srs "$CFG_STORAGE/geodata"/*.mrs; do
 		[ -s "$gf" ] || continue
 		base="$(basename "$gf")"
 		ln -sfn "$gf" "$RUNTIME_DIR/$base"
@@ -1647,7 +1653,7 @@ flush_reserved_mem() {
 	strip_ui_fonts "$CFG_STORAGE/ui"
 
 	local rf base cf
-	for rf in "$RUNTIME_DIR"/*.metadb "$RUNTIME_DIR"/*.mmdb "$RUNTIME_DIR"/*.dat "$RUNTIME_DIR"/*.srs; do
+	for rf in "$RUNTIME_DIR"/*.metadb "$RUNTIME_DIR"/*.mmdb "$RUNTIME_DIR"/*.dat "$RUNTIME_DIR"/*.srs "$RUNTIME_DIR"/*.mrs; do
 		[ -f "$rf" ] && [ ! -L "$rf" ] && [ -s "$rf" ] || continue
 		base="$(basename "$rf")"
 		case "$base" in
@@ -1976,6 +1982,26 @@ append_custom_rule_item() {
 	printf '%s\n' "$v" >> "$YAML_CRULES_FILE"
 }
 
+mihomo_profile_has_rule_provider() {
+	local profile="${1:-}" target="${2:-}"
+	[ -r "$profile" ] && [ -n "$target" ] || return 1
+	tr -d '\r' < "$profile" 2>/dev/null | awk -v tgt="$target" '
+		/^rule-providers[[:space:]]*:/ { in_rp=1; next }
+		in_rp && /^[A-Za-z0-9_][A-Za-z0-9_-]*[[:space:]]*:/ { in_rp=0 }
+		in_rp && /^[[:space:]]+[^[:space:]#][^:]*:/ {
+			k=$0
+			sub(/^[[:space:]]+/, "", k)
+			sub(/[[:space:]]*:.*/, "", k)
+			if ((substr(k, 1, 1) == "\"" && substr(k, length(k), 1) == "\"") ||
+			    (substr(k, 1, 1) == "\047" && substr(k, length(k), 1) == "\047")) {
+				k = substr(k, 2, length(k) - 2)
+			}
+			if (k == tgt) { found=1; exit 0 }
+		}
+		END { exit(found ? 0 : 1) }
+	'
+}
+
 write_runtime_yaml_to() {
 	local src_profile="$1" dst_yaml="$2" record_state="${3:-1}"
 	load_uci_cfg
@@ -2108,10 +2134,23 @@ EOF
 		printf '  fake-ip-range6: %s\n' "${CFG_FAKE6:-fc00::/18}" >> "$out"
 	fi
 
-	local has_geosite=0
+	local has_geosite=0 cn_dns_matcher="" inject_cn_mrs_path=""
 	if [ -s "$CFG_STORAGE/geodata/GeoSite.dat" ] || [ -s "$CFG_STORAGE/geodata/geosite.dat" ] || \
 	   [ -s "$RUNTIME_DIR/GeoSite.dat" ] || [ -s "$RUNTIME_DIR/geosite.dat" ]; then
 		has_geosite=1
+	fi
+	if [ "$CFG_BYPASS_CN" = "1" ] && [ "$CFG_MODE" != "global" ] && [ "$ACL_EFF_WAN_MODE" != "whitelist" ]; then
+		if mihomo_profile_has_rule_provider "$src_profile" "geosite-cn"; then
+			cn_dns_matcher="rule-set:geosite-cn"
+		elif [ -s "$RUNTIME_DIR/geosite-cn.mrs" ] || [ -s "$CFG_STORAGE/geodata/geosite-cn.mrs" ]; then
+			inject_cn_mrs_path="./geosite-cn.mrs"
+			cn_dns_matcher="rule-set:prism-geosite-cn"
+		elif [ -s "$RUNTIME_DIR/ruleset/geosite-cn.mrs" ] || [ -s "$CFG_STORAGE/ruleset/geosite-cn.mrs" ]; then
+			inject_cn_mrs_path="./ruleset/geosite-cn.mrs"
+			cn_dns_matcher="rule-set:prism-geosite-cn"
+		elif [ "$has_geosite" -eq 1 ]; then
+			cn_dns_matcher="geosite:cn"
+		fi
 	fi
 
 	local local_dns_names="" local_dns_name
@@ -2126,7 +2165,7 @@ EOF
 	if [ "$CFG_BYPASS_CN" = "1" ] && [ "$CFG_MODE" != "global" ] && [ "$ACL_EFF_WAN_MODE" != "whitelist" ]; then
 		append_yaml_fakeip_filter_item "+.cn" "$out"
 		append_yaml_fakeip_filter_item "+.china" "$out"
-		[ "$has_geosite" -eq 1 ] && append_yaml_fakeip_filter_item "geosite:cn" "$out"
+		[ -n "$cn_dns_matcher" ] && append_yaml_fakeip_filter_item "$cn_dns_matcher" "$out"
 	fi
 	for local_dns_name in $local_dns_names; do
 		append_yaml_fakeip_filter_item "$local_dns_name" "$out"
@@ -2171,7 +2210,7 @@ EOF
 	fi
 	if [ "$CFG_BYPASS_CN" = "1" ] && [ "$CFG_MODE" != "global" ] && [ "$ACL_EFF_WAN_MODE" != "whitelist" ]; then
 		local pol_keys='"+.cn,+.china"'
-		[ "$has_geosite" -eq 1 ] && pol_keys='"+.cn,+.china,geosite:cn"'
+		[ -n "$cn_dns_matcher" ] && pol_keys="\"+.cn,+.china,${cn_dns_matcher}\""
 		printf '    %s:\n' "$pol_keys" >> "$out"
 		if [ "$has_cndns" -gt 0 ]; then
 			config_list_foreach config cn_dns append_yaml_direct_policy_item "$out"
@@ -2481,6 +2520,59 @@ EOF
 	' >> "$out"
 
 	rm -f "$crules_file"
+	if [ -n "$inject_cn_mrs_path" ]; then
+		local out_rp="${out}.rp"
+		awk -v mrsp="$inject_cn_mrs_path" '
+			BEGIN {
+				done_rp = 0
+				pending_rp = 0
+				body_rp = sprintf("prism-geosite-cn: { type: file, behavior: domain, format: mrs, path: \"%s\" }", mrsp)
+			}
+			pending_rp {
+				if ($0 ~ /^[[:space:]]*$/ || $0 ~ /^[[:space:]]*#/) {
+					print $0
+					next
+				}
+				ind = "  "
+				if (match($0, /^[[:space:]]+/)) {
+					ind = substr($0, RSTART, RLENGTH)
+				}
+				print ind body_rp
+				pending_rp = 0
+				done_rp = 1
+				print $0
+				next
+			}
+			!done_rp && /^rule-providers:[[:space:]]*(\{[[:space:]]*\}|null|Null|NULL|~)[[:space:]]*(#.*)?$/ {
+				print "rule-providers:"
+				print "  " body_rp
+				done_rp = 1
+				next
+			}
+			!done_rp && /^rule-providers:[[:space:]]*\{.+\}[[:space:]]*(#.*)?$/ {
+				# Inline non-empty flow map: inject inside closing brace cleanly
+				line = $0
+				sub(/\}[[:space:]]*(#.*)?$/, ", " body_rp " }", line)
+				print line
+				done_rp = 1
+				next
+			}
+			!done_rp && /^rule-providers:[[:space:]]*(&[^[:space:]]+[[:space:]]*)?(#.*)?$/ {
+				print $0
+				pending_rp = 1
+				next
+			}
+			{ print $0 }
+			END {
+				if (pending_rp) {
+					print "  " body_rp
+				} else if (!done_rp) {
+					print "rule-providers:"
+					print "  " body_rp
+				}
+			}
+		' "$out" > "$out_rp" && mv -f "$out_rp" "$out"
+	fi
 	if [ -n "$CFG_XFRMI_DEV" ] && ! grep -Eq 'name:[[:space:]]*["\047]?XFRMI-DIRECT["\047]?([[:space:],}]|$)' "$out" 2>/dev/null; then
 		local out_xf="${out}.xf"
 		awk -v xdev="$CFG_XFRMI_DEV" '
@@ -4206,11 +4298,16 @@ cmd_validate_profile() {
 		mkdir -p "$test_dir"
 		ln -sfn "$CFG_STORAGE/ui" "$test_dir/ui"
 		local gf
-		for gf in "$CFG_STORAGE/geodata"/*.metadb "$CFG_STORAGE/geodata"/*.mmdb "$CFG_STORAGE/geodata"/*.dat \
-		          "$RUNTIME_DIR"/*.metadb "$RUNTIME_DIR"/*.mmdb "$RUNTIME_DIR"/*.dat; do
+		for gf in "$CFG_STORAGE/geodata"/*.metadb "$CFG_STORAGE/geodata"/*.mmdb "$CFG_STORAGE/geodata"/*.dat "$CFG_STORAGE/geodata"/*.mrs \
+		          "$RUNTIME_DIR"/*.metadb "$RUNTIME_DIR"/*.mmdb "$RUNTIME_DIR"/*.dat "$RUNTIME_DIR"/*.mrs; do
 			[ -s "$gf" ] || continue
 			ln -sfn "$gf" "$test_dir/$(basename "$gf")"
 		done
+		if [ -d "$RUNTIME_DIR/ruleset" ]; then
+			ln -sfn "$RUNTIME_DIR/ruleset" "$test_dir/ruleset"
+		elif [ -d "$CFG_STORAGE/ruleset" ]; then
+			ln -sfn "$CFG_STORAGE/ruleset" "$test_dir/ruleset"
+		fi
 		write_runtime_yaml_to "$src_file" "$test_dir/config.yaml" 0
 		[ "$cleanup_stage" -eq 1 ] && rm -f "$stage_src" 2>/dev/null || true
 		out="$(MIHOMO_NO_HW_SEC=1 "$core_bin" -t -d "$test_dir" -f "$test_dir/config.yaml" 2>&1)" || rc=$?
@@ -4354,24 +4451,28 @@ cmd_update_geodata() {
 			"$RUNTIME_DIR/geoip.dat" "$RUNTIME_DIR/GeoIP.dat" "$RUNTIME_DIR/geoip-lite.metadb" 2>/dev/null || true
 	fi
 
-	set -- "${EFF_GEOIP_FILE}|${EFF_GEOIP_URL}"
+	set -- "${EFF_GEOIP_FILE}|${EFF_GEOIP_URL}" "geosite-cn.mrs|${EFF_MRS_GEOSITE_URL}"
 	if [ "$req_mode" = "all" ] || [ -n "$CFG_GEOSITE_URL" ] || profile_uses_geosite "$CFG_PROFILE"; then
 		set -- "$@" "GeoSite.dat|${EFF_GEOSITE_URL}"
 	fi
 
-	local item name url tmp ok_cnt=0 fail_list="" geo_sz=0 site_sz=0
+	local item name url tmp ok_cnt=0 fail_list="" geo_sz=0 site_sz=0 mrs_site_sz=0 min_sz=2048
 	for item in "$@"; do
 		name="${item%%|*}"
 		url="${item#*|}"
 		tmp="$RUNTIME_DIR/${name}.tmp.$$"
+		min_sz=2048
+		[ "$name" = "geosite-cn.mrs" ] && min_sz=512
 		if fetch_url "$url" "$tmp" "prism-geodata/2.0" 2>/dev/null && \
 		   ! is_html_error_payload "$tmp" && \
-		   [ "$(file_size_bytes "$tmp")" -gt 2048 ]; then
+		   [ "$(file_size_bytes "$tmp")" -gt "$min_sz" ]; then
 			mv -f "$tmp" "$CFG_STORAGE/geodata/$name"
 			ln -sfn "$CFG_STORAGE/geodata/$name" "$RUNTIME_DIR/$name"
 			if [ "$name" = "GeoSite.dat" ]; then
 				rm -f "$CFG_STORAGE/geodata/geosite.dat" "$RUNTIME_DIR/geosite.dat" 2>/dev/null || true
 				site_sz="$(file_size_bytes "$CFG_STORAGE/geodata/$name")"
+			elif [ "$name" = "geosite-cn.mrs" ]; then
+				mrs_site_sz="$(file_size_bytes "$CFG_STORAGE/geodata/$name")"
 			else
 				geo_sz="$(file_size_bytes "$CFG_STORAGE/geodata/$name")"
 			fi
@@ -4394,6 +4495,7 @@ cmd_update_geodata() {
 	json_add_string geoip_file "$EFF_GEOIP_FILE"
 	json_add_int geoip_bytes "$geo_sz"
 	json_add_int geosite_bytes "$site_sz"
+	json_add_int mrs_geosite_bytes "$mrs_site_sz"
 	json_dump
 	echo ""
 	return 0
@@ -5613,7 +5715,7 @@ cmd_status() {
 		[ -n "$mem_json" ] || mem_json="{}"
 	fi
 
-	local cn4_cnt=0 cn6_cnt=0 nft_active=0 mmdb_ok=0 geoip_ok=0 geosite_ok=0 srs_geoip_ok=0 srs_geosite_ok=0 geodata_bytes=0 gf
+	local cn4_cnt=0 cn6_cnt=0 nft_active=0 mmdb_ok=0 geoip_ok=0 geosite_ok=0 mrs_geosite_ok=0 srs_geoip_ok=0 srs_geosite_ok=0 geodata_bytes=0 gf
 	[ -s "$CFG_STORAGE/cn_ipv4.txt" ] && cn4_cnt="$(wc -l < "$CFG_STORAGE/cn_ipv4.txt" | tr -d ' ')"
 	[ -s "$CFG_STORAGE/cn_ipv6.txt" ] && cn6_cnt="$(wc -l < "$CFG_STORAGE/cn_ipv6.txt" | tr -d ' ')"
 	if [ -s "$CFG_STORAGE/geodata/geoip.metadb" ] || [ -s "$CFG_STORAGE/geodata/Country.mmdb" ] || \
@@ -5629,13 +5731,16 @@ cmd_status() {
 	   [ -s "$RUNTIME_DIR/GeoSite.dat" ] || [ -s "$RUNTIME_DIR/geosite.dat" ]; then
 		geosite_ok=1
 	fi
+	if [ -s "$CFG_STORAGE/geodata/geosite-cn.mrs" ] || [ -s "$RUNTIME_DIR/geosite-cn.mrs" ]; then
+		mrs_geosite_ok=1
+	fi
 	if [ -s "$CFG_STORAGE/geodata/geoip-cn.srs" ] || [ -s "$RUNTIME_DIR/geoip-cn.srs" ]; then
 		srs_geoip_ok=1
 	fi
 	if [ -s "$CFG_STORAGE/geodata/geosite-cn.srs" ] || [ -s "$RUNTIME_DIR/geosite-cn.srs" ]; then
 		srs_geosite_ok=1
 	fi
-	for gf in "$CFG_STORAGE/geodata"/*.metadb "$CFG_STORAGE/geodata"/*.mmdb "$CFG_STORAGE/geodata"/*.dat "$CFG_STORAGE/geodata"/*.srs; do
+	for gf in "$CFG_STORAGE/geodata"/*.metadb "$CFG_STORAGE/geodata"/*.mmdb "$CFG_STORAGE/geodata"/*.dat "$CFG_STORAGE/geodata"/*.mrs "$CFG_STORAGE/geodata"/*.srs; do
 		[ -f "$gf" ] || continue
 		geodata_bytes=$((geodata_bytes + $(file_size_bytes "$gf")))
 	done
@@ -5668,6 +5773,7 @@ cmd_status() {
 	json_add_boolean geodata_mmdb "$mmdb_ok"
 	json_add_boolean geodata_geoip "$geoip_ok"
 	json_add_boolean geodata_geosite "$geosite_ok"
+	json_add_boolean mrs_geosite "$mrs_geosite_ok"
 	json_add_boolean srs_geoip "$srs_geoip_ok"
 	json_add_boolean srs_geosite "$srs_geosite_ok"
 	json_add_int geodata_bytes "$geodata_bytes"

@@ -60,6 +60,7 @@ return view.extend({
 			var isSingbox = (coreType === 'singbox');
 			var hasGeoIp = !!(st.geodata_mmdb || st.geodata_geoip);
 			var hasGeoSite = !!st.geodata_geosite;
+			var hasMrsSite = !!st.mrs_geosite;
 			var hasSrsIp = !!st.srs_geoip;
 			var hasSrsSite = !!st.srs_geosite;
 			var v4Cnt = Number(st.cn_v4_count || 0);
@@ -95,14 +96,16 @@ return view.extend({
 							'update_geodata',
 							'',
 							_('更新精简地理库'),
-							_('正在自动保存下方自定义地址并拉取精简 GeoIP 数据库…'),
+							_('正在自动保存下方自定义地址并拉取精简 GeoIP 与 geosite-cn.mrs 规则集…'),
 							function(r, sNow) {
+								var mrsOk = (r.mrs_geosite_bytes || 0) > 0;
 								return _('精简地理库已就绪（') + (r.geoip_file || 'geoip.metadb') +
+									(mrsOk ? _(' + geosite-cn.mrs') : '') +
 									_('，当前总占用 ') + api.formatBytes(sNow.geodata_bytes || r.geoip_bytes || 0) + _('）。');
 							}
 						);
 					}
-				}, _('更新精简 GeoIP 库')));
+				}, _('更新精简 GeoIP + CN 规则集 (.mrs)')));
 				syncBtns.push(E('button', {
 					'type': 'button',
 					'class': 'btn cbi-button cbi-button-neutral',
@@ -164,6 +167,9 @@ return view.extend({
 							hasGeoSite
 								? api.badge('success', 'GeoSite (DAT)')
 								: api.badge('neutral', _('GeoSite 按需可选')),
+							hasMrsSite
+								? api.badge('success', 'geosite-cn.mrs')
+								: api.badge('neutral', _('geosite-cn.mrs 未下载')),
 							E('span', {}, _('磁盘占用：') + api.formatBytes(st.geodata_bytes || 0))
 						])
 					]),
@@ -186,7 +192,7 @@ return view.extend({
 		dom.content(geoTableWrap, renderGeoTable(latestSt));
 
 		m = new form.Map('prism', _('路由与地理库设置'),
-			_('配置区域地址内核直连、目标端口策略、自定义精简地理库 / .srs 规则集地址源及分层 DNS 解析参数。'));
+			_('配置区域地址内核直连、目标端口策略、自定义精简地理库 / .mrs / .srs 规则集地址源及分层 DNS 解析参数。'));
 
 		var s = m.section(form.NamedSection, 'config', 'main', _('策略与数据源配置'));
 		s.addremove = false;
@@ -215,6 +221,15 @@ return view.extend({
 			o.value(pair[0], pair[1]);
 		});
 		o.placeholder = _('留空使用默认源，或填写自定义 geosite.dat 地址');
+		o.validate = api.validateHttpUrlOpt;
+
+		o = s.taboption('geodata', form.Value, 'mrs_geosite_url', _('GeoSite CN 规则集地址 (Mihomo .mrs)'),
+			_('供 Mihomo 内核用于 CN DNS 分流加速（优先复用配置内 geosite-cn 规则集，其次自动挂载本地 geosite-cn.mrs，最后回退 GeoSite.dat）；留空使用默认 MetaCubeX 源。'));
+		o.optional = true;
+		api.MRS_GEOSITE_PRESETS.forEach(function(pair) {
+			o.value(pair[0], pair[1]);
+		});
+		o.placeholder = _('留空使用默认 MetaCubeX geosite-cn.mrs 源');
 		o.validate = api.validateHttpUrlOpt;
 
 		o = s.taboption('geodata', form.Value, 'srs_geoip_url', _('GeoIP 规则集地址 (sing-box .srs)'),
@@ -254,7 +269,7 @@ return view.extend({
 		o.validate = api.validateHttpUrlOpt;
 
 		o = s.taboption('geodata', form.Flag, 'geo_auto_update', _('每日自动更新精简地理库 / 规则集'),
-			_('开启后按“配置文件”页设定的凌晨整点自动更新当前激活引擎所需的地理库或 .srs 规则集。'));
+			_('开启后按“配置文件”页设定的凌晨整点自动更新当前激活引擎所需的地理库或 .mrs / .srs 规则集。'));
 		o.default = '0';
 
 		/* Tab 2: Traffic & Destination Port Policy */

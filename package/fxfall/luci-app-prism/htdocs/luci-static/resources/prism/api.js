@@ -129,6 +129,11 @@ var GEOSITE_PRESETS = [
 	[ mkUrl('https', [ 'github', 'com' ], '/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat'), 'MetaCubeX geosite.dat（GitHub 原源）' ]
 ];
 
+var MRS_GEOSITE_PRESETS = [
+	[ mkUrl('https', [ 'testingcf', 'jsdelivr', 'net' ], '/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs'), 'MetaCubeX geosite-cn.mrs（Mihomo 二进制 CN 域名集 ~60 KiB，CDN）' ],
+	[ mkUrl('https', [ 'raw', 'githubusercontent', 'com' ], '/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs'), 'MetaCubeX geosite-cn.mrs（GitHub Raw 原源）' ]
+];
+
 var SRS_GEOIP_PRESETS = [
 	[ mkUrl('https', [ 'testingcf', 'jsdelivr', 'net' ], '/gh/SagerNet/sing-geoip@rule-set/geoip-cn.srs'), 'SagerNet geoip-cn.srs（sing-box 二进制 IP 规则集，CDN）' ],
 	[ mkUrl('https', [ 'raw', 'githubusercontent', 'com' ], '/SagerNet/sing-geoip/rule-set/geoip-cn.srs'), 'SagerNet geoip-cn.srs（GitHub Raw 原源）' ]
@@ -431,6 +436,7 @@ function validateAclCidrToken(raw, scope) {
 return baseclass.extend({
 	GEOIP_PRESETS: GEOIP_PRESETS,
 	GEOSITE_PRESETS: GEOSITE_PRESETS,
+	MRS_GEOSITE_PRESETS: MRS_GEOSITE_PRESETS,
 	SRS_GEOIP_PRESETS: SRS_GEOIP_PRESETS,
 	SRS_GEOSITE_PRESETS: SRS_GEOSITE_PRESETS,
 	CHN4_PRESETS: CHN4_PRESETS,
