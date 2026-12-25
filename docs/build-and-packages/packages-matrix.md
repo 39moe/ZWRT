@@ -17,6 +17,7 @@ ZWRT 采用 **7 包独立原生 ELF 解耦架构** 与标准 `target.mk` / `DEVI
 | **直连 GE 与原生 PON** | `kmod-zte-direct-ge`、`kmod-zte-npu-pon` | `zte/zx279133` 全部 26 款 PON 光猫/网关 | 去型号化直连千兆口（`zx279133-ge.ko`）与 10G XG-PON / GPON / 10G-EPON 声明式 SerDes HAL 驱动 |
 | **伴随桥与面板灯** | `kmod-zte-zx279201`、`kmod-leds-zx279133-sr`、`kmod-leds-zx279133-ledboard` | 对应配备 `ZX279201` / 74HC595 移位灯 / RGB 灯板机型 | `ZX279201` 伴随桥（`UNI57` 2.5G 口与 `UNI56` FTTR 口管理）、16-bit 串行移位 LED 与 `SR7420` RGB MCU 驱动 |
 | **核心控制与硬件加密** | `zte-core`、`zte-client-limits`、`zte-wan-ports`、`zx-sec-ctl`、`libopenssl-devcrypto`、`kmod-tls` | `zte/zx279133` 全部 29 款机型 | `/dev/zx279133-ctl` SDK、**`zwrt-ppu-selftest` 9 域自检**、客户端 MAC 硬件限速、WAN/LAN 角色热同步、BTTL SEC `Half-ZC` / kTLS 硬件加速 |
+| **LAN 环路检测** | `zte-loopd` | `zte/zx279133` 全部机型（可选包） | 可选安装（未默认预装，安装后默认启用）：每个有线 LAN 口每 2 秒发一帧测试广播，本机的帧又回来即判为环路，关闭该口 300 秒后重试；不动 Wi-Fi、FTTR、WAN 口和开了 STP 的网桥。开关 `zte_loopd.global.enabled`，状态见 `/var/run/zte-loopd.state` |
 | **NPU Smart SQM v5** | `npu-qos`、`sqm-npu-policy`、`luci-app-zte-sqm` | `zte/zx279133` 全部 29 款机型 | NPU USCH/SSCH 整形器、1000 槽 SRAM DPI、`PLCR-4K` 限速、`ZOAF v2` 应用策略与 C11 `sqm-npu-autorate` |
 | **原生 PON 管理套件** | `zte-pon-tools`、`luci-app-zte-pon` | `zte/zx279133` 全部 26 款 PON 光猫/网关 | `zte-pond` / `zte-ponctl` / 独立 `zte-pon-calibrate`（多 BOSA & 双 BoB 校准）、DDM 光功率、SN/LOID/MAC 配置与 `zte-onu-diag` 诊断快照 |
 | **FTTR 下行 mini-OLT** | `zte-fttrd`、`luci-app-zte-fttr`（及可选 `zte-miniolt`） | `G7615AV5` / `G7615V2` / `G7715V5` / `DCMG150` / `FXM6000` / `G100S-17N3` / `G7611V2` | `ZX279201 + UX3326/S/C` 原生 64-bit 下行 GPON mini-OLT 控制面、从光猫发现与 `fttr0` 通路管理 |
