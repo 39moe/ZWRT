@@ -721,7 +721,69 @@ static void dispatch_hapd_event_line(struct zmeshd_local_hapd *lh,
 			lh->on_btm_resp(sta_mac, lh->radios[slot].bssid,
 					status_code, target_bss, lh->cb_ctx);
 		}
+	} else if (strncmp(p, "BEACON-RESP-RX ", 15U) == 0) {
+		/* <mac> <token> <mode, hex> <report, hex: RCPI is byte 13, BSSID 15..20> */
+		uint8_t rcpi = 0U, bssid[6];
+		unsigned int token, mode, v[7], i;
+		int at = 0;
+
+		if (!parse_mac_prefix(p + 15U, sta_mac) || !lh->on_beacon_resp ||
+		    sscanf(p + 15U + 17U, " %u %2x %n", &token, &mode, &at) != 2)
+			return;
+		p += 15U + 17U + (size_t)at;
+		if (mode != 0U || strlen(p) < 42U) {
+			lh->on_beacon_resp(sta_mac, (uint8_t)token, (uint8_t)mode,
+					   NULL, 0U, lh->cb_ctx);
+			return;
+		}
+		if (sscanf(p + 26U, "%2x", &v[6]) != 1 ||
+		    sscanf(p + 30U, "%2x%2x%2x%2x%2x%2x", &v[0], &v[1], &v[2],
+			   &v[3], &v[4], &v[5]) != 6)
+			return;
+		rcpi = (uint8_t)v[6];
+		for (i = 0U; i < 6U; ++i)
+			bssid[i] = (uint8_t)v[i];
+		lh->on_beacon_resp(sta_mac, (uint8_t)token, 0U, bssid, rcpi, lh->cb_ctx);
 	}
+}
+
+zmesh_err_t zmeshd_local_hapd_req_beacon(struct zmeshd_local_hapd *lh,
+					 const uint8_t sta_mac[6],
+					 const uint8_t bssid[6],
+					 uint8_t op_class, uint8_t channel,
+					 const char *ssid, uint8_t *token_out)
+{
+	char smac[18], hex_ssid[68];
+	size_t i;
+	int token;
+
+	if (!lh || !sta_mac || !bssid || !ssid || !ssid[0] || !token_out)
+		return ZMESH_ERR_INVAL;
+	for (i = 0U; i < ZMESHD_LOCAL_MAX_VAPS; ++i)
+		if (lh->vaps[i].active && lh->radios[i].present &&
+		    memcmp(lh->radios[i].bssid, bssid, 6U) == 0)
+			break;
+	if (i == ZMESHD_LOCAL_MAX_VAPS)
+		return ZMESH_ERR_NOENT;
+	zmesh_format_mac(sta_mac, smac);
+	zmesh_ssid_to_hex(ssid, hex_ssid, sizeof(hex_ssid));
+	/*
+	 * No random delay, 100 TU, active, any BSSID; subelements: the SSID,
+	 * and reports without the elements of the beacon
+	 */
+	(void)snprintf(lh->cmd_buf, sizeof(lh->cmd_buf),
+		       "REQ_BEACON %s %02x%02x0000640001ffffffffffff00%02x%s020100",
+		       smac, (unsigned)op_class, (unsigned)channel,
+		       (unsigned)(strlen(hex_ssid) / 2U), hex_ssid);
+	if (hapd_cmd_request(lh, &lh->vaps[i], lh->cmd_buf,
+			     lh->rx_buf, sizeof(lh->rx_buf)) <= 0)
+		return ZMESH_ERR_IO;
+	/* The answer is the number of the request, FAIL when the STA cannot do it */
+	token = atoi(lh->rx_buf);
+	if (token < 1 || token > 255)
+		return ZMESH_ERR_UNSUPPORTED;
+	*token_out = (uint8_t)token;
+	return ZMESH_OK;
 }
 
 void zmeshd_local_hapd_pump_events(struct zmeshd_local_hapd *lh)

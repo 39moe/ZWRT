@@ -2782,7 +2782,6 @@ const methods = {
 				role_cfg: canonical_role(g.role || 'controller'),
 				arch_mode: arch,
 				onboard_state: g.onboard_state || (cfg_en ? 'standalone' : 'unconfigured'),
-				oem_direct_pair: g.oem_direct_pair != '0',
 				wps_gate_1905: g.wps_gate_1905 != '0',
 				pair_mode: live.pair_mode || (pair_rem > 0 ? 'wps' : 'idle'),
 				pair_active: pair_rem > 0,
@@ -2808,7 +2807,6 @@ const methods = {
 				ssid_5gh: g.ssid_5gh || '',
 				smart_connect: g.smart_connect != '0',
 				essid_suffix: sfx,
-				mlo_enable: g.mlo_enable != '0',
 				wifi5_compat: g.wifi5_compat == '1',
 				led_enabled: is_local_leds_on(g),
 				iot_enabled: g.iot_enabled == '1',
@@ -2979,8 +2977,6 @@ const methods = {
 				arch_mode: (g.arch_mode in VALID_ARCH_MODES) ? g.arch_mode : 'zmesh_hybrid',
 				role: canonical_role(g.role || 'controller'),
 				onboard_state: g.onboard_state || (g.enabled == '1' ? 'standalone' : 'unconfigured'),
-				blind_plug_wan: g.blind_plug_wan != '0',
-				oem_direct_pair: g.oem_direct_pair != '0',
 				fttr_cascade: g.fttr_cascade == '1',
 				wps_gate_1905: g.wps_gate_1905 != '0',
 				ssid: ssid_base,
@@ -2997,7 +2993,6 @@ const methods = {
 				band_5g_disabled: g.band_5g_disabled == '1',
 				smart_connect: g.smart_connect != '0',
 				essid_suffix: sfx,
-				mlo_enable: g.mlo_enable != '0',
 				wifi5_compat: g.wifi5_compat == '1',
 				led_enabled: g.led_enabled != '0',
 				iot_enabled: g.iot_enabled == '1',
@@ -3025,7 +3020,6 @@ const methods = {
 					return !(rm == '0' || rm == 'false');
 				})(),
 				mobility_domain: g.mobility_domain || '5a4d',
-				ft_over_ds: g.ft_over_ds == '1',
 				ieee80211k: opt_bool(g, 'roam_11k', 'ieee80211k', true),
 				ieee80211v: opt_bool(g, 'roam_11v', 'ieee80211v', true),
 				band_steer: opt_bool(g, 'band_steering', 'band_steer', true),
@@ -3044,8 +3038,6 @@ const methods = {
 				fast_roam_offload: opt_bool(g, 'fast_roam_offload', 'woe_offload', true),
 				woe_offload: opt_bool(g, 'fast_roam_offload', 'woe_offload', true),
 				woe: woe_status(),
-				market_sign: g.market_sign || '8000',
-				mesh_v2: g.mesh_v2 == '1',
 				acl_mode: (g.acl_mode in [ 'deny', 'allow' ]) ? g.acl_mode : 'disabled',
 				acl_macs: acl_macs,
 				extra_bss: extra_bss,
@@ -3338,10 +3330,6 @@ const methods = {
 				uci.set('zmesh', 'global', 'user_disabled', '1');
 			uci.set('zmesh', 'global', 'arch_mode', arch);
 			uci.set('zmesh', 'global', 'role', role);
-			if (p.blind_plug_wan != null)
-				uci.set('zmesh', 'global', 'blind_plug_wan', p.blind_plug_wan ? '1' : '0');
-			if (p.oem_direct_pair != null)
-				uci.set('zmesh', 'global', 'oem_direct_pair', p.oem_direct_pair ? '1' : '0');
 			if (p.fttr_cascade != null)
 				uci.set('zmesh', 'global', 'fttr_cascade', p.fttr_cascade ? '1' : '0');
 
@@ -3380,8 +3368,6 @@ const methods = {
 			uci.set('zmesh', 'global', 'hidden', p.hidden ? '1' : '0');
 			uci.set('zmesh', 'global', 'smart_connect', sc ? '1' : '0');
 			uci.set('zmesh', 'global', 'essid_suffix', sfx);
-			if (p.mlo_enable != null)
-				uci.set('zmesh', 'global', 'mlo_enable', p.mlo_enable ? '1' : '0');
 			if (p.wifi5_compat != null)
 				uci.set('zmesh', 'global', 'wifi5_compat', p.wifi5_compat ? '1' : '0');
 			if (p.led_enabled != null)
@@ -3675,10 +3661,6 @@ const methods = {
 			if (match(mid, /["\\]/))
 				return { ok: false, error: '802.11s Mesh ID 不能包含双引号或反斜杠' };
 
-			const msign = trim('' + (p.market_sign ?? '8000'));
-			if (!match(msign, /^[0-9A-Za-z_-]{1,16}$/))
-				return { ok: false, error: '中兴原厂 MarketSign 市场码需为 1..16 位字母或数字（默认 8000）' };
-
 			const acl_mode = (p.acl_mode in [ 'deny', 'allow' ]) ? p.acl_mode : 'disabled';
 			const valid_macs = [];
 			const seen_macs = {};
@@ -3784,7 +3766,6 @@ const methods = {
 			uci.set('zmesh', 'global', 'roam_11r', r11r_mode);
 			uci.delete('zmesh', 'global', 'ieee80211r');
 			uci.set('zmesh', 'global', 'mobility_domain', md);
-			uci.set('zmesh', 'global', 'ft_over_ds', p.ft_over_ds ? '1' : '0');
 			uci.set('zmesh', 'global', 'roam_11k', r11k ? '1' : '0');
 			uci.delete('zmesh', 'global', 'ieee80211k');
 			uci.set('zmesh', 'global', 'roam_11v', r11v ? '1' : '0');
@@ -3815,8 +3796,6 @@ const methods = {
 				uci.delete('zmesh', 'global', 'woe_offload');
 			}
 			const woe_st = (p.woe_hw_offload != null) ? woe_apply(!!p.woe_hw_offload) : woe_status();
-			uci.set('zmesh', 'global', 'market_sign', msign);
-			uci.set('zmesh', 'global', 'mesh_v2', p.mesh_v2 ? '1' : '0');
 			if (p.wps_gate_1905 != null)
 				uci.set('zmesh', 'global', 'wps_gate_1905', p.wps_gate_1905 ? '1' : '0');
 			uci.set('zmesh', 'global', 'acl_mode', acl_mode);
@@ -4344,6 +4323,7 @@ const methods = {
 				else
 					uci.delete('zmesh', sec, 'pinned_band');
 				uci.commit('zmesh');
+				system('/etc/init.d/zmeshd reload >/dev/null 2>&1');
 				return { ok: true, mac: mac, pinned_node: pn, pinned_band: pb };
 			}
 

@@ -35,8 +35,6 @@ return view.extend({
 			E('option', { 'value': 'agent', 'selected': cfg.role === 'agent' ? 'selected' : null }, _('Agent Node'))
 		]);
 
-		var oemDirectChk = E('input', { 'type': 'checkbox', 'checked': cfg.oem_direct_pair !== false ? 'checked' : null });
-		var blindWanChk = E('input', { 'type': 'checkbox', 'checked': cfg.blind_plug_wan !== false ? 'checked' : null });
 		var fttrCascadeChk = E('input', { 'type': 'checkbox', 'checked': cfg.fttr_cascade === true ? 'checked' : null });
 		var disabledHint = E('div', { 'class': 'zmesh-banner zmesh-banner-warn', 'style': cfg.enabled ? 'display:none;' : '' }, [
 			E('span', {}, _('Mesh is currently disabled: saving will stop all Mesh daemon processes (zmeshd), using no resources and leaving native Wi-Fi/WPS untouched. Check “Enable Mesh” and save to start.'))
@@ -139,7 +137,6 @@ return view.extend({
 		var band5gChk = E('input', { 'type': 'checkbox', 'checked': cfg.band_5g_disabled ? null : 'checked' });
 		var hiddenChk = E('input', { 'type': 'checkbox', 'checked': cfg.hidden ? 'checked' : null });
 
-		var mloChk = E('input', { 'type': 'checkbox', 'checked': cfg.mlo_enable !== false ? 'checked' : null });
 		var wifi5CompatChk = E('input', { 'type': 'checkbox', 'checked': cfg.wifi5_compat ? 'checked' : null });
 
 		var iotEn = E('input', { 'type': 'checkbox', 'checked': cfg.iot_enabled ? 'checked' : null });
@@ -267,18 +264,16 @@ return view.extend({
 			var lock = isFormLocked();
 			disabledHint.style.display = meshOn ? 'none' : '';
 			masterHint.style.display = (meshOn && roleSel.value === 'master') ? '' : 'none';
-			[ roleSel, blindWanChk ].forEach(function(el) {
-				if (!meshOn)
-					el.setAttribute('disabled', 'disabled');
-				else
-					el.removeAttribute('disabled');
-			});
+			if (!meshOn)
+				roleSel.setAttribute('disabled', 'disabled');
+			else
+				roleSel.removeAttribute('disabled');
 			[
-				archSel, oemDirectChk, ssidInput, keyInput, showPwd, encSel, scInput,
+				archSel, ssidInput, keyInput, showPwd, encSel, scInput,
 				band2gChk, band5gChk,
 				ssid5gInput, key5gInput, showPwd5g, enc5gSel,
 				ssid5ghInput, key5ghInput, showPwd5gh, enc5ghSel,
-				hiddenChk, mloChk, wifi5CompatChk, iotEn, iotSsid, iotKey,
+				hiddenChk, wifi5CompatChk, iotEn, iotSsid, iotKey,
 				guestEn, guestSsid, guestKey, guestDurSel, addBssBtn
 			].forEach(function(el) {
 				if (lock)
@@ -301,8 +296,6 @@ return view.extend({
 					enabled: wantOn,
 					arch_mode: archSel.value,
 					role: roleSel.value,
-					oem_direct_pair: oemDirectChk.checked,
-					blind_plug_wan: blindWanChk.checked,
 					fttr_cascade: fttrCascadeChk.checked,
 					ssid: ssidInput.value,
 					key: keyInput.value,
@@ -317,7 +310,6 @@ return view.extend({
 					band_5g_disabled: !band5gChk.checked,
 					hidden: hiddenChk.checked,
 					smart_connect: scInput.checked,
-					mlo_enable: mloChk.checked,
 					wifi5_compat: wifi5CompatChk.checked,
 					iot_enabled: iotEn.checked,
 					iot_ssid: iotSsid.value,
@@ -365,20 +357,6 @@ return view.extend({
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Mesh Architecture')), archSel ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Node Role')), roleSel ]),
 					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('Wireless Backhaul Pairing Support')),
-						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
-							oemDirectChk,
-							(' ' + _('Enable hidden wireless backhaul interface for button-pairing EasyMesh, TP-Link Mesh+, and ZTE agent nodes'))
-						])
-					]),
-					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('Agent WAN Port Auto-Bridge')),
-						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
-							blindWanChk,
-							(' ' + _('When joining as an agent, automatically bridge the WAN port into br-lan if the uplink cable is plugged into WAN'))
-						])
-					]),
-					E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('FTTR Optical Cascade (Daisy-Chain)')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							fttrCascadeChk,
@@ -423,13 +401,6 @@ return view.extend({
 					E('div', { 'class': 'zmesh-row' }, [ encLabel, encSel ]),
 					band5gBox,
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Hide Main Wi-Fi SSID')), hiddenChk ]),
-					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, 'Wi-Fi 7 MLO'),
-						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
-							mloChk,
-							(' ' + _('Enable Multi-Link Operation (MLO) for local Wi-Fi 7 radios and compatible agents'))
-						])
-					]),
 					E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Wi-Fi 5 Compatibility Mode')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [

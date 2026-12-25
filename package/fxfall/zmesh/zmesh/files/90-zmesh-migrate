@@ -13,19 +13,19 @@ if [ "$(uci -q get zmesh.global._migrated_zte_mesh 2>/dev/null || echo 0)" != "1
 	old_ssid="$(uci -q get zte_mesh.global.ssid 2>/dev/null || true)"
 	old_key="$(uci -q get zte_mesh.global.passphrase 2>/dev/null || uci -q get zte_mesh.global.key 2>/dev/null || true)"
 
-	for opt in enabled role arch_mode bridge network blind_plug_wan oem_direct_pair \
+	for opt in enabled role arch_mode bridge network \
 		fttr_cascade wps_gate_1905 fttr_auto_enroll ssid key passphrase encryption \
 		ssid_5g key_5g encryption_5g ssid_5gh key_5gh encryption_5gh \
-		hidden smart_connect essid_suffix mlo_enable beacon_interval \
+		hidden smart_connect essid_suffix beacon_interval \
 		guest_enabled guest_ssid guest_key guest_duration_hours \
 		iot_enabled iot_ssid iot_key wifi5_compat led_enabled \
 		band_steering band_steer roam_11k ieee80211k roam_11v ieee80211v \
-		roam_11r ieee80211r mobility_domain ft_over_ds \
+		roam_11r ieee80211r mobility_domain \
 		roam_rssi_2g roam_rssi_5g roam_rssi_threshold rssi_steer_threshold \
-		roam_hysteresis roam_cooldown roam_auto_steer roam_force \
+		roam_hysteresis roam_auto_steer roam_force \
 		backhaul_channel mesh_id mesh_key mesh_rssi_threshold \
 		fast_roam_offload woe_offload acl_mode onboard_state controller_id \
-		mesh_token market_sign mesh_v2 fttr_slave user_disabled \
+		mesh_token fttr_slave user_disabled \
 		tp_al_mac tp_token_ssid tp_token_hist; do
 		val="$(uci -q get "zte_mesh.global.${opt}" 2>/dev/null || true)"
 		[ -n "$val" ] || continue

@@ -904,7 +904,7 @@ return view.extend({
 						E('div', { 'class': 'zmesh-stat-v' }, [
 							(d.smart_connect === false && d.ssid_5g && d.ssid_5g !== d.ssid) ?
 							((d.ssid || '-') + ' / ' + d.ssid_5g + (d.ssid_5gh ? (' / ' + d.ssid_5gh) : '')) :
-							((d.ssid || '-') + (d.mlo_enable ? ' · MLO' : '') + (d.iot_enabled ? ' + IoT' : '')) ])
+							((d.ssid || '-') + (d.iot_enabled ? ' + IoT' : '')) ])
 					]),
 					E('div', { 'class': 'zmesh-stat' }, [
 						E('div', { 'class': 'zmesh-stat-k' }, _('Online Nodes')),

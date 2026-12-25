@@ -81,6 +81,42 @@ find_or_alloc_sta_lru(struct zmeshd_roam_engine *eng, const uint8_t sta_mac[6], 
 	return e;
 }
 
+static void roam_meas_reset(struct zmesh_sta_track_entry *e)
+{
+	memset(e->meas, 0, sizeof(e->meas));
+	memset(e->meas_ch, 0, sizeof(e->meas_ch));
+	e->meas_first = 0U;
+	e->meas_round_ms = 0ULL;
+	e->meas_sent_ms = 0ULL;
+	e->meas_step = 0U;
+	e->meas_rounds = 0U;
+	e->meas_unsup = false;
+}
+
+/* The client followed a steering request */
+static void roam_move_done(struct zmeshd_roam_engine *eng,
+			   struct zmesh_sta_track_entry *e, uint64_t now_ms)
+{
+	const size_t n = ZMESH_ROAM_BOUNCE_MOVES - 1U;
+	size_t i;
+
+	e->btm_inflight = false;
+	e->reject_streak = 0U;
+	e->cooldown_until_ms = now_ms + ZMESH_ROAM_ACCEPT_LOCK_MS;
+	eng->btm_accepted++;
+	if (e->move_ms[0] != 0ULL && now_ms - e->move_ms[0] <= ZMESH_ROAM_BOUNCE_WINDOW_MS) {
+		e->bounce_until_ms = now_ms + ZMESH_ROAM_BOUNCE_LOCK_MS;
+		memset(e->move_ms, 0, sizeof(e->move_ms));
+		zmeshd_roam_push_trace(eng, now_ms, "bounce_lock", e->mac,
+				       e->owner_al, e->bssid, e->owner_al, e->bssid,
+				       zmeshd_roam_smoothed_dbm(e));
+		return;
+	}
+	for (i = 0U; i + 1U < n; ++i)
+		e->move_ms[i] = e->move_ms[i + 1U];
+	e->move_ms[n - 1U] = now_ms;
+}
+
 static uint8_t parse_band_idx(const char *band_s)
 {
 	if (!band_s || !band_s[0])
@@ -189,12 +225,9 @@ zmeshd_roam_observe_sta(struct zmeshd_roam_engine *eng,
 		e->has_rssi = false;
 		e->consecutive_weak_samples = 0U;
 		e->critical_low_since_ms = 0ULL;
-		if (e->btm_inflight) {
-			e->btm_inflight = false;
-			e->reject_streak = 0U;
-			e->cooldown_until_ms = now_ms + ZMESH_ROAM_ACCEPT_LOCK_MS;
-			eng->btm_accepted++;
-		}
+		roam_meas_reset(e);
+		if (e->btm_inflight)
+			roam_move_done(eng, e, now_ms);
 	}
 
 	/*
@@ -227,12 +260,9 @@ zmeshd_roam_observe_sta(struct zmeshd_roam_engine *eng,
 			e->has_rssi = false;
 			e->consecutive_weak_samples = 0U;
 			e->critical_low_since_ms = 0ULL;
-			if (e->btm_inflight) {
-				e->btm_inflight = false;
-				e->reject_streak = 0U;
-				e->cooldown_until_ms = now_ms + ZMESH_ROAM_ACCEPT_LOCK_MS;
-				eng->btm_accepted++;
-			}
+			roam_meas_reset(e);
+			if (e->btm_inflight)
+				roam_move_done(eng, e, now_ms);
 		}
 	} else {
 		e->band = band;
@@ -465,12 +495,8 @@ void zmeshd_roam_record_transition(struct zmeshd_roam_engine *eng,
 	}
 	{
 		struct zmesh_sta_track_entry *me = zmeshd_roam_find_sta(eng, sta_mac);
-		if (me && me->btm_inflight) {
-			me->btm_inflight = false;
-			me->reject_streak = 0U;
-			me->cooldown_until_ms = now_ms + ZMESH_ROAM_ACCEPT_LOCK_MS;
-			eng->btm_accepted++;
-		}
+		if (me && me->btm_inflight)
+			roam_move_done(eng, me, now_ms);
 	}
 	e = zmeshd_roam_find_sta_const(eng, sta_mac);
 	if (e && e->has_rssi)
@@ -547,10 +573,7 @@ void zmeshd_roam_on_btm_report(struct zmeshd_roam_engine *eng,
 		return;
 
 	if (status_code == 0U) {
-		e->btm_inflight = false;
-		e->reject_streak = 0U;
-		e->cooldown_until_ms = now_ms + ZMESH_ROAM_ACCEPT_LOCK_MS;
-		eng->btm_accepted++;
+		roam_move_done(eng, e, now_ms);
 		zmeshd_roam_push_trace(eng, now_ms, "btm_accept",
 				       sta_mac, e->owner_al, e->bssid,
 				       e->owner_al,
@@ -560,6 +583,66 @@ void zmeshd_roam_on_btm_report(struct zmeshd_roam_engine *eng,
 	} else {
 		roam_apply_reject_backoff(eng, e, opt_target_bssid, now_ms);
 	}
+}
+
+void zmeshd_roam_on_beacon_report(struct zmeshd_roam_engine *eng,
+				  const uint8_t sta_mac[6], uint8_t token,
+				  uint8_t mode, const uint8_t bssid[6],
+				  uint8_t rcpi, uint64_t now_ms)
+{
+	struct zmesh_sta_track_entry *e = zmeshd_roam_find_sta(eng, sta_mac);
+	size_t i, slot = 0U;
+
+	if (!e || mode != 0U)
+		return;
+	if (bssid && zmesh_mac_is_zero(bssid))
+		bssid = NULL;
+	/* RCPI: 0..220 in steps of 0.5 dB from -110 dBm; heard, but without a value */
+	if (bssid && (rcpi == 0U || rcpi > 220U))
+		return;
+	for (i = 0U; token != 0U && i < e->meas_step; ++i)
+		if (e->meas_ch[i].token == token)
+			e->meas_ch[i].answered = true;
+	if (!bssid)
+		return;
+	for (i = 0U; i < ZMESH_ROAM_MEAS_SLOTS; ++i) {
+		if (e->meas[i].ms != 0ULL && memcmp(e->meas[i].bssid, bssid, 6U) == 0) {
+			slot = i;
+			break;
+		}
+		if (e->meas[i].ms < e->meas[slot].ms)
+			slot = i;
+	}
+	memcpy(e->meas[slot].bssid, bssid, 6U);
+	e->meas[slot].dbm = (int8_t)((int)rcpi / 2 - 110);
+	e->meas[slot].ms  = now_ms;
+}
+
+/* The signal the client reported for this AP, INVALID when there is none now */
+static int8_t roam_meas_dbm(const struct zmesh_sta_track_entry *e,
+			    const uint8_t bssid[6], uint64_t now_ms)
+{
+	size_t i;
+
+	for (i = 0U; i < ZMESH_ROAM_MEAS_SLOTS; ++i)
+		if (e->meas[i].ms != 0ULL &&
+		    now_ms - e->meas[i].ms <= ZMESH_ROAM_MEAS_VALID_MS &&
+		    memcmp(e->meas[i].bssid, bssid, 6U) == 0)
+			return e->meas[i].dbm;
+	return ZMESH_RSSI_INVALID;
+}
+
+/* The client listened on the channel of this AP in this round */
+static bool roam_meas_answered(const struct zmesh_sta_track_entry *e,
+			       const struct zmesh_roam_cand_bss *c)
+{
+	size_t i;
+
+	for (i = 0U; !e->meas_unsup && i < e->meas_step; ++i)
+		if (e->meas_ch[i].answered && e->meas_ch[i].channel == c->channel &&
+		    e->meas_ch[i].op_class == c->op_class)
+			return true;
+	return false;
 }
 
 void zmeshd_roam_on_datapath_roam(struct zmeshd_roam_engine *eng,
@@ -573,10 +656,7 @@ void zmeshd_roam_on_datapath_roam(struct zmeshd_roam_engine *eng,
 	e = zmeshd_roam_find_sta(eng, sta_mac);
 	if (!e || !e->btm_inflight)
 		return;
-	e->btm_inflight = false;
-	e->reject_streak = 0U;
-	e->cooldown_until_ms = now_ms + ZMESH_ROAM_ACCEPT_LOCK_MS;
-	eng->btm_accepted++;
+	roam_move_done(eng, e, now_ms);
 	zmeshd_roam_push_trace(eng, now_ms, "btm_accept",
 			       sta_mac, e->owner_al, e->bssid,
 			       e->owner_al, e->btm_target_bssid,
@@ -641,9 +721,134 @@ find_current_cand_bss(const struct zmesh_roam_cand_bss *cands,
 	return NULL;
 }
 
+static bool roam_pin_match(const struct zmesh_roam_pin *pin,
+			   const struct zmesh_roam_cand_bss *c)
+{
+	return (zmesh_mac_is_zero(pin->node_al) ||
+		memcmp(pin->node_al, c->owner_al, 6U) == 0) &&
+	       (pin->band == 0xFFU || pin->band == c->band);
+}
+
+/* FG-ZRM-18: Single-band 2.4G IoT must NEVER receive 5G/6G candidate */
+static bool roam_cand_fits(const struct zmesh_sta_track_entry *e,
+			   const struct zmesh_roam_cand_bss *cur,
+			   const struct zmesh_roam_cand_bss *c)
+{
+	return zmesh_is_verified_unicast_bssid(c->bssid) &&
+	       strcmp(c->ssid, cur->ssid) == 0 &&
+	       (c->band == 0U || (e->cap_flags & ZMESH_STA_CAP_DUAL_BAND) != 0U);
+}
+
+/* The binding of the client, NULL while none of the APs there is up */
+static const struct zmesh_roam_pin *
+roam_active_pin(const struct zmeshd_roam_engine *eng,
+		const struct zmesh_sta_track_entry *e,
+		const struct zmesh_roam_cand_bss *cur,
+		const struct zmesh_roam_cand_bss *cands, size_t cand_count)
+{
+	size_t i, j;
+
+	for (i = 0U; i < eng->pin_count && i < ZMESH_ROAM_MAX_PINS; ++i) {
+		if (memcmp(eng->pins[i].mac, e->mac, 6U) != 0)
+			continue;
+		for (j = 0U; j < cand_count; ++j)
+			if (roam_pin_match(&eng->pins[i], &cands[j]) &&
+			    roam_cand_fits(e, cur, &cands[j]))
+				return &eng->pins[i];
+		return NULL;
+	}
+	return NULL;
+}
+
+/*
+ * Before a client of this unit is sent to another node it is asked what it
+ * hears there, one channel after the other, its own channel last. With more
+ * channels than fit into a round the next round goes on with the others.
+ * True: the answers are still coming, or the last ones are too old and it is
+ * not time for the next round.
+ */
+ZMESH_NOINLINE
+static bool roam_measure_wait(struct zmeshd_roam_engine *eng,
+			      struct zmesh_sta_track_entry *e,
+			      const struct zmesh_roam_cand_bss *cur,
+			      const struct zmesh_roam_pin *pin,
+			      const struct zmesh_roam_cand_bss *cands,
+			      size_t cand_count, uint64_t now_ms)
+{
+	const struct zmesh_roam_cand_bss *ch[ZMESH_ROAM_MEAS_LIST], *next = NULL;
+	size_t j, k, m, n = 0U;
+
+	if (!eng->meas_req || e->meas_unsup || cur->slot != 0U)
+		return false;
+	for (j = 0U; j < cand_count && n < ZMESH_ROAM_MEAS_LIST; ++j) {
+		const struct zmesh_roam_cand_bss *c = &cands[j];
+
+		if (c->slot == cur->slot || !roam_cand_fits(e, cur, c) ||
+		    (pin && !roam_pin_match(pin, c)))
+			continue;
+		for (k = 0U; k < n; ++k)
+			if (ch[k]->channel == c->channel && ch[k]->op_class == c->op_class)
+				break;
+		if (k == n)
+			ch[n++] = c;
+	}
+	if (n == 0U)
+		return false;
+	m = n < ZMESH_ROAM_MEAS_CHANS ? n : ZMESH_ROAM_MEAS_CHANS;
+
+	if (e->meas_round_ms == 0ULL ||
+	    now_ms - e->meas_round_ms >= (ZMESH_ROAM_MEAS_VALID_MS << (e->meas_rounds - 1U))) {
+		e->meas_first = (e->meas_round_ms != 0ULL && n > m) ?
+				(uint8_t)((e->meas_first + m) % n) : 0U;
+		e->meas_round_ms = now_ms;
+		e->meas_step = 0U;
+		memset(e->meas_ch, 0, sizeof(e->meas_ch));
+		if (e->meas_rounds < 4U)
+			e->meas_rounds++;
+	}
+	if (e->meas_step > 0U && now_ms - e->meas_sent_ms < ZMESH_ROAM_MEAS_STEP_MS)
+		return true;
+	if (e->meas_step < m) {
+		next = ch[(e->meas_first + e->meas_step) % n];
+	} else if (e->meas_step == m) {
+		for (k = 0U; k < m; ++k)
+			if (e->meas_ch[k].channel == cur->channel &&
+			    e->meas_ch[k].op_class == cur->op_class)
+				break;
+		if (k == m)
+			next = cur;
+	}
+	if (next) {
+		uint8_t token = eng->meas_req(eng->meas_ctx, e->mac, cur->bssid,
+					      next->op_class, next->channel, cur->ssid);
+
+		if (token == 0U) {
+			e->meas_unsup = true;
+			return false;
+		}
+		e->meas_ch[e->meas_step].op_class = next->op_class;
+		e->meas_ch[e->meas_step].channel = next->channel;
+		e->meas_ch[e->meas_step].token = token;
+		e->meas_step++;
+		e->meas_sent_ms = now_ms;
+		return true;
+	}
+	/* A report on its own channel alone says nothing about the other APs */
+	for (k = 0U; k < n; ++k)
+		if (roam_meas_answered(e, ch[k]))
+			break;
+	if (k == n) {
+		e->meas_unsup = true;
+		return false;
+	}
+	return now_ms - e->meas_round_ms > ZMESH_ROAM_MEAS_VALID_MS;
+}
+
 ZMESH_NOINLINE
 static bool evaluate_one_sta_plan(const struct zmeshd_roam_engine *eng,
 				  const struct zmesh_sta_track_entry *e,
+				  const struct zmesh_roam_cand_bss *cur,
+				  const struct zmesh_roam_pin *pin,
 				  const struct zmesh_roam_cand_bss *cands,
 				  size_t cand_count,
 				  bool band_steering,
@@ -651,21 +856,24 @@ static bool evaluate_one_sta_plan(const struct zmeshd_roam_engine *eng,
 				  int8_t thr_5g_dbm,
 				  int8_t hysteresis_db,
 				  bool effective_11r,
+				  bool heard_only,
 				  uint64_t now_ms,
 				  struct zmesh_roam_steer_plan *plan_out)
 {
 	static const uint8_t prefs[3] = { 0xFFU, 0xC8U, 0x96U };
-	const struct zmesh_roam_cand_bss *cur;
+	const bool pin_move = pin && !roam_pin_match(pin, cur);
+	const bool weak = zmeshd_roam_is_sta_weak_ready(e, thr_2g_dbm, thr_5g_dbm, now_ms);
+	bool top_measured = false;
 	int top_idx[ZMESH_MAX_BTM_CANDS] = { -1, -1, -1 };
 	int16_t top_sc[ZMESH_MAX_BTM_CANDS] = { -1000, -1000, -1000 };
-	int16_t s_cur;
-	int8_t cur_rssi;
+	int16_t s_cur, s_cur_meas;
+	int8_t cur_rssi, d;
 	bool has_remote_cand = false, is_cross, is_hard;
 	size_t j;
 	uint8_t k, out_cnt = 0U;
 
-	cur = find_current_cand_bss(cands, cand_count, e);
-	if (!cur || !cur->ssid[0] || cur->slot >= ZMESH_ROAM_ADJ_SLOTS)
+	/* Bound to this node: it stays */
+	if (pin && !pin_move && !zmesh_mac_is_zero(pin->node_al))
 		return false;
 	if (eng->bucket_slot_used[cur->slot] >= 1U)
 		return false;
@@ -674,31 +882,43 @@ static bool evaluate_one_sta_plan(const struct zmeshd_roam_engine *eng,
 	if (cur_rssi == ZMESH_RSSI_INVALID)
 		return false;
 	s_cur = zmeshd_roam_score_bss(eng, e, cur->slot, cur_rssi, true, cur);
+	/* Like with like: the client's own view of this AP, when it reported it */
+	d = roam_meas_dbm(e, cur->bssid, now_ms);
+	s_cur_meas = (d == ZMESH_RSSI_INVALID) ? s_cur :
+		     zmeshd_roam_score_bss(eng, e, cur->slot, d, true, cur);
 
 	for (j = 0U; j < cand_count; ++j) {
 		const struct zmesh_roam_cand_bss *cj = &cands[j];
+		struct zmesh_roam_cand_bss cm;
 		int16_t sj;
 
 		if (memcmp(cj->bssid, cur->bssid, 6U) == 0)
 			continue;
-		if (!zmesh_is_verified_unicast_bssid(cj->bssid))
+		if (!roam_cand_fits(e, cur, cj) || (pin && !roam_pin_match(pin, cj)))
 			continue;
-		if (strcmp(cj->ssid, cur->ssid) != 0)
-			continue;
-		/* FG-ZRM-18: Single-band 2.4G IoT must NEVER receive 5G/6G candidate */
-		if (cj->band >= 1U && (e->cap_flags & ZMESH_STA_CAP_DUAL_BAND) == 0U)
-			continue;
-		if (cj->slot == cur->slot) {
+		cm = *cj;
+		if (cj->slot == cur->slot && pin_move) {
+			/* To the band it is bound to */
+		} else if (cj->slot == cur->slot) {
 			if (!band_steering || e->band != 0U || cj->band < 1U ||
 			    cj->chan_util_pct >= 65U ||
 			    !zmeshd_roam_can_band_steer_up(e, cur->proto_id, now_ms))
 				continue;
 		} else {
+			/* Bound to a band only: the other AP of this node will do */
+			if (pin_move && !weak && zmesh_mac_is_zero(pin->node_al))
+				continue;
+			d = roam_meas_dbm(e, cj->bssid, now_ms);
+			if (d != ZMESH_RSSI_INVALID)
+				cm.est_sta_rssi_dbm = d;
+			else if (heard_only || (eng->meas_req && roam_meas_answered(e, cj)))
+				continue;	/* It listened there and did not hear this AP */
 			has_remote_cand = true;
 		}
 
-		sj = zmeshd_roam_score_bss(eng, e, cur->slot, cur_rssi, false, cj);
+		sj = zmeshd_roam_score_bss(eng, e, cur->slot, cur_rssi, false, &cm);
 		if (sj > top_sc[0]) {
+			top_measured = cm.est_sta_rssi_dbm != ZMESH_RSSI_INVALID;
 			top_sc[2] = top_sc[1]; top_idx[2] = top_idx[1];
 			top_sc[1] = top_sc[0]; top_idx[1] = top_idx[0];
 			top_sc[0] = sj;        top_idx[0] = (int)j;
@@ -714,24 +934,30 @@ static bool evaluate_one_sta_plan(const struct zmeshd_roam_engine *eng,
 		return false;
 
 	is_cross = (cands[top_idx[0]].slot != cur->slot);
-	if (is_cross) {
+	if (heard_only && !is_cross)
+		return false;
+	if (pin_move) {
+		/* The user's wish, not a question of the signal */
+	} else if (is_cross) {
 		bool native_bsd = (strcmp(cur->proto_id, "tplink_tpds") == 0 ||
 				   strcmp(cur->proto_id, "aimesh") == 0);
 		int eff_hyst = (hysteresis_db > 0) ? (int)hysteresis_db : 8;
 		if (native_bsd && eff_hyst < 10)
 			eff_hyst = 10;
-		if (!zmeshd_roam_is_sta_weak_ready(e, thr_2g_dbm, thr_5g_dbm, now_ms))
+		if (!weak)
 			return false;
 		if (native_bsd && cur_rssi > -74)
 			return false;
-		if ((int)top_sc[0] - (int)s_cur < eff_hyst)
+		if ((int)top_sc[0] - (int)(top_measured ? s_cur_meas : s_cur) < eff_hyst)
 			return false;
 	} else {
 		if (top_sc[0] < s_cur)
 			return false;
 	}
 
-	is_hard = is_cross && has_remote_cand && (cur_rssi <= -84) &&
+	/* A client is only thrown out when it is known to hear the other AP */
+	is_hard = is_cross && has_remote_cand && top_measured && !pin_move &&
+		  (cur_rssi <= -84) &&
 		  (e->critical_low_since_ms != 0ULL) &&
 		  (now_ms >= e->critical_low_since_ms + ZMESH_ROAM_HARD_DWELL_MS);
 
@@ -805,8 +1031,11 @@ size_t zmeshd_roam_arbitrate(struct zmeshd_roam_engine *eng,
 		}
 	}
 
-	/* 2. Soft kill-switch (M4-R4): roam_auto_steer=false disables active BTM only */
-	if (!roam_auto_steer || !cands || cand_count < 2U || !plans_out || max_plans == 0U)
+	/*
+	 * 2. Soft kill-switch (M4-R4): roam_auto_steer=false disables active BTM
+	 * only. Clients bound to a node or band are still sent there.
+	 */
+	if ((!roam_auto_steer && eng->pin_count == 0U) || !cands || cand_count < 2U || !plans_out || max_plans == 0U)
 		return 0U;
 
 	/* 3. Per-500ms token bucket reset (max 2 global, max 1 per source slot, R-RM071) */
@@ -819,6 +1048,10 @@ size_t zmeshd_roam_arbitrate(struct zmeshd_roam_engine *eng,
 
 	memset(picked, 0, sizeof(picked));
 	while (emitted < max_plans && eng->bucket_global_used < ZMESH_ROAM_MAX_PLANS_TICK) {
+		const struct zmesh_roam_cand_bss *cur;
+		const struct zmesh_roam_pin *pin;
+		struct zmesh_sta_track_entry *sta;
+		bool pin_move;
 		int best_sta = -1;
 		int16_t weakest_q4 = 32767;
 
@@ -827,7 +1060,7 @@ size_t zmeshd_roam_arbitrate(struct zmeshd_roam_engine *eng,
 			if (picked[i] || !e->used || e->is_wired || e->is_mlo_active ||
 			    !e->has_rssi || e->btm_inflight)
 				continue;
-			if (now_ms < e->cooldown_until_ms)
+			if (now_ms < e->cooldown_until_ms || now_ms < e->bounce_until_ms)
 				continue;
 			if (now_ms >= e->assoc_since_ms &&
 			    now_ms - e->assoc_since_ms < ZMESH_ROAM_ASSOC_GRACE_MS)
@@ -841,9 +1074,27 @@ size_t zmeshd_roam_arbitrate(struct zmeshd_roam_engine *eng,
 			break;
 		picked[best_sta] = true;
 
-		if (evaluate_one_sta_plan(eng, &eng->sta_cache[best_sta], cands, cand_count,
+		sta = &eng->sta_cache[best_sta];
+		cur = find_current_cand_bss(cands, cand_count, sta);
+		if (!cur || !cur->ssid[0] || cur->slot >= ZMESH_ROAM_ADJ_SLOTS)
+			continue;
+		pin = roam_active_pin(eng, sta, cur, cands, cand_count);
+		pin_move = pin && !roam_pin_match(pin, cur);
+		if (!roam_auto_steer && !pin_move)
+			continue;
+		if ((pin && !zmesh_mac_is_zero(pin->node_al) ? pin_move :
+		     zmeshd_roam_is_sta_weak_ready(sta, thr_2g_dbm, thr_5g_dbm, now_ms)) &&
+		    roam_measure_wait(eng, sta, cur, pin, cands, cand_count, now_ms))
+			continue;
+
+		/* An AP the client reported goes before one it said nothing about */
+		if (evaluate_one_sta_plan(eng, sta, cur, pin, cands, cand_count,
 					  band_steering, thr_2g_dbm, thr_5g_dbm,
-					  hysteresis_db, effective_11r, now_ms,
+					  hysteresis_db, effective_11r, true, now_ms,
+					  &plans_out[emitted]) ||
+		    evaluate_one_sta_plan(eng, sta, cur, pin, cands, cand_count,
+					  band_steering, thr_2g_dbm, thr_5g_dbm,
+					  hysteresis_db, effective_11r, false, now_ms,
 					  &plans_out[emitted])) {
 			uint8_t sslot = plans_out[emitted].src_slot;
 			eng->bucket_global_used++;

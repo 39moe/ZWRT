@@ -507,7 +507,6 @@ static void test_m1_r5_async_hooks_config_and_proto_isolation(void)
 	      "  \"roam_11r\": \"auto\",\n"
 	      "  \"mobility_domain\": \"5a4e\",\n"
 	      "  \"roam_hysteresis\": 11,\n"
-	      "  \"roam_cooldown\": 60,\n"
 	      "  \"roam_auto_steer\": false,\n"
 	      "  \"fast_roam_offload\": false\n"
 	      "}\n", fp);
@@ -521,7 +520,6 @@ static void test_m1_r5_async_hooks_config_and_proto_isolation(void)
 	assert(st->roam_cfg.roam_11r_mode == ZMESH_11R_AUTO);
 	assert(st->roam_cfg.mobility_domain == 0x5A4EU);
 	assert(st->roam_cfg.roam_hysteresis == 11);
-	assert(st->roam_cfg.roam_cooldown_sec == 60U);
 	assert(st->roam_cfg.roam_auto_steer == false);
 	assert(st->roam_cfg.fast_roam_offload == false);
 	assert(st->dp.fast_offload == false);

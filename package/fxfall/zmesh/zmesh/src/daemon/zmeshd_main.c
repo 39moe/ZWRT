@@ -78,18 +78,15 @@ typedef enum {
 
 struct zmeshd_roam_cfg {
 	bool             smart_connect;
-	bool             mlo_enable;
 	bool             band_steering;
 	bool             roam_11k;
 	bool             roam_11v;
 	zmesh_11r_mode_t roam_11r_mode;
 	uint16_t         mobility_domain;
-	bool             ft_over_ds;
 	int8_t           roam_rssi_2g;
 	int8_t           roam_rssi_5g;
 	int8_t           roam_rssi_threshold;
 	int8_t           roam_hysteresis;
-	uint16_t         roam_cooldown_sec;
 	bool             roam_auto_steer;
 	bool             roam_force;
 	bool             fast_roam_offload;
@@ -427,18 +424,15 @@ static void init_default_roam_cfg(struct zmeshd_roam_cfg *rc)
 {
 	memset(rc, 0, sizeof(*rc));
 	rc->smart_connect       = true;
-	rc->mlo_enable          = true;
 	rc->band_steering       = true;
 	rc->roam_11k            = true;
 	rc->roam_11v            = true;
 	rc->roam_11r_mode       = ZMESH_11R_AUTO;
 	rc->mobility_domain     = 0x5A4DU;
-	rc->ft_over_ds          = false;
 	rc->roam_rssi_2g        = -78;
 	rc->roam_rssi_5g        = -74;
 	rc->roam_rssi_threshold = -74;
 	rc->roam_hysteresis     = 8;
-	rc->roam_cooldown_sec   = 45U;
 	rc->roam_auto_steer     = true;
 	rc->roam_force          = false;
 	rc->fast_roam_offload   = true;
@@ -890,6 +884,39 @@ static void load_node_radio_cfg(struct zmeshd_state *st, const char *json)
 	free(tab);
 }
 
+/* client_pins: [{"mac": .., "node": .., "band": ..}, ...] */
+static void load_client_pins(struct zmeshd_roam_engine *eng, const char *json)
+{
+	const char *p = json_find_key_val(json, "client_pins"), *e;
+
+	if (!p || *p != '[')
+		return;
+	eng->pin_count = 0U;
+	for (++p; eng->pin_count < ZMESH_ROAM_MAX_PINS; p = e + 1) {
+		struct zmesh_roam_pin *pin = &eng->pins[eng->pin_count];
+		char obj[128], s[24];
+
+		while (*p == ',' || isspace((unsigned char)*p))
+			p++;
+		e = *p == '{' ? strchr(p, '}') : NULL;
+		if (!e)
+			break;
+		(void)snprintf(obj, sizeof(obj), "%.*s",
+			       (int)(e - p < 127 ? e - p : 127), p);
+		memset(pin, 0, sizeof(*pin));
+		pin->band = 0xFFU;
+		if (!json_get_str(obj, "mac", s, sizeof(s)) || !zmesh_parse_mac(s, pin->mac))
+			continue;
+		if (json_get_str(obj, "node", s, sizeof(s)) && s[0] &&
+		    !zmesh_parse_mac(s, pin->node_al))
+			continue;
+		if (json_get_str(obj, "band", s, sizeof(s)) && s[0])
+			pin->band = s[0] == '2' ? 0U : 1U;
+		if (pin->band != 0xFFU || !zmesh_mac_is_zero(pin->node_al))
+			eng->pin_count++;
+	}
+}
+
 ZMESH_NOINLINE
 static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 {
@@ -976,8 +1003,6 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 		st->roam_cfg.smart_connect = bv;
 		st->intent.split_band = !bv;
 	}
-	if (json_get_bool(buf, "mlo_enable", &bv))
-		st->roam_cfg.mlo_enable = bv;
 	if (json_get_bool(buf, "band_steering", &bv)) {
 		st->roam_cfg.band_steering = bv;
 		st->intent.band_steering = bv;
@@ -1007,8 +1032,6 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 		if (md > 0UL && md <= 0xFFFFUL)
 			st->roam_cfg.mobility_domain = (uint16_t)md;
 	}
-	if (json_get_bool(buf, "ft_over_ds", &bv))
-		st->roam_cfg.ft_over_ds = bv;
 	if (json_get_int(buf, "roam_rssi_2g", &iv) && iv >= -100 && iv <= -30)
 		st->roam_cfg.roam_rssi_2g = (int8_t)iv;
 	if (json_get_int(buf, "roam_rssi_5g", &iv) && iv >= -100 && iv <= -30)
@@ -1017,8 +1040,6 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 		st->roam_cfg.roam_rssi_threshold = (int8_t)iv;
 	if (json_get_int(buf, "roam_hysteresis", &iv) && iv >= 2 && iv <= 25)
 		st->roam_cfg.roam_hysteresis = (int8_t)iv;
-	if (json_get_int(buf, "roam_cooldown", &iv) && iv >= 5 && iv <= 3600)
-		st->roam_cfg.roam_cooldown_sec = (uint16_t)iv;
 	if (json_get_bool(buf, "roam_auto_steer", &bv))
 		st->roam_cfg.roam_auto_steer = bv;
 	if (json_get_bool(buf, "roam_force", &bv))
@@ -1082,6 +1103,7 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 	/* The thresholds in the metric policy may be other ones now */
 	for (n = 0U; n < ZMESH_MAX_NODES; ++n)
 		st->roam.node_sched[n].policy_pushed = false;
+	load_client_pins(&st->roam, buf);
 
 	st->dp.fast_offload = st->roam_cfg.fast_roam_offload;
 	zmesh_wipe_secret(s, sizeof(s));
@@ -2813,6 +2835,29 @@ static void on_local_hapd_btm_resp(const uint8_t sta_mac[6],
 				  target_bssid, zmesh_mono_ms());
 }
 
+static void on_local_hapd_beacon_resp(const uint8_t sta_mac[6], uint8_t token,
+				      uint8_t mode, const uint8_t bssid[6],
+				      uint8_t rcpi, void *ctx)
+{
+	struct zmeshd_state *st = (struct zmeshd_state *)ctx;
+
+	zmeshd_roam_on_beacon_report(&st->roam, sta_mac, token, mode, bssid, rcpi,
+				     zmesh_mono_ms());
+}
+
+static uint8_t roam_request_beacon(void *ctx, const uint8_t sta_mac[6],
+				   const uint8_t bssid[6], uint8_t op_class,
+				   uint8_t channel, const char *ssid)
+{
+	struct zmeshd_state *st = (struct zmeshd_state *)ctx;
+	uint8_t token = 0U;
+
+	if (zmeshd_local_hapd_req_beacon(&st->local_hapd, sta_mac, bssid,
+					 op_class, channel, ssid, &token) != ZMESH_OK)
+		return 0U;
+	return token;
+}
+
 /* ---- M2: Global 802.11k Neighbor Report Synthesis & 3s Debounced Push ---- */
 
 static uint32_t nr_crc32_step(uint32_t crc, const void *data, size_t len)
@@ -3707,6 +3752,8 @@ static void zmeshd_run_roam_arbitrator_tick(struct zmeshd_state *st, uint64_t no
 
 	if (!st || st->role != ZMESH_ROLE_CONTROLLER || !st->roam_cfg.roam_11v)
 		return;
+	st->roam.meas_req = st->roam_cfg.roam_11k ? roam_request_beacon : NULL;
+	st->roam.meas_ctx = st;
 	ccnt = zmeshd_collect_roam_cand_pool(st);
 	pcnt = zmeshd_roam_arbitrate(&st->roam, st->roam.cand_pool, ccnt,
 				     st->roam_cfg.roam_auto_steer,
@@ -6930,6 +6977,7 @@ static struct zmeshd_state *zmeshd_state_alloc(void)
 	zmeshd_local_hapd_init(&st->local_hapd, "/var/run/hostapd", "/var/run/zmesh");
 	st->local_hapd.on_sta_ev = on_local_hapd_sta_ev;
 	st->local_hapd.on_btm_resp = on_local_hapd_btm_resp;
+	st->local_hapd.on_beacon_resp = on_local_hapd_beacon_resp;
 	st->local_hapd.cb_ctx = st;
 	zmeshd_roam_init(&st->roam);
 	return st;

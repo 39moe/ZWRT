@@ -79,11 +79,31 @@ node_radio_cfg_json() {
 	printf '%s' "$node_radio_json"
 }
 
+# Clients bound to a node or band on the pages
+_zmesh_append_client_pin() {
+	local _sec="$1" _m _n _b
+	config_get _m "$_sec" mac
+	config_get _n "$_sec" pinned_node
+	config_get _b "$_sec" pinned_band
+	[ -n "$_n$_b" ] || return 0
+	case "$_m" in ??:??:??:??:??:??) ;; *) return 0 ;; esac
+	case "$_m$_n" in *[!0-9A-Fa-f:]*) return 0 ;; esac
+	case "$_b" in 2g|5g) ;; *) _b="" ;; esac
+	client_pin_json="${client_pin_json:+$client_pin_json, }{\"mac\": \"$_m\", \"node\": \"$_n\", \"band\": \"$_b\"}"
+}
+
+client_pins_json() {
+	local client_pin_json=""
+
+	config_foreach _zmesh_append_client_pin client
+	printf '%s' "$client_pin_json"
+}
+
 generate_json_config() {
 	local role bridge ssid psk enc ubus_pass mod_dir profile_dir hook_dir
-	local smart_connect mlo_enable band_steering roam_11k roam_11v roam_11r
-	local mobility_domain ft_over_ds roam_rssi_2g roam_rssi_5g roam_rssi_threshold
-	local roam_hysteresis roam_cooldown roam_auto_steer roam_force fast_roam_offload
+	local smart_connect band_steering roam_11k roam_11v roam_11r
+	local mobility_domain roam_rssi_2g roam_rssi_5g roam_rssi_threshold
+	local roam_hysteresis roam_auto_steer roam_force fast_roam_offload
 	local wps_gate_1905 fttr_auto_enroll
 	local ssid_5g psk_5g enc_5g ssid_5gh psk_5gh enc_5gh
 	local essid_suffix hidden wifi5_compat beacon_interval zte_acd
@@ -110,18 +130,15 @@ generate_json_config() {
 	config_get hook_dir global hook_dir '/usr/libexec/zmesh/hooks.d/roam.d'
 
 	config_get_bool smart_connect global smart_connect 1
-	config_get_bool mlo_enable global mlo_enable 1
 	config_get_bool band_steering global band_steering 1
 	config_get_bool roam_11k global roam_11k 1
 	config_get_bool roam_11v global roam_11v 1
 	config_get roam_11r global roam_11r 'auto'
 	config_get mobility_domain global mobility_domain '5a4d'
-	config_get_bool ft_over_ds global ft_over_ds 0
 	config_get roam_rssi_2g global roam_rssi_2g '-78'
 	config_get roam_rssi_5g global roam_rssi_5g '-74'
 	config_get roam_rssi_threshold global roam_rssi_threshold '-74'
 	config_get roam_hysteresis global roam_hysteresis '8'
-	config_get roam_cooldown global roam_cooldown '45'
 	config_get_bool roam_auto_steer global roam_auto_steer 1
 	config_get_bool roam_force global roam_force 0
 	config_get_bool fast_roam_offload global fast_roam_offload 1
@@ -234,18 +251,15 @@ generate_json_config() {
   "encryption_5gh": "$(json_escape "$enc_5gh")",
   "ubus_pass": "$(json_escape "$ubus_pass")",
   "smart_connect": $smart_connect,
-  "mlo_enable": $mlo_enable,
   "band_steering": $band_steering,
   "roam_11k": $roam_11k,
   "roam_11v": $roam_11v,
   "roam_11r": "$(json_escape "$roam_11r")",
   "mobility_domain": "$(json_escape "$mobility_domain")",
-  "ft_over_ds": $ft_over_ds,
   "roam_rssi_2g": $roam_rssi_2g,
   "roam_rssi_5g": $roam_rssi_5g,
   "roam_rssi_threshold": $roam_rssi_threshold,
   "roam_hysteresis": $roam_hysteresis,
-  "roam_cooldown": $roam_cooldown,
   "roam_auto_steer": $roam_auto_steer,
   "roam_force": $roam_force,
   "fast_roam_offload": $fast_roam_offload,
@@ -269,7 +283,8 @@ generate_json_config() {
   "mod_dir": "$(json_escape "$mod_dir")",
   "profile_dir": "$(json_escape "$profile_dir")",
   "hook_dir": "$(json_escape "$hook_dir")",
-  "node_radio_cfg": [$(node_radio_cfg_json)]
+  "node_radio_cfg": [$(node_radio_cfg_json)],
+  "client_pins": [$(client_pins_json)]
 }
 EOF
 		chmod 600 "${CONF_JSON}.tmp.$$" 2>/dev/null || true
