@@ -154,7 +154,8 @@ static void ensure_pon_netdev_up(void)
 #endif
 }
 
-#define MAX_CALIB_MOUNTS	7U
+#define MAX_CALIB_MOUNTS		8U
+#define ZTE_PON_BOB_OVERRIDE_DIR	"/etc/zte-pon/bob"
 
 struct calib_mount {
 	char dir[256];
@@ -162,6 +163,7 @@ struct calib_mount {
 	char part_name[32];
 	bool mounted;
 	bool staged_tmp;
+	bool is_override;
 };
 
 struct calib_cfg_map {
@@ -401,12 +403,16 @@ static void scan_oem_bob_config_dir(const char *dir, int mnt_idx,
 static void scan_oem_bob_config(const struct calib_mount *mounts, size_t nmnts,
 				struct calib_cfg_map *cfg)
 {
-	/* Prefer parameter tags partition first (OEM /tagparam), then remaining mounts */
+	/* Prefer parameter tags partition first (OEM /tagparam), then remaining factory mounts */
 	for (size_t i = 0; i < nmnts; i++) {
+		if (mounts[i].is_override)
+			continue;
 		if (is_param_mount_name(mounts[i].part_name))
 			scan_oem_bob_config_dir(mounts[i].dir, (int)i, cfg);
 	}
 	for (size_t i = 0; i < nmnts; i++) {
+		if (mounts[i].is_override)
+			continue;
 		if (!is_param_mount_name(mounts[i].part_name))
 			scan_oem_bob_config_dir(mounts[i].dir, (int)i, cfg);
 	}
@@ -461,8 +467,160 @@ static bool bin_file_matches_chip_filter(const char *path,
 	return filt == BIN_CHIP_ONLY_GN25L95 ? is_25 : !is_25;
 }
 
+enum bob_bin_chip {
+	BOB_CHIP_UNKNOWN = 0,
+	BOB_CHIP_GN25L95,
+	BOB_CHIP_GN28L95,
+	BOB_CHIP_GN28L96,
+	BOB_CHIP_GN28L97,
+};
+
+static const char *bob_bin_chip_name(enum bob_bin_chip c)
+{
+	switch (c) {
+	case BOB_CHIP_GN25L95: return "GN25L95";
+	case BOB_CHIP_GN28L95: return "GN28L95";
+	case BOB_CHIP_GN28L96: return "GN28L96";
+	case BOB_CHIP_GN28L97: return "GN28L97";
+	default:               return "unknown";
+	}
+}
+
+static enum bob_bin_chip bin_file_chip_family(const char *path)
+{
+	uint8_t pn[7] = { 0 };
+	const char *base;
+	int fd;
+
+	if (!path || !*path)
+		return BOB_CHIP_UNKNOWN;
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		if (pread(fd, pn, sizeof(pn), 0x28) == (ssize_t)sizeof(pn)) {
+			if (memcmp(pn, "GN25L95", 7U) == 0) {
+				close(fd);
+				return BOB_CHIP_GN25L95;
+			}
+			if (memcmp(pn, "GN28L95", 7U) == 0) {
+				close(fd);
+				return BOB_CHIP_GN28L95;
+			}
+			if (memcmp(pn, "GN28L96", 7U) == 0) {
+				close(fd);
+				return BOB_CHIP_GN28L96;
+			}
+			if (memcmp(pn, "GN28L97", 7U) == 0) {
+				close(fd);
+				return BOB_CHIP_GN28L97;
+			}
+		}
+		close(fd);
+	}
+	base = strrchr(path, '/');
+	base = base ? (base + 1) : path;
+	if (str_contains_ci(base, "gn25l95"))
+		return BOB_CHIP_GN25L95;
+	if (str_contains_ci(base, "gn28l95"))
+		return BOB_CHIP_GN28L95;
+	if (str_contains_ci(base, "gn28l96"))
+		return BOB_CHIP_GN28L96;
+	if (str_contains_ci(base, "gn28l97"))
+		return BOB_CHIP_GN28L97;
+	return BOB_CHIP_UNKNOWN;
+}
+
+static uint32_t calib_ieee_crc32_le(const uint8_t *buf, size_t len)
+{
+	uint32_t crc = 0xffffffffU;
+
+	for (size_t i = 0; i < len; i++) {
+		crc ^= (uint32_t)buf[i];
+		for (int b = 0; b < 8; b++)
+			crc = (crc >> 1) ^ ((crc & 1U) ? 0xedb88320U : 0U);
+	}
+	return ~crc;
+}
+
+static bool bin_file_crc_valid(const char *path)
+{
+	uint8_t buf[1029];
+	FILE *fp = fopen(path, "rb");
+	size_t n;
+
+	if (!fp)
+		return false;
+	n = fread(buf, 1, sizeof(buf), fp);
+	fclose(fp);
+	if (n == 1024U)
+		return true;
+	if (n != 1028U)
+		return false;
+	uint32_t expected = (uint32_t)buf[1024] |
+			    ((uint32_t)buf[1025] << 8) |
+			    ((uint32_t)buf[1026] << 16) |
+			    ((uint32_t)buf[1027] << 24);
+	return calib_ieee_crc32_le(buf, 1024U) == expected;
+}
+
+static bool bin_file_override_ok(const char *path, enum bob_bin_chip expected_chip)
+{
+	if (!bin_file_crc_valid(path)) {
+		fprintf(stderr,
+			"zte-pon-calibrate: ignoring override %s: invalid size or CRC32 mismatch\n",
+			path);
+		return false;
+	}
+	enum bob_bin_chip ovr_chip = bin_file_chip_family(path);
+	if (expected_chip != BOB_CHIP_UNKNOWN &&
+	    ovr_chip != BOB_CHIP_UNKNOWN &&
+	    ovr_chip != expected_chip) {
+		fprintf(stderr,
+			"zte-pon-calibrate: refusing override %s: chip mismatch (override=%s, factory=%s)\n",
+			path, bob_bin_chip_name(ovr_chip),
+			bob_bin_chip_name(expected_chip));
+		return false;
+	}
+	return true;
+}
+
+static bool dir_has_any_bin_file(const char *dir)
+{
+	static const char * const subdirs[2] = { "", "/bob" };
+
+	if (!dir || !*dir)
+		return false;
+	for (int s = 0; s < 2; s++) {
+		char sdir[300];
+		int sn = snprintf(sdir, sizeof(sdir), "%s%s", dir, subdirs[s]);
+		if (sn < 0 || (size_t)sn >= sizeof(sdir))
+			continue;
+		DIR *d = opendir(sdir);
+		if (!d)
+			continue;
+		struct dirent *de;
+		while ((de = readdir(d)) != NULL) {
+			size_t nl = strlen(de->d_name);
+			if (nl < 5 || strcasecmp(de->d_name + nl - 4, ".bin") != 0)
+				continue;
+			char fp[600];
+			struct stat sb;
+			int fn = snprintf(fp, sizeof(fp), "%s/%s", sdir, de->d_name);
+			if (fn < 0 || (size_t)fn >= sizeof(fp))
+				continue;
+			if (stat(fp, &sb) == 0 && S_ISREG(sb.st_mode) &&
+			    (sb.st_size == 1028 || sb.st_size == 1024)) {
+				closedir(d);
+				return true;
+			}
+		}
+		closedir(d);
+	}
+	return false;
+}
+
 static bool find_bin_calib_file(const char *dir, bool want_epon, bool exact_only,
-				enum bin_chip_filter filt,
+				enum bin_chip_filter filt, bool is_override,
+				enum bob_bin_chip expected_chip,
 				char *out_path, size_t out_sz)
 {
 	static const char * const epon_cands[] = {
@@ -495,7 +653,8 @@ static bool find_bin_calib_file(const char *dir, bool want_epon, bool exact_only
 		size_t fsz = 0;
 		if (file_exists_nonempty(dir, first[i], out_path, out_sz, &fsz) &&
 		    (fsz == 1028U || fsz == 1024U) &&
-		    bin_file_matches_chip_filter(out_path, filt))
+		    bin_file_matches_chip_filter(out_path, filt) &&
+		    (!is_override || bin_file_override_ok(out_path, expected_chip)))
 			return true;
 	}
 	if (!exact_only) {
@@ -503,14 +662,16 @@ static bool find_bin_calib_file(const char *dir, bool want_epon, bool exact_only
 			size_t fsz = 0;
 			if (file_exists_nonempty(dir, second[i], out_path, out_sz, &fsz) &&
 			    (fsz == 1028U || fsz == 1024U) &&
-			    bin_file_matches_chip_filter(out_path, filt))
+			    bin_file_matches_chip_filter(out_path, filt) &&
+			    (!is_override || bin_file_override_ok(out_path, expected_chip)))
 				return true;
 		}
 		for (size_t i = 0; i < sizeof(generic_cands) / sizeof(generic_cands[0]); i++) {
 			size_t fsz = 0;
 			if (file_exists_nonempty(dir, generic_cands[i], out_path, out_sz, &fsz) &&
 			    (fsz == 1028U || fsz == 1024U) &&
-			    bin_file_matches_chip_filter(out_path, filt))
+			    bin_file_matches_chip_filter(out_path, filt) &&
+			    (!is_override || bin_file_override_ok(out_path, expected_chip)))
 				return true;
 		}
 	}
@@ -540,7 +701,8 @@ static bool find_bin_calib_file(const char *dir, bool want_epon, bool exact_only
 				continue;
 			if (stat(fp, &sb) == 0 && S_ISREG(sb.st_mode) &&
 			    (sb.st_size == 1028 || sb.st_size == 1024) &&
-			    bin_file_matches_chip_filter(fp, filt)) {
+			    bin_file_matches_chip_filter(fp, filt) &&
+			    (!is_override || bin_file_override_ok(fp, expected_chip))) {
 				if (str_contains_ci(de->d_name, pref_tag)) {
 					memcpy(out_path, fp, (size_t)fn + 1U);
 					closedir(d);
@@ -1598,27 +1760,48 @@ static bool find_bin_in_mounts(const struct calib_mount *mounts, size_t nmnts,
 			       bool want_epon, enum bin_chip_filter filt,
 			       struct calib_target *out)
 {
-	/* Pass 1: exact mode-matched *.bin across all mounts */
+	struct calib_target factory_tgt;
+	bool factory_found = false;
+	bool has_override = false;
+
+	memset(&factory_tgt, 0, sizeof(factory_tgt));
+	factory_tgt.mnt_idx = -1;
+
 	for (size_t m = 0; m < nmnts; m++) {
+		if (mounts[m].is_override)
+			has_override = true;
+	}
+
+	/* Locate factory MTD calibration first (used both as fallback and for same-model chip check) */
+	for (size_t m = 0; m < nmnts; m++) {
+		if (mounts[m].is_override)
+			continue;
 		if (find_bin_calib_file(mounts[m].dir, want_epon, true, filt,
-					out->src_path, sizeof(out->src_path))) {
-			out->kind = CALIB_TARGET_BIN;
-			out->mnt_idx = (int)m;
-			out->used_fallback = false;
-			return true;
+					false, BOB_CHIP_UNKNOWN,
+					factory_tgt.src_path, sizeof(factory_tgt.src_path))) {
+			factory_tgt.kind = CALIB_TARGET_BIN;
+			factory_tgt.mnt_idx = (int)m;
+			factory_tgt.used_fallback = false;
+			factory_found = true;
+			break;
 		}
 	}
-	/* Pass 2: cross-mode or generic *.bin fallback */
-	for (size_t m = 0; m < nmnts; m++) {
-		if (find_bin_calib_file(mounts[m].dir, want_epon, false, filt,
-					out->src_path, sizeof(out->src_path))) {
-			out->kind = CALIB_TARGET_BIN;
-			out->mnt_idx = (int)m;
-			out->used_fallback = true;
-			return true;
+	if (!factory_found) {
+		for (size_t m = 0; m < nmnts; m++) {
+			if (mounts[m].is_override)
+				continue;
+			if (find_bin_calib_file(mounts[m].dir, want_epon, false, filt,
+						false, BOB_CHIP_UNKNOWN,
+						factory_tgt.src_path, sizeof(factory_tgt.src_path))) {
+				factory_tgt.kind = CALIB_TARGET_BIN;
+				factory_tgt.mnt_idx = (int)m;
+				factory_tgt.used_fallback = true;
+				factory_found = true;
+				break;
+			}
 		}
 	}
-	if (filt == BIN_CHIP_ONLY_GN25L95 && nmnts > 0 && !zc_root_prefix()[0]) {
+	if (!factory_found && filt == BIN_CHIP_ONLY_GN25L95 && nmnts > 0 && !zc_root_prefix()[0]) {
 		static const char * const etc_fallbacks[] = {
 			"bob_GN25L95_gpon.bin",
 			"BOB_GN25L95_GPON_ZX279133_104.bin",
@@ -1626,15 +1809,51 @@ static bool find_bin_in_mounts(const struct calib_mount *mounts, size_t nmnts,
 		for (size_t i = 0; i < sizeof(etc_fallbacks) / sizeof(etc_fallbacks[0]); i++) {
 			size_t fsz = 0;
 			if (file_exists_nonempty("/etc", etc_fallbacks[i],
-						 out->src_path, sizeof(out->src_path), &fsz) &&
+						 factory_tgt.src_path, sizeof(factory_tgt.src_path), &fsz) &&
 			    (fsz == 1028U || fsz == 1024U) &&
-			    bin_file_matches_chip_filter(out->src_path, filt)) {
+			    bin_file_matches_chip_filter(factory_tgt.src_path, filt)) {
+				factory_tgt.kind = CALIB_TARGET_BIN;
+				factory_tgt.mnt_idx = 0;
+				factory_tgt.used_fallback = true;
+				factory_found = true;
+				break;
+			}
+		}
+	}
+
+	/* Prefer validated user-space override in /etc/zte-pon/bob/ over read-only factory MTD */
+	if (has_override) {
+		enum bob_bin_chip expected_chip = factory_found ?
+			bin_file_chip_family(factory_tgt.src_path) : BOB_CHIP_UNKNOWN;
+		for (size_t m = 0; m < nmnts; m++) {
+			if (!mounts[m].is_override)
+				continue;
+			if (find_bin_calib_file(mounts[m].dir, want_epon, true, filt,
+						true, expected_chip,
+						out->src_path, sizeof(out->src_path))) {
 				out->kind = CALIB_TARGET_BIN;
-				out->mnt_idx = 0;
+				out->mnt_idx = (int)m;
+				out->used_fallback = false;
+				return true;
+			}
+		}
+		for (size_t m = 0; m < nmnts; m++) {
+			if (!mounts[m].is_override)
+				continue;
+			if (find_bin_calib_file(mounts[m].dir, want_epon, false, filt,
+						true, expected_chip,
+						out->src_path, sizeof(out->src_path))) {
+				out->kind = CALIB_TARGET_BIN;
+				out->mnt_idx = (int)m;
 				out->used_fallback = true;
 				return true;
 			}
 		}
+	}
+
+	if (factory_found) {
+		*out = factory_tgt;
+		return true;
 	}
 	return false;
 }
@@ -1740,25 +1959,50 @@ static void mount_all_calib_sources(struct calib_mount mounts[MAX_CALIB_MOUNTS],
 				    size_t *nmnts_out)
 {
 	size_t nmnts = 0;
+	bool used_mock = false;
+	bool ovr_added = false;
+	const char *ovr_env = getenv("ZTE_CALIB_OVERRIDE_DIR");
 	const char *mock_dir = getenv("ZTE_CALIB_MOCK_DIR");
 	const char *mock_param = getenv("ZTE_CALIB_MOCK_PARAM_DIR");
 
 	memset(mounts, 0, sizeof(struct calib_mount) * MAX_CALIB_MOUNTS);
-	if (mock_dir && *mock_dir) {
+	if (ovr_env && *ovr_env && dir_has_any_bin_file(ovr_env)) {
+		snprintf(mounts[nmnts].dir, sizeof(mounts[nmnts].dir), "%s", ovr_env);
+		snprintf(mounts[nmnts].part_idx, sizeof(mounts[nmnts].part_idx), "override");
+		snprintf(mounts[nmnts].part_name, sizeof(mounts[nmnts].part_name), "etc-override");
+		mounts[nmnts].is_override = true;
+		nmnts++;
+		ovr_added = true;
+	}
+	if (mock_dir && *mock_dir && nmnts < MAX_CALIB_MOUNTS) {
 		snprintf(mounts[nmnts].dir, sizeof(mounts[nmnts].dir), "%s", mock_dir);
 		snprintf(mounts[nmnts].part_idx, sizeof(mounts[nmnts].part_idx), "mock0");
 		snprintf(mounts[nmnts].part_name, sizeof(mounts[nmnts].part_name), "GN25L95_datas");
 		nmnts++;
+		used_mock = true;
 	}
 	if (mock_param && *mock_param && nmnts < MAX_CALIB_MOUNTS) {
 		snprintf(mounts[nmnts].dir, sizeof(mounts[nmnts].dir), "%s", mock_param);
 		snprintf(mounts[nmnts].part_idx, sizeof(mounts[nmnts].part_idx), "mock1");
 		snprintf(mounts[nmnts].part_name, sizeof(mounts[nmnts].part_name), "parameter tags");
 		nmnts++;
+		used_mock = true;
 	}
-	if (nmnts > 0) {
+	if (used_mock) {
 		*nmnts_out = nmnts;
 		return;
+	}
+	if (!ovr_added && nmnts < MAX_CALIB_MOUNTS) {
+		char ovr_rel[256];
+		const char *ovr_path = zc_rel_path(ZTE_PON_BOB_OVERRIDE_DIR,
+						   ovr_rel, sizeof(ovr_rel));
+		if (dir_has_any_bin_file(ovr_path)) {
+			snprintf(mounts[nmnts].dir, sizeof(mounts[nmnts].dir), "%s", ovr_path);
+			snprintf(mounts[nmnts].part_idx, sizeof(mounts[nmnts].part_idx), "override");
+			snprintf(mounts[nmnts].part_name, sizeof(mounts[nmnts].part_name), "etc-override");
+			mounts[nmnts].is_override = true;
+			nmnts++;
+		}
 	}
 
 #ifdef __linux__
