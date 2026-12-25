@@ -570,21 +570,33 @@ static int link_restart(const char *iface)
 static int run_apply(const struct mtu_cfg *c, struct probe_result *r,
 		     unsigned int value, bool have_value)
 {
+	char iface[MAX_IFNAME];
 	unsigned int i;
 
-	if (!c->iface[0]) {
-		fprintf(stderr,
-			"zte-ip6-mtu: no logical interface configured in %s\n",
-			CFG_PATH);
-		return -1;
-	}
-	if (!name_valid(c->iface)) {
-		fprintf(stderr, "zte-ip6-mtu: unsafe configured iface name\n");
-		return -1;
+	/* --iface selects the target logical interface; only fall back to the
+	 * configured one when the caller did not pass an explicit interface. */
+	if (r->iface[0]) {
+		if (!name_valid(r->iface)) {
+			fprintf(stderr, "zte-ip6-mtu: invalid interface name\n");
+			return -1;
+		}
+		snprintf(iface, sizeof(iface), "%s", r->iface);
+	} else {
+		if (!c->iface[0]) {
+			fprintf(stderr,
+				"zte-ip6-mtu: no logical interface configured in %s\n",
+				CFG_PATH);
+			return -1;
+		}
+		if (!name_valid(c->iface)) {
+			fprintf(stderr, "zte-ip6-mtu: unsafe configured iface name\n");
+			return -1;
+		}
+		snprintf(iface, sizeof(iface), "%s", c->iface);
 	}
 
 	if (!have_value) {
-		if (run_probe(c, r, false) < 0)
+		if (run_probe(c, r, r->iface[0] != '\0') < 0)
 			return -1;
 		if (!r->measured) {
 			fprintf(stderr,
@@ -601,23 +613,35 @@ static int run_apply(const struct mtu_cfg *c, struct probe_result *r,
 		return -1;
 	}
 
-	if (uci_set_mtu(c->iface, value) != 0) {
+	if (uci_set_mtu(iface, value) != 0) {
 		fprintf(stderr, "zte-ip6-mtu: could not store the MTU\n");
 		return -1;
 	}
 
-	if (link_restart(c->iface) != 0)
+	if (link_restart(iface) != 0)
 		fprintf(stderr, "zte-ip6-mtu: the link did not restart cleanly\n");
 
-	for (i = 0; i < 40U; i++) {
-		unsigned int now = 0;
+	/* A UCI logical interface (e.g. "wan") is not necessarily a kernel
+	 * device (e.g. "pppoe-wan"); resolve the device to verify the MTU. */
+	char check_iface[MAX_IFNAME];
+	unsigned int now = 0;
 
+	if (r->iface[0] && iface_mtu(r->iface, &now) == 0 && now > 0U)
+		snprintf(check_iface, sizeof(check_iface), "%s", r->iface);
+	else if (r->iface[0] && !strcmp(r->iface, c->iface) &&
+		 find_wan_iface(check_iface, sizeof(check_iface)) == 0)
+		; /* configured logical WAN -> its kernel device (e.g. pppoe-wan) */
+	else
+		snprintf(check_iface, sizeof(check_iface), "%s",
+			 r->iface[0] ? r->iface : iface);
+
+	for (i = 0; i < 40U; i++) {
 		sleep(1);
-		if (r->iface[0] && iface_mtu(r->iface, &now) == 0 && now > 0U) {
+		if (iface_mtu(check_iface, &now) == 0 && now > 0U) {
 			r->current_mtu = now;
 			printf("applied=%u\n", value);
 			printf("kernel_mtu=%u\n", now);
-			printf("iface=%s\n", r->iface);
+			printf("iface=%s\n", check_iface);
 			return 0;
 		}
 	}
