@@ -621,22 +621,23 @@ static int run_apply(const struct mtu_cfg *c, struct probe_result *r,
 	if (link_restart(iface) != 0)
 		fprintf(stderr, "zte-ip6-mtu: the link did not restart cleanly\n");
 
-	/* A UCI logical interface (e.g. "wan") is not necessarily a kernel
-	 * device (e.g. "pppoe-wan"); resolve the device to verify the MTU. */
-	char check_iface[MAX_IFNAME];
-	unsigned int now = 0;
-
-	if (r->iface[0] && iface_mtu(r->iface, &now) == 0 && now > 0U)
-		snprintf(check_iface, sizeof(check_iface), "%s", r->iface);
-	else if (r->iface[0] && !strcmp(r->iface, c->iface) &&
-		 find_wan_iface(check_iface, sizeof(check_iface)) == 0)
-		; /* configured logical WAN -> its kernel device (e.g. pppoe-wan) */
-	else
-		snprintf(check_iface, sizeof(check_iface), "%s",
-			 r->iface[0] ? r->iface : iface);
-
 	for (i = 0; i < 40U; i++) {
+		/* A UCI logical interface (e.g. "wan") is not necessarily a
+		 * kernel device (e.g. "pppoe-wan"), and that device may come
+		 * back only after ifup: resolve it on every poll. */
+		char check_iface[MAX_IFNAME];
+		unsigned int now = 0;
+
 		sleep(1);
+		if (r->iface[0] && iface_mtu(r->iface, &now) == 0 && now > 0U)
+			snprintf(check_iface, sizeof(check_iface), "%s", r->iface);
+		else if (r->iface[0] && !strcmp(r->iface, c->iface) &&
+			 find_wan_iface(check_iface, sizeof(check_iface)) == 0)
+			; /* configured logical WAN -> its kernel device */
+		else
+			snprintf(check_iface, sizeof(check_iface), "%s",
+				 r->iface[0] ? r->iface : iface);
+
 		if (iface_mtu(check_iface, &now) == 0 && now > 0U) {
 			r->current_mtu = now;
 			printf("applied=%u\n", value);
