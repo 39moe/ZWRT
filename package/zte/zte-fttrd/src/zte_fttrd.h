@@ -527,6 +527,8 @@ struct fttr_onu {
 	uint8_t prov_resends;
 	bool prov_failed;	/* a request the service depends on was rejected */
 	bool mib_counts;	/* the ONU maintains its MIB data sync counter */
+	bool mib_check;		/* asked for its data GEM port, because the counter is 0 */
+	bool mib_zero_logged;	/* the answer to that is in the log */
 	uint8_t telemetry_turn;
 	bool omci_has_veip;
 	bool omci_tcont_seen;

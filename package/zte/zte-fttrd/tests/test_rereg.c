@@ -45,6 +45,8 @@ static struct slave {
 	bool noisy;		/* BIP errors, but every answer gets through */
 	uint16_t mute_me;	/* never answers requests for this ME */
 	uint8_t sync;		/* MIB data sync it reports */
+	uint8_t gem_res;	/* result of a Get on its GEM port */
+	unsigned int resets;	/* MIB resets */
 	unsigned int regs;
 	int64_t said_us;	/* last PLOAMu */
 } sl[2];
@@ -238,6 +240,10 @@ static ssize_t sim_send(int fd, const void *buf, size_t n, int flags)
 		} else {
 			f.content[3] = sl[i].sync;
 		}
+		if ((f.msg_type & 0x1fU) == 15U)
+			sl[i].resets++;
+		if ((f.msg_type & 0x1fU) == 9U && ntohs(f.me_class_be) == 268U)
+			f.content[0] = sl[i].gem_res;
 		f.msg_type = 0x20U | (f.msg_type & 0x1fU);
 		rxq[rxn++] = f;
 		break;
@@ -473,6 +479,40 @@ static void test_loss_over(void)
 	assert(sl[1].regs == 1U && sl[0].regs == 1U && !laser_restarts);
 }
 
+/* A slave that never counts its MIB data sync: provisioned once, unless its
+ * GEM port is gone. That one is provisioned again, but not for ever.
+ */
+static void test_no_sync_count(void)
+{
+	start(FTTR_LOID_LEGACY, 0);
+	sl[1].sync = 0;
+	run(600, false);
+	assert(ctx.onus[1].state == ONU_STATE_OMCI_SYNCED && sl[1].resets == 1U);
+	assert(ctx.onus[1].mib_zero_logged && !ctx.onus[1].prov_tries);
+	sl[1].gem_res = 2;		/* not supported: says nothing */
+	run(600, false);
+	assert(sl[1].resets == 1U);
+	sl[1].gem_res = 5;		/* unknown instance */
+	for (int i = 0; i < 600 && sl[1].resets == 1U; i++)
+		run(1, false);
+	assert(sl[1].resets == 2U);
+	sl[1].gem_res = 0;
+	run(600, false);
+	assert(ctx.onus[1].state == ONU_STATE_OMCI_SYNCED && sl[1].resets == 2U);
+	sl[1].gem_res = 5;
+	run(3600, false);
+	assert(sl[1].resets == 2U + FTTR_OMCI_MAX_TRIES);
+	/* One that does count is still repaired at once */
+	sl[1].gem_res = 0;
+	sl[1].sync = 1;
+	run(60, false);
+	sl[1].sync = 0;
+	run(10, false);
+	assert(sl[1].resets == 3U + FTTR_OMCI_MAX_TRIES);
+	assert(sl[1].regs == 1U && sl[0].regs == 1U && sl[0].resets == 1U && !laser_restarts);
+	printf("no MIB data sync count: passed\n");
+}
+
 /* What counts as a timed-out run of the LOID check */
 static void test_auth_timeouts(void)
 {
@@ -578,6 +618,7 @@ int main(void)
 	test_mute_me(12);
 	test_mute_me(3000);
 	test_loss_over();
+	test_no_sync_count();
 	test_auth_timeouts();
 	test_solo_omci_relock();
 	test_solo_omci_relock_bounds();
