@@ -453,9 +453,11 @@ int ops_cmd_policy_tick(int argc, char **argv)
 				char ids[OPS_RULE_BASE_MAX][32];
 				unsigned int hits[OPS_RULE_BASE_MAX];
 				size_t nb = 0;
+				bool have_base;
 
 				rules_ok = true;
 				rule_base_load(ids, hits, &nb);
+				have_base = (nb > 0U);
 				for (size_t i = 0; i < nrr && nw < OPS_AUTO_MAX; i++) {
 					char id[32], hex[13];
 					bool found = false;
@@ -474,6 +476,10 @@ int ops_cmd_policy_tick(int argc, char **argv)
 						if (isspace((unsigned char)id[k]))
 							id[k] = '_';
 					if (!id[0])
+						continue;
+					/* First tick after a start/enable: only record the
+					 * baseline, never enforce hits from before. */
+					if (!have_base)
 						continue;
 					base = rule_base_get(ids, hits, nb, id, &found);
 					if (rr[i].hits <= base &&

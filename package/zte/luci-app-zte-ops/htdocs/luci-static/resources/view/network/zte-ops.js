@@ -44,12 +44,12 @@ return view.extend({
 	runJson: function(args) {
 		return fs.exec(this.TOOL, args).then(function(res) {
 			var out = null;
-			if (res && res.code === 0) {
-				try { out = JSON.parse(res.stdout || '{}'); } catch (e) { out = null; }
-			}
-			if (!out)
-				return { ok: false, error: (res && (res.stderr || res.stdout)) ? String(res.stderr || res.stdout).trim() : _('command failed') };
-			return out;
+			try { out = JSON.parse((res && res.stdout) ? res.stdout : '{}'); } catch (e) { out = null; }
+			if (out && out.ok === true)
+				return out;
+			if (out && out.ok === false)
+				return { ok: false, error: out.error || ((res && (res.stderr || res.stdout)) ? String(res.stderr || res.stdout).trim() : '') || _('command failed') };
+			return { ok: false, error: (res && (res.stderr || res.stdout)) ? String(res.stderr || res.stdout).trim() : _('command failed') };
 		}).catch(function(err) {
 			return { ok: false, error: (err && err.message) ? err.message : String(err) };
 		});
