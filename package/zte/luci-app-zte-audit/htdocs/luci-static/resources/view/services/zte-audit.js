@@ -234,7 +234,7 @@ var SETTING_FIELDS = {
 	quic_budget_pps: { label: 'QUIC 解密速率预算 (包/秒)', min: 100, max: 20000, hint: '100–20000，达到预算后暂停 QUIC 首包解密并计入预算跳过。' },
 	dedup_window_sec: { label: '并发连接聚合时间窗 (秒)', min: 0, max: 120, hint: '0 表示不合并；大于 0 时把时间窗内同终端同目标的记录合并计数。' },
 	max_records: { label: '内存保留聚合记录上限', min: 128, max: 4096, hint: '128–4096，环形缓冲上限，降低可减少内存占用。' },
-	persist_interval_sec: { label: '持久化快照写入间隔 (秒)', min: 60, max: 86400, hint: '60–86400，仅在开启持久化时按周期写入 ≤96 KiB 快照。' },
+	persist_interval_sec: { label: '闪存快照镜像间隔 (秒)', min: 60, max: 86400, hint: '60–86400；运行数据保存在 /tmp/run/zte-audit（内存），仅在开启持久化后按此周期低频镜像到 /etc/zte-audit（≤96 KiB）。' },
 	alert_silence_sec: { label: '告警静默窗口 (秒)', min: 30, max: 3600, hint: '30–3600；同一规则在此窗口内只向 Syslog/Webhook 外发一次，防止告警风暴。' },
 	export_max_lines: { label: '单次导出最大行数', min: 1, max: 512, hint: '1–512，限制 JSONL 导出 RPC 的单次返回规模，避免大包阻塞 ubus。' },
 	syslog_port: { label: 'Syslog UDP 端口', min: 1, max: 65535, hint: '默认 514；服务端需为数字 IP（IPv4/IPv6），不需要域名解析。' }
@@ -3048,7 +3048,7 @@ return view.extend({
 			alerts.push({
 				level: 'error',
 				title: '持久化快照写入失败',
-				detail: '累计失败 ' + fmtNum(st.persist_errors) + ' 次，请检查 /etc/zte-audit 存储空间与权限。',
+				detail: '累计失败 ' + fmtNum(st.persist_errors) + ' 次，请检查 /tmp/run/zte-audit 与 /etc/zte-audit 的存储空间与权限。',
 				actionLabel: '查看日志',
 				action: L.bind(function() { this.switchTab('rules'); }, this)
 			});
@@ -3557,7 +3557,7 @@ return view.extend({
 					E('tbody', {}, statsRows)
 				])
 			]),
-			E('div', { 'class': 'zaudit-hint' }, '规则在守护进程启动或重载时编译；无效规则会保留在配置中并在上方标出错误，不参与命中统计。开启持久化时，命中统计写入 /etc/zte-audit/rules.zba，重启后按规则 ID 恢复。')
+			E('div', { 'class': 'zaudit-hint' }, '规则在守护进程启动或重载时编译；无效规则会保留在配置中并在上方标出错误，不参与命中统计。命中统计写入 /tmp/run/zte-audit/rules.zba；开启持久化时镜像到 /etc/zte-audit，重启后按规则 ID 恢复。')
 		]);
 	},
 
@@ -4980,7 +4980,7 @@ return view.extend({
 				]),
 				E('div', { 'class': 'zaudit-setting-group' }, [
 					E('div', { 'class': 'zaudit-setting-group-title' }, '断电安全持久化'),
-					toggleField('persist', '开启断电安全持久化', '重启后恢复最近聚合记录、去重计数与最近操作日志（各快照容量有硬上限）；告警历史与确认记录独立留存。默认关闭以保持最低写入与内存占用。'),
+					toggleField('persist', '开启闪存持久化（默认关闭）', '运行数据（告警、操作日志、Webhook 重试队列、聚合快照）始终保存在 /tmp/run/zte-audit 内存目录；开启后按镜像间隔低频同步到 /etc/zte-audit，重启后可恢复（各快照容量有硬上限）。默认关闭以避免 SPI-NAND 写入磨损。'),
 					intervalWrap,
 					buildField('alert_archive_max'),
 					archiveWrap

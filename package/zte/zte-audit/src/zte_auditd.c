@@ -46,11 +46,18 @@ static_assert(sizeof(struct zte_npu_audit_op_req) == 128,
 	      "struct zte_npu_audit_op_req must be 128 bytes");
 
 #define ZAUDIT_UCI_PATH		"/etc/config/zte_audit"
-#define ZAUDIT_PERSIST_DIR	"/etc/zte-audit"
-#define ZAUDIT_PERSIST_FILE	"/etc/zte-audit/audit.zba"
-#define ZAUDIT_PERSIST_TMP	"/etc/zte-audit/.audit.zba.tmp"
-#define ZAUDIT_RULE_STATS_FILE	"/etc/zte-audit/rules.zba"
-#define ZAUDIT_RULE_STATS_TMP	"/etc/zte-audit/.rules.zba.tmp"
+/*
+ * Live state lives in tmpfs: alerts, log ring, webhook retry queue, the
+ * history snapshot and rule counters are rewritten on every transition, so
+ * they must never touch the SPI-NAND overlay.  ZAUDIT_FLASH_DIR is only
+ * used by the opt-in low-frequency checkpoint (UCI "persist").
+ */
+#define ZAUDIT_PERSIST_DIR	"/tmp/run/zte-audit"
+#define ZAUDIT_FLASH_DIR	"/etc/zte-audit"
+#define ZAUDIT_PERSIST_FILE	"/tmp/run/zte-audit/audit.zba"
+#define ZAUDIT_PERSIST_TMP	"/tmp/run/zte-audit/.audit.zba.tmp"
+#define ZAUDIT_RULE_STATS_FILE	"/tmp/run/zte-audit/rules.zba"
+#define ZAUDIT_RULE_STATS_TMP	"/tmp/run/zte-audit/.rules.zba.tmp"
 #define ZAUDIT_RULE_STATS_MAGIC	0x3152425aU /* "ZBR1" */
 #define ZAUDIT_RULE_STATS_VERSION 1U
 #define ZAUDIT_SUMMARY_BUCKETS	24U
@@ -76,8 +83,8 @@ static_assert(sizeof(struct zte_npu_audit_op_req) == 128,
 
 #define ZAUDIT_EXPORT_MAX_LINES	512U
 #define ZAUDIT_EXPORT_LINE_LEN	512U
-#define ZAUDIT_ALERT_FILE	"/etc/zte-audit/alerts.zba"
-#define ZAUDIT_ALERT_TMP	"/etc/zte-audit/.alerts.zba.tmp"
+#define ZAUDIT_ALERT_FILE	"/tmp/run/zte-audit/alerts.zba"
+#define ZAUDIT_ALERT_TMP	"/tmp/run/zte-audit/.alerts.zba.tmp"
 #define ZAUDIT_ALERT_MAGIC	0x31414c5aU /* "ZLA1" */
 #define ZAUDIT_ALERT_VERSION	2U
 #define ZAUDIT_ALERT_ARCHIVE_MAX 4U
@@ -87,14 +94,14 @@ static_assert(sizeof(struct zte_npu_audit_op_req) == 128,
 #define ZAUDIT_ALERT_MSG_LEN	160U
 #define ZAUDIT_ALERT_ACTOR_LEN	32U
 #define ZAUDIT_ALERT_HEALTH_SLOTS	4U
-#define ZAUDIT_LOG_STORE_FILE	"/etc/zte-audit/logs.zba"
-#define ZAUDIT_LOG_STORE_TMP	"/etc/zte-audit/.logs.zba.tmp"
+#define ZAUDIT_LOG_STORE_FILE	"/tmp/run/zte-audit/logs.zba"
+#define ZAUDIT_LOG_STORE_TMP	"/tmp/run/zte-audit/.logs.zba.tmp"
 #define ZAUDIT_LOG_STORE_MAGIC	0x314c4c5aU /* "ZLL1" */
 #define ZAUDIT_LOG_STORE_VERSION 1U
 #define ZAUDIT_WEBHOOK_QUEUE_MAX	4U
 #define ZAUDIT_WEBHOOK_PAYLOAD_LEN	1536U
-#define ZAUDIT_WEBHOOK_STORE_FILE	"/etc/zte-audit/webhook.zba"
-#define ZAUDIT_WEBHOOK_STORE_TMP	"/etc/zte-audit/.webhook.zba.tmp"
+#define ZAUDIT_WEBHOOK_STORE_FILE	"/tmp/run/zte-audit/webhook.zba"
+#define ZAUDIT_WEBHOOK_STORE_TMP	"/tmp/run/zte-audit/.webhook.zba.tmp"
 #define ZAUDIT_WEBHOOK_STORE_MAGIC	0x31484c5aU /* "ZLH1" */
 #define ZAUDIT_WEBHOOK_STORE_VERSION 1U
 #define ZAUDIT_METRICS_MAX_BYTES 16384U
@@ -624,8 +631,7 @@ static void zaudit_admin_log(const char *op, const char *fmt, ...)
 
 		g_logs[idx].kind = 1U;
 	}
-	if (g_cfg.persist)
-		(void)zaudit_log_store_save();
+	(void)zaudit_log_store_save();
 }
 
 /* Admin operation audit trail with an explicit actor identity. */
@@ -663,8 +669,7 @@ static void zaudit_admin_log_actor(const char *actor, const char *op,
 
 		g_logs[idx].kind = 1U;
 	}
-	if (g_cfg.persist)
-		(void)zaudit_log_store_save();
+	(void)zaudit_log_store_save();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1054,8 +1059,6 @@ static bool zaudit_log_store_save(void)
 	uint32_t crc_state = 0xffffffffU;
 	int fd, dir_fd;
 
-	if (!g_cfg.persist)
-		return false;
 	if (mkdir(ZAUDIT_PERSIST_DIR, 0700) != 0 && errno != EEXIST) {
 		g_log_store_errors++;
 		return false;
@@ -1123,8 +1126,6 @@ static void zaudit_log_store_load(void)
 	uint32_t crc_state = 0xffffffffU;
 	int fd;
 
-	if (!g_cfg.persist)
-		return;
 	fd = open(ZAUDIT_LOG_STORE_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
 	if (fd < 0)
 		return;
@@ -3591,8 +3592,6 @@ static void zaudit_rule_stats_load(void)
 	uint32_t crc_state = 0xffffffffU, restored = 0;
 	int fd;
 
-	if (!g_cfg.persist)
-		return;
 	fd = open(ZAUDIT_RULE_STATS_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
 	if (fd < 0)
 		return;
@@ -3672,7 +3671,7 @@ static void zaudit_persist_save(void)
 	uint32_t to_save, start_off, crc_state = 0xffffffffU;
 	int fd, dir_fd;
 
-	if (!g_cfg.persist || !g_dirty)
+	if (!g_dirty)
 		return;
 
 	if (mkdir(ZAUDIT_PERSIST_DIR, 0700) != 0 && errno != EEXIST) {
@@ -3780,8 +3779,6 @@ static void zaudit_persist_load(void)
 	int fd;
 
 	g_persist_loaded = false;
-	if (!g_cfg.persist)
-		return;
 	fd = open(ZAUDIT_PERSIST_FILE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
 	if (fd < 0) {
 		if (errno != ENOENT)
@@ -3878,6 +3875,116 @@ static void zaudit_persist_load(void)
 	g_dirty = false;
 }
 
+/*
+ * Opt-in flash checkpoint.  Live stores stay in tmpfs; when UCI
+ * "persist" is on, the bounded stores are mirrored to /etc/zte-audit
+ * from the low-frequency timer only, so a reboot restores them without
+ * putting a synchronous write on the SPI-NAND overlay for every event.
+ */
+static const char *const g_zaudit_flash_files[] = {
+	"audit.zba", "rules.zba", "alerts.zba",
+	"alerts.1.zba", "alerts.2.zba", "alerts.3.zba", "alerts.4.zba",
+	"logs.zba", "webhook.zba",
+};
+
+static bool zaudit_flash_mirror_file(const char *from_dir,
+				     const char *to_dir, const char *name)
+{
+	char src[160], dst[160], tmp[180], buf[512];
+	ssize_t n;
+	int in, out;
+	bool ok = false;
+
+	snprintf(src, sizeof(src), "%s/%s", from_dir, name);
+	snprintf(dst, sizeof(dst), "%s/%s", to_dir, name);
+	snprintf(tmp, sizeof(tmp), "%s/.%s.tmp", to_dir, name);
+
+	in = open(src, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (in < 0)
+		return false;
+	out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (out < 0) {
+		close(in);
+		return false;
+	}
+	while ((n = read(in, buf, sizeof(buf))) > 0) {
+		if (!zaudit_write_full(out, buf, (size_t)n)) {
+			n = -1;
+			break;
+		}
+	}
+	if (n == 0 && fsync(out) == 0) {
+		close(out);
+		if (rename(tmp, dst) == 0)
+			ok = true;
+	} else {
+		close(out);
+	}
+	if (!ok)
+		(void)unlink(tmp);
+	close(in);
+	return ok;
+}
+
+static void zaudit_flash_checkpoint(void)
+{
+	size_t i;
+
+	if (!g_cfg.persist)
+		return;
+	if (mkdir(ZAUDIT_FLASH_DIR, 0700) != 0 && errno != EEXIST)
+		return;
+	for (i = 0; i < sizeof(g_zaudit_flash_files) /
+				sizeof(g_zaudit_flash_files[0]); i++) {
+		const char *name = g_zaudit_flash_files[i];
+		char src[160], dst[160];
+		struct stat ss, ds;
+
+		snprintf(src, sizeof(src), "%s/%s", ZAUDIT_PERSIST_DIR, name);
+		snprintf(dst, sizeof(dst), "%s/%s", ZAUDIT_FLASH_DIR, name);
+		if (stat(src, &ss) != 0)
+			continue;
+		/* Only rewrite stores that changed since the last checkpoint:
+		 * the mirror copy is stamped after the source, so a destination
+		 * that is not older than the source and has the same size is a
+		 * no-op. */
+		if (stat(dst, &ds) == 0 && ds.st_size == ss.st_size &&
+		    (ds.st_mtim.tv_sec > ss.st_mtim.tv_sec ||
+		     (ds.st_mtim.tv_sec == ss.st_mtim.tv_sec &&
+		      ds.st_mtim.tv_nsec >= ss.st_mtim.tv_nsec)))
+			continue;
+		(void)zaudit_flash_mirror_file(ZAUDIT_PERSIST_DIR,
+					       ZAUDIT_FLASH_DIR, name);
+	}
+}
+
+static void zaudit_flash_restore(void)
+{
+	size_t i;
+
+	if (!g_cfg.persist)
+		return;
+	if (mkdir(ZAUDIT_PERSIST_DIR, 0700) != 0 && errno != EEXIST)
+		return;
+	for (i = 0; i < sizeof(g_zaudit_flash_files) /
+				sizeof(g_zaudit_flash_files[0]); i++) {
+		char src[160], dst[160];
+		struct stat st;
+
+		snprintf(src, sizeof(src), "%s/%s", ZAUDIT_FLASH_DIR,
+			 g_zaudit_flash_files[i]);
+		snprintf(dst, sizeof(dst), "%s/%s", ZAUDIT_PERSIST_DIR,
+			 g_zaudit_flash_files[i]);
+		if (stat(dst, &st) == 0)
+			continue;
+		if (stat(src, &st) != 0)
+			continue;
+		(void)zaudit_flash_mirror_file(ZAUDIT_FLASH_DIR,
+					       ZAUDIT_PERSIST_DIR,
+					       g_zaudit_flash_files[i]);
+	}
+}
+
 static void zaudit_persist_timer_cb(struct uloop_timeout *t)
 {
 	zaudit_persist_save();
@@ -3885,7 +3992,8 @@ static void zaudit_persist_timer_cb(struct uloop_timeout *t)
 		(void)zaudit_log_store_save();
 	if (g_alert_dirty)
 		(void)zaudit_alert_store_save();
-	if (g_cfg.enabled && g_cfg.persist)
+	zaudit_flash_checkpoint();
+	if (g_cfg.enabled)
 		uloop_timeout_set(t, (int)(g_cfg.persist_interval_sec * 1000U));
 }
 
@@ -5032,11 +5140,8 @@ static int zaudit_ubus_reload(struct ubus_context *ctx,
 			else
 				zaudit_drain_kernel(g_ctl_ufd.fd);
 		}
-		if (g_cfg.persist)
-			uloop_timeout_set(&g_persist_timer,
-					  (int)(g_cfg.persist_interval_sec * 1000U));
-		else
-			uloop_timeout_cancel(&g_persist_timer);
+		uloop_timeout_set(&g_persist_timer,
+				  (int)(g_cfg.persist_interval_sec * 1000U));
 	}
 	g_last_reload_ts = (uint64_t)time(NULL);
 	if (kerr)
@@ -6328,6 +6433,7 @@ int main(int argc, char **argv)
 		return zaudit_cli_disable();
 
 	zaudit_refresh_leases();
+	zaudit_flash_restore();
 	zaudit_persist_load();
 	zaudit_rule_stats_load();
 	zaudit_log_store_load();
@@ -6389,9 +6495,8 @@ int main(int argc, char **argv)
 	uloop_fd_add(&g_ctl_ufd, ULOOP_READ);
 
 	g_persist_timer.cb = zaudit_persist_timer_cb;
-	if (g_cfg.persist)
-		uloop_timeout_set(&g_persist_timer,
-				  (int)(g_cfg.persist_interval_sec * 1000U));
+	uloop_timeout_set(&g_persist_timer,
+			  (int)(g_cfg.persist_interval_sec * 1000U));
 
 	g_ubus_conn.cb = zaudit_ubus_connect_cb;
 	ubus_auto_connect(&g_ubus_conn);
@@ -6404,6 +6509,7 @@ int main(int argc, char **argv)
 		(void)zaudit_log_store_save();
 	if (g_alert_dirty)
 		(void)zaudit_alert_store_save();
+	zaudit_flash_checkpoint();
 	(void)zaudit_apply_kernel_cfg(g_ctl_ufd.fd, true);
 
 	ubus_auto_shutdown(&g_ubus_conn);

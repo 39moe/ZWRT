@@ -72,12 +72,6 @@
 				]
 			},
 			"file": {
-				"/etc/init.d/zte-audit": [
-					"exec"
-				],
-				"/etc/init.d/zte-audit *": [
-					"exec"
-				],
 				"/etc/init.d/zte-audit reload": [
 					"exec"
 				],
