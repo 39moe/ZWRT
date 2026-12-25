@@ -520,6 +520,7 @@
  *    framework1 + plugin_data), ubi0:rootfs + ubi0:rootfs_data.
  *  - the last 4 MiB (0x1fc00000..) is the NAND BBT area and is not mapped.
  */
+#ifndef G100_FLASH_256M
 &spifc {
 	spi-max-frequency = <50000000>;
 	status = "okay";
@@ -592,6 +593,7 @@
 		};
 	};
 };
+#endif /* G100_FLASH_256M */
 
 &woe {
 	memory-region = <&woe_ddr_reserved>;

@@ -16,10 +16,10 @@
 #   - Standard OpenWrt NAND/UBI boards (e.g. ZTE ZXHN F7005MV3 / G7615AV5 with raw
 #     `kernel` MTD + shared `ubi` dynamic `rootfs` & `rootfs_data` volumes):
 #     upstream sysupgrade-tar via /lib/upgrade/nand.sh (`nand_do_upgrade`).
-#   - ZTE G100S/G100P-17N3 512M (zte,g100s-17n3): same raw `kernel` + shared
-#     `ubi`, but only sysupgrade-tar images are accepted, the layout is
-#     checked, UBI is written first and the kernel last with a read-back
-#     check, and a half-written flash is never rebooted.
+#   - ZTE ZXEN G100S/G100P-17N3 (512M and 256M, selected by MTD geometry):
+#     same raw `kernel` + shared `ubi`, but only sysupgrade-tar images are
+#     accepted, the layout is checked, UBI is written first and the kernel
+#     last with a read-back check, and a half-written flash is never rebooted.
 #   - Dual-UBI Syzygy boards (e.g. ZX279132 ZTE ZXHN G7615 `prod-single-104`
 #     with `kernel` MTD + single-volume `rootfs` UBI + dedicated `rootfs_data`
 #     UBI): atomic pre-verified `kernel` FIT + `rootfs` UBI (`UBI#` or `hsqs`)
@@ -1094,13 +1094,37 @@ zte_mtd_is_writeable() {
 	[ -n "$flags" ] && [ $(( flags & 0x400 )) -ne 0 ]
 }
 
-# ZTE G100S/G100P-17N3 (512M): raw FIT "kernel" (16 MiB @ 0x1c00000, U-Boot
-# reads 0xf00000 bytes) + shared "ubi" (464 MiB @ 0x2c00000). Same layout,
-# board name and compat 2.0 as the Heroicus 464 MiB builds. The flash write
-# order follows the Heroicus fork (GPL-2.0-only): UBI first, kernel last.
-ZTE_G100_BOARD_DIR="sysupgrade-zte_g100s-17n3"
+# ZTE ZXEN G100S/G100P-17N3: raw FIT "kernel" (16 MiB) + shared "ubi".
+# The layout is selected by its MTD geometry, not by a board-name list:
+#   512M: kernel @0x1c00000 + 464 MiB ubi @0x2c00000 (Heroicus 464 MiB
+#         layout, same board name and compat 2.0 as the fork)
+#   256M: kernel @0x1700000 + 213 MiB ubi @0x2700000 (compat 1.0)
+# U-Boot reads 0xf00000 bytes of the kernel partition. The write order
+# follows the Heroicus fork (GPL-2.0-only): UBI first, kernel last.
+ZTE_G100_BOARD_DIR=""
 ZTE_G100_KERNEL_MAX=$((0xf00000))
 ZTE_G100_KTMP="/tmp/zte-g100-kernel.itb"
+
+# Print 512 or 256 for a known G100 geometry, nothing otherwise.
+zte_g100_layout_kind() {
+	local k="$1" u="$2" ksize kofs usize uofs v
+
+	[ -n "$k" ] && [ -n "$u" ] || return 1
+	ksize="$(cat "/sys/class/mtd/mtd${k}/size" 2>/dev/null)"
+	kofs="$(cat "/sys/class/mtd/mtd${k}/offset" 2>/dev/null)"
+	usize="$(cat "/sys/class/mtd/mtd${u}/size" 2>/dev/null)"
+	uofs="$(cat "/sys/class/mtd/mtd${u}/offset" 2>/dev/null)"
+
+	for v in "$k" "$u" "$ksize" "$kofs" "$usize" "$uofs"; do
+		case "$v" in ""|*[!0-9]*) return 1 ;; esac
+	done
+
+	case "$(printf '%x:%x:%x:%x' "$ksize" "$kofs" "$usize" "$uofs")" in
+	1000000:1c00000:1d000000:2c00000) echo 512 ;;
+	1000000:1700000:d500000:2700000) echo 256 ;;
+	*) return 1 ;;
+	esac
+}
 
 # Find a partition by name and check its size, offset and write flag.
 # Sets ZTE_G100_IDX.
@@ -1145,13 +1169,31 @@ zte_g100_check_part() {
 
 # Sets ZTE_G100_KMTD and ZTE_G100_UMTD.
 zte_g100_check_layout() {
+	local k u kind
+
 	ZTE_G100_KMTD=""
 	ZTE_G100_UMTD=""
 
-	zte_g100_check_part kernel 0x1000000 0x1c00000 || return 1
-	ZTE_G100_KMTD="$ZTE_G100_IDX"
-	zte_g100_check_part ubi 0x1d000000 0x2c00000 || return 1
-	ZTE_G100_UMTD="$ZTE_G100_IDX"
+	k="$(find_mtd_index kernel)"
+	u="$(find_mtd_index ubi)"
+	kind="$(zte_g100_layout_kind "$k" "$u")" || return 1
+
+	case "$kind" in
+	512)
+		zte_g100_check_part kernel 0x1000000 0x1c00000 || return 1
+		ZTE_G100_KMTD="$ZTE_G100_IDX"
+		zte_g100_check_part ubi 0x1d000000 0x2c00000 || return 1
+		ZTE_G100_UMTD="$ZTE_G100_IDX"
+		;;
+	256)
+		zte_g100_check_part kernel 0x1000000 0x1700000 || return 1
+		ZTE_G100_KMTD="$ZTE_G100_IDX"
+		zte_g100_check_part ubi 0xd500000 0x2700000 || return 1
+		ZTE_G100_UMTD="$ZTE_G100_IDX"
+		;;
+	esac
+
+	ZTE_G100_BOARD_DIR="sysupgrade-$(zte_board_name | tr ',' '_')"
 }
 
 # Static checks of the image; nothing is written. Bare FIT/UBI/UBIFS images
@@ -1162,7 +1204,7 @@ zte_g100_check_image() {
 	local cmd ftype ksz ktype rsz rtype
 
 	zte_g100_check_layout || {
-		v "G100: flash layout is not the 464 MiB kernel+ubi layout; refusing"
+		v "G100: flash layout is not a supported G100 kernel+ubi layout; refusing"
 		return 1
 	}
 
@@ -1180,7 +1222,7 @@ zte_g100_check_image() {
 		return 1
 	fi
 
-	nand_do_platform_check "zte,g100s-17n3" "$img" || return 1
+	nand_do_platform_check "$(zte_board_name)" "$img" || return 1
 
 	ktype="$(identify_tar "$img" "$cmd" "$ZTE_G100_BOARD_DIR/kernel")"
 	if [ "$ktype" != "fit" ]; then
@@ -1498,10 +1540,6 @@ zte_pure_ubi_check_image() {
 platform_check_image() {
 	local k1 k ubi rfs rdata
 	case "$(zte_board_name)" in
-		zte,g100s-17n3)
-			# 74: broken, not even -F may flash it (would brick).
-			zte_g100_check_image "$1" || return 74
-			;;
 		zte,zx279133-sr1010)
 			zte-fwslot check "$1"
 			;;
@@ -1535,6 +1573,11 @@ platform_check_image() {
 				fi
 			elif [ -n "$(find_mtd_index kernel)" ] && [ -n "$ubi" ]; then
 				k="$(find_mtd_index kernel)"
+				if [ -n "$(zte_g100_layout_kind "$k" "$ubi")" ]; then
+					# 74: broken, not even -F may flash it (would brick).
+					zte_g100_check_image "$1" || return 74
+					return 0
+				fi
 				if ! zte_mtd_is_writeable "$k" || ! zte_mtd_is_writeable "$ubi"; then
 					v "flash upgrade disabled: target MTD partition is read-only"
 					return 1
@@ -1570,11 +1613,6 @@ platform_check_image() {
 platform_do_upgrade() {
 	local k1 k ubi rfs rdata
 	case "$(zte_board_name)" in
-		zte,g100s-17n3)
-			# Returns only if the flash was not touched; reboots itself
-			# on success and never reboots a half-written flash.
-			zte_g100_do_upgrade "$1"
-			;;
 		zte,zx279133-sr1010)
 			zte-fwslot flash "$1" || {
 				v "firmware flash failed; the running slot is unchanged"
@@ -1638,6 +1676,12 @@ platform_do_upgrade() {
 				fi
 			elif [ -n "$(find_mtd_index kernel)" ] && [ -n "$ubi" ]; then
 				k="$(find_mtd_index kernel)"
+				if [ -n "$(zte_g100_layout_kind "$k" "$ubi")" ]; then
+					# Returns only if the flash was not touched; reboots itself
+					# on success and never reboots a half-written flash.
+					zte_g100_do_upgrade "$1"
+					return
+				fi
 				if ! zte_mtd_is_writeable "$k" || ! zte_mtd_is_writeable "$ubi"; then
 					v "flash upgrade disabled: target MTD partition is read-only"
 					return 1
