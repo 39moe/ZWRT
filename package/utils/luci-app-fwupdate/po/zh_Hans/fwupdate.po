@@ -57,6 +57,22 @@ msgstr "正在校验 SHA-256…"
 msgid "Checking the image…"
 msgstr "正在检查镜像…"
 
+#: htdocs/luci-static/resources/view/system/fwupdate.js:205
+msgid "Device model"
+msgstr "设备机型"
+
+#: htdocs/luci-static/resources/view/system/fwupdate.js:278
+msgid "Device model keyword"
+msgstr "机型匹配关键词"
+
+#: htdocs/luci-static/resources/view/system/fwupdate.js:279
+msgid ""
+"Only firmware images whose name contains this keyword are considered. Leave "
+"empty to auto-detect from /tmp/sysinfo/board_name and /tmp/sysinfo/model."
+msgstr ""
+"仅考虑文件名包含该关键词的固件镜像。留空时根据 /tmp/sysinfo/board_name 和 "
+"/tmp/sysinfo/model 自动识别。"
+
 #: htdocs/luci-static/resources/view/status/include/05_fwupdate.js:69
 #: htdocs/luci-static/resources/view/system/fwupdate.js:234
 msgid "Do not remind me of this version"

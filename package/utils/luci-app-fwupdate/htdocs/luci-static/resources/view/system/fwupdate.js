@@ -53,6 +53,9 @@ function formatTime(t) {
 function updateText(st) {
 	var img = st.release && st.release.image;
 
+	if (st.notice)
+		return st.notice;
+
 	switch (st.update) {
 	case 'available':
 		return _('A newer firmware is available: %s.').format(img.parsed.revision);
@@ -201,6 +204,7 @@ return view.extend({
 		var fw = st.firmware || {};
 		var rows = [
 			[ _('Running firmware'), fw.description || fw.revision || '–' ],
+			[ _('Device model'), st.model || '–' ],
 			[ _('Last check'), st.checked ? formatTime(st.checked) : _('never') ]
 		];
 
@@ -272,6 +276,10 @@ return view.extend({
 			_('Check once a day. When this is off, the router only checks when you press "Check now".'));
 		o.default = '1';
 		o.rmempty = false;
+
+		o = s.option(form.Value, 'device_match', _('Device model keyword'),
+			_('Only firmware images whose name contains this keyword are considered. Leave empty to auto-detect from /tmp/sysinfo/board_name and /tmp/sysinfo/model.'));
+		o.placeholder = data[0].model || '–';
 
 		o = s.option(form.Value, 'repo', _('GitHub repository'));
 		o.placeholder = 'cnjn/immortalwrt';

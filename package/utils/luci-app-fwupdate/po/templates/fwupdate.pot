@@ -48,6 +48,20 @@ msgstr ""
 msgid "Checking the image…"
 msgstr ""
 
+#: htdocs/luci-static/resources/view/system/fwupdate.js:205
+msgid "Device model"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/system/fwupdate.js:278
+msgid "Device model keyword"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/system/fwupdate.js:279
+msgid ""
+"Only firmware images whose name contains this keyword are considered. Leave "
+"empty to auto-detect from /tmp/sysinfo/board_name and /tmp/sysinfo/model."
+msgstr ""
+
 #: htdocs/luci-static/resources/view/status/include/05_fwupdate.js:69
 #: htdocs/luci-static/resources/view/system/fwupdate.js:234
 msgid "Do not remind me of this version"
