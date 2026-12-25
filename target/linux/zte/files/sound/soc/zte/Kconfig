@@ -2,7 +2,7 @@
 
 config SND_SOC_ZX279133_TDM
 	tristate "ZTE ZX279133 telephony TDM controller"
-	depends on ARCH_ZTE || COMPILE_TEST
+	depends on ARM64 || COMPILE_TEST
 	depends on OF && COMMON_CLK && RESET_CONTROLLER && HAS_DMA
 	select MFD_SYSCON
 	select REGMAP_MMIO
