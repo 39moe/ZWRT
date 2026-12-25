@@ -40,6 +40,9 @@ msgstr ""
 msgid "Sync with NPU, mux 6"
 msgstr ""
 
+msgid "Sync with NPU, mux 6 · hangs some devices"
+msgstr ""
+
 msgid "Half NPU, mux 4"
 msgstr ""
 
@@ -49,7 +52,7 @@ msgstr ""
 msgid "Stock (688 / 688 / 416)"
 msgstr ""
 
-msgid "CCI+SEC Sweet Spot (800 / 800 / 500)"
+msgid "Moderate NPU (800 / 500 / 500)"
 msgstr ""
 
 msgid "High-Margin NPU (1000 / 500 / 500)"
@@ -70,7 +73,7 @@ msgstr ""
 msgid "CCI Bus Frequency (Independent Mux)"
 msgstr ""
 
-msgid "Independent TOPCRM mux. 500 MHz (mux 7) is completely decoupled from NPU. Options exceeding the 800 MHz safe ceiling (825 MHz physical wall) are automatically filtered out."
+msgid "Independent TOPCRM mux. Auto keeps CCI at or below 688 MHz (using 500 MHz at 750..1000 MHz NPU because 750/800 MHz CCI hangs some silicon). Sync up to 800 MHz remains available manually; above 800 MHz is filtered out."
 msgstr ""
 
 msgid "NPPT / WOE1 / PON USCH Frequency"
@@ -265,7 +268,7 @@ msgstr ""
 msgid "750 MHz (+9% · SE/TM 375 MHz)"
 msgstr ""
 
-msgid "800 MHz (+16% · CCI 800M sweet spot · SE/TM 400 MHz)"
+msgid "800 MHz (+16% · SE/TM 400 MHz)"
 msgstr ""
 
 msgid "900 MHz (+31% · SE/TM 450 MHz)"

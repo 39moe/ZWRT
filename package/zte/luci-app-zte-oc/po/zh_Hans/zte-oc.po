@@ -42,6 +42,9 @@ msgstr "低功耗独立通道 mux 5"
 msgid "Sync with NPU, mux 6"
 msgstr "与 NPU 同频 mux 6"
 
+msgid "Sync with NPU, mux 6 · hangs some devices"
+msgstr "与 NPU 同频 mux 6 · 部分设备会卡死"
+
 msgid "Half NPU, mux 4"
 msgstr "NPU 半频 mux 4"
 
@@ -51,8 +54,8 @@ msgstr "真机实测推荐预设"
 msgid "Stock (688 / 688 / 416)"
 msgstr "原厂默认 (688 / 688 / 416)"
 
-msgid "CCI+SEC Sweet Spot (800 / 800 / 500)"
-msgstr "CCI/SEC 甜点 (800 / 800 / 500)"
+msgid "Moderate NPU (800 / 500 / 500)"
+msgstr "温和超频 NPU (800 / 500 / 500)"
 
 msgid "High-Margin NPU (1000 / 500 / 500)"
 msgstr "高余量 NPU (1000 / 500 / 500)"
@@ -72,8 +75,8 @@ msgstr "同步等比缩放 PPU (1x)、SE/PLCR/以太网 TM (1/2) 与 PVT (1/4)�
 msgid "CCI Bus Frequency (Independent Mux)"
 msgstr "CCI 总线频率（独立多路开关）"
 
-msgid "Independent TOPCRM mux. 500 MHz (mux 7) is completely decoupled from NPU. Options exceeding the 800 MHz safe ceiling (825 MHz physical wall) are automatically filtered out."
-msgstr "独立切换 TOPCRM 多路开关：500 MHz (mux 7) 与 NPU 完全解耦；超过 800 MHz 安全线（825 MHz 物理墙）的危险组合已自动隐藏。"
+msgid "Independent TOPCRM mux. Auto keeps CCI at or below 688 MHz (using 500 MHz at 750..1000 MHz NPU because 750/800 MHz CCI hangs some silicon). Sync up to 800 MHz remains available manually; above 800 MHz is filtered out."
+msgstr "独立切换 TOPCRM 多路开关：自动模式将 CCI 保持在 688 MHz 及以下（NPU 750..1000 MHz 时切 500 MHz，因部分芯片在 750/800 MHz CCI 下会卡死）；800 MHz 及以下仍可手动选同步模式，超过 800 MHz 的选项已自动隐藏。"
 
 msgid "NPPT / WOE1 / PON USCH Frequency"
 msgstr "NPPT / WOE1 / PON 传输壳频率"
@@ -267,8 +270,8 @@ msgstr "688 MHz (原厂默认 · SE/TM 344 MHz)"
 msgid "750 MHz (+9% · SE/TM 375 MHz)"
 msgstr "750 MHz (+9% · SE/TM 375 MHz)"
 
-msgid "800 MHz (+16% · CCI 800M sweet spot · SE/TM 400 MHz)"
-msgstr "800 MHz (+16% · 联超 CCI 800M 甜点 · SE/TM 400 MHz)"
+msgid "800 MHz (+16% · SE/TM 400 MHz)"
+msgstr "800 MHz (+16% · SE/TM 400 MHz)"
 
 msgid "900 MHz (+31% · SE/TM 450 MHz)"
 msgstr "900 MHz (+31% · SE/TM 450 MHz)"
