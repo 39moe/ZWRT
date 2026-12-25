@@ -334,14 +334,16 @@ static uint32_t fnv1a_str(const char *s)
 
 static bool mac_sane(const char *mac)
 {
-	unsigned int m[6];
-	char tail = 0;
-
-	if (!mac || strlen(mac) < 17)
+	if (!mac || strlen(mac) != 17U)
 		return false;
-	if (sscanf(mac, "%x:%x:%x:%x:%x:%x%c", &m[0], &m[1], &m[2], &m[3],
-		   &m[4], &m[5], &tail) != 6)
-		return false;
+	for (size_t i = 0; i < 17U; i++) {
+		if (i == 2U || i == 5U || i == 8U || i == 11U || i == 14U) {
+			if (mac[i] != ':')
+				return false;
+		} else if (!isxdigit((unsigned char)mac[i])) {
+			return false;
+		}
+	}
 	return true;
 }
 
@@ -365,6 +367,7 @@ int ops_cmd_policy_tick(int argc, char **argv)
 	unsigned int r_up = 128, r_dn = 512, r_ttl = 600;
 	uint64_t now = ops_now();
 	bool json = false;
+	bool applied = true;
 	int changes = 0;
 
 	if (ops_ensure_dir() != 0)
@@ -409,6 +412,8 @@ int ops_cmd_policy_tick(int argc, char **argv)
 
 	auto_load();
 
+	bool adm_ok = false, rules_ok = false;
+
 	if (enabled) {
 		/* 1. admission quarantine */
 		if (quarantine) {
@@ -416,6 +421,7 @@ int ops_cmd_policy_tick(int argc, char **argv)
 			size_t nadm = 0;
 
 			if (adm && fetch_admission(adm, OPS_UBUS_MAX_CLIENTS, &nadm) == 0) {
+				adm_ok = true;
 				for (size_t i = 0; i < nadm && nw < OPS_AUTO_MAX; i++) {
 					char hex[13];
 					struct want_ent *w;
@@ -436,8 +442,10 @@ int ops_cmd_policy_tick(int argc, char **argv)
 			}
 			free(adm);
 		}
-		/* 2. audit rule hit -> temporary enforcement */
-		if (rule_enforce) {
+		/* 2. audit rule hit -> temporary enforcement.
+		 * Always refresh the hit baseline, even when enforcement is
+		 * switched off, so toggling it on does not replay old hits. */
+		{
 			struct rule_row *rr = calloc(OPS_UBUS_MAX_RULES, sizeof(*rr));
 			size_t nrr = 0;
 
@@ -446,6 +454,7 @@ int ops_cmd_policy_tick(int argc, char **argv)
 				unsigned int hits[OPS_RULE_BASE_MAX];
 				size_t nb = 0;
 
+				rules_ok = true;
 				rule_base_load(ids, hits, &nb);
 				for (size_t i = 0; i < nrr && nw < OPS_AUTO_MAX; i++) {
 					char id[32], hex[13];
@@ -453,6 +462,8 @@ int ops_cmd_policy_tick(int argc, char **argv)
 					unsigned int base;
 					struct want_ent *w;
 
+					if (!rule_enforce)
+						break;
 					if (!rr[i].enabled || !rr[i].valid ||
 					    rr[i].whitelist)
 						continue;
@@ -534,6 +545,16 @@ int ops_cmd_policy_tick(int argc, char **argv)
 					break;
 				}
 			}
+			/* Rule-driven entries live until their TTL expires; they
+			 * are not recomputed on every tick. */
+			if (e->kind == 'r' && e->until > now)
+				keep = true;
+			/* If the audit ubus is temporarily unreachable, do not
+			 * tear down quarantine entries (fail closed). */
+			if (e->kind == 'q' && quarantine && !adm_ok)
+				keep = true;
+			if (e->kind == 'r' && !rules_ok && e->until > now)
+				keep = true;
 			if (e->kind == 'r' && e->until && now >= e->until)
 				keep = false;
 			if (!enabled)
@@ -620,16 +641,29 @@ int ops_cmd_policy_tick(int argc, char **argv)
 				cmds[ncmds] = cmd_buf[ncmds];
 				ncmds++;
 			}
-			if (zc_uci_run_batch(cmds, ncmds) != 0)
+			if (zc_uci_run_batch(cmds, ncmds) != 0) {
+				applied = false;
 				syslog(LOG_WARNING, "policy: uci batch failed");
-			struct zc_buf cap;
-			char *av[] = { OPS_SQM_CTL, "sync-mac-policy", "--force", NULL };
+			} else {
+				struct zc_buf cap;
+				char *av[] = { OPS_SQM_CTL, "sync-mac-policy",
+					       "--force", NULL };
 
-			zc_buf_init(&cap, 256);
-			(void)zc_exec_capture(av, &cap);
-			zc_buf_free(&cap);
+				zc_buf_init(&cap, 256);
+				if (zc_exec_capture(av, &cap) != 0)
+					syslog(LOG_WARNING,
+					       "policy: sync-mac-policy failed");
+				zc_buf_free(&cap);
+			}
 		}
-		auto_save();
+		if (applied) {
+			auto_save();
+		} else {
+			/* Keep the persisted state authoritative when the UCI
+			 * transaction did not commit; the next tick retries. */
+			auto_load();
+			changes = 0;
+		}
 	}
 
 	if (changes)
@@ -640,9 +674,11 @@ int ops_cmd_policy_tick(int argc, char **argv)
 
 		zc_buf_init(&jb, 1024);
 		zc_buf_printf(&jb,
-			      "{\"ok\":true,\"enabled\":%s,\"changes\":%d,"
+			      "{\"ok\":%s,\"enabled\":%s,\"changes\":%d%s,"
 			      "\"entries\":[",
-			      enabled ? "true" : "false", changes);
+			      applied ? "true" : "false",
+			      enabled ? "true" : "false", changes,
+			      applied ? "" : ",\"error\":\"uci batch failed\"");
 		for (size_t i = 0; i < g_nauto; i++) {
 			if (i)
 				zc_buf_puts(&jb, ",");
@@ -663,6 +699,14 @@ int ops_cmd_policy_tick(int argc, char **argv)
 	} else if (argc > 1) {
 		printf("enabled=%d changes=%d entries=%zu\n", enabled, changes,
 		       g_nauto);
+	}
+
+	if (!applied) {
+		if (!json)
+			fprintf(stderr, "zte-ops: uci batch failed\n");
+		free(wants);
+		zc_uci_free(&cfg);
+		return 1;
 	}
 
 	free(wants);

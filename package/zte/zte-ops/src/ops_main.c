@@ -156,10 +156,12 @@ int ops_cmd_daemon(int argc, char **argv)
 	while (!g_stop) {
 		struct zc_uci_doc doc;
 		unsigned int poll = 20U;
+		bool run = true;
 
 		if (zc_uci_load(OPS_CFG_PATH, &doc) == 0) {
 			const struct zc_uci_sec *g = ops_sec_first(&doc, "ops");
 
+			run = g ? zc_uci_get_bool(g, "enabled", true) : true;
 			poll = zc_uci_get_u32(g, "poll_sec", 20U);
 			if (poll < 5U)
 				poll = 5U;
@@ -169,9 +171,11 @@ int ops_cmd_daemon(int argc, char **argv)
 			memset(&doc, 0, sizeof(doc));
 		}
 		ops_ensure_dir();
-		(void)ops_cmd_policy_tick(0, NULL);
-		(void)ops_usage_sample(true);
-		(void)ops_fiber_sample(true);
+		if (run) {
+			(void)ops_cmd_policy_tick(0, NULL);
+			(void)ops_usage_sample(true);
+			(void)ops_fiber_sample(true);
+		}
 		zc_uci_free(&doc);
 
 		for (unsigned int i = 0; i < poll && !g_stop; i++)

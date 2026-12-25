@@ -4,53 +4,161 @@ msgstr ""
 "Project-Id-Version: luci-app-zte-ops 1.0.0\n"
 "Language: zh_Hans\n"
 
-msgid "ZWRT operations toolkit"
-msgstr "ZWRT 运维工具"
+msgid "5-tuple"
+msgstr "五元组"
 
-msgid "NPU acceleration diagnosis, traffic ledger, PON optical health, automatic policy loop and diagnostics bundle."
-msgstr "NPU 加速诊断、流量账本、光链路健康、自动策略闭环与诊断包。"
-
-msgid "NPU acceleration path"
+msgid "Acceleration diagnosis"
 msgstr "加速诊断"
 
-msgid "Traffic ledger"
-msgstr "流量账本"
+msgid "Acceleration diagnosis (NPU flow table + conntrack)"
+msgstr "加速诊断 (NPU 流表 + conntrack)"
 
-msgid "Optical health"
-msgstr "光链路健康"
+msgid "Audit rule hit action"
+msgstr "规则命中处置"
+
+msgid "Automatic policy is currently disabled (default)."
+msgstr "自动策略目前处于已关闭（默认关闭）状态。"
+
+msgid "Automatic policy is currently enabled."
+msgstr "自动策略目前已开启。"
 
 msgid "Automatic policy loop"
 msgstr "自动策略闭环"
 
-msgid "Diagnostics bundle"
-msgstr "诊断包"
-
-msgid "MAC"
-msgstr "MAC"
-
-msgid "Queue"
-msgstr "队列"
-
-msgid "Flags"
-msgstr "标志"
+msgid "Bias"
+msgstr "偏置"
 
 msgid "Bytes"
 msgstr "字节"
 
-msgid "No hardware flows yet"
-msgstr "暂无硬件流"
+msgid "Collects NPU flow table, audit metrics, SQM/NPU/PON state, logs and sanitized configs into /tmp/zte-ops-bundle.tar.gz (no automatic upload)."
+msgstr "把 NPU 流表、审计指标、SQM/NPU/光链路状态、日志与脱敏后的配置打包到 /tmp/zte-ops-bundle.tar.gz（不会自动上传）。"
 
-msgid "No usable usage records yet"
-msgstr "暂无用量的记录"
+msgid "Diagnostics bundle"
+msgstr "诊断包"
+
+msgid "Expires"
+msgstr "有效期至"
+
+msgid "Failed to build diagnostics bundle"
+msgstr "生成诊断包失败"
+
+msgid "Flags"
+msgstr "标志"
 
 msgid "Generate diagnostics bundle"
 msgstr "生成诊断包"
 
-msgid "Run policy tick now"
-msgstr "立即巡检一次"
+msgid "MAC"
+msgstr "MAC"
 
-msgid "policy tick"
-msgstr "策略巡检"
+msgid "Month down/up"
+msgstr "本月 下行/上行"
+
+msgid "Monthly quota"
+msgstr "月度配额"
+
+msgid "NPU acceleration diagnosis, per-client traffic ledger, PON optical health, automatic policy loop and diagnostics bundle."
+msgstr "NPU 加速诊断、每终端流量账本、PON 光链路健康、自动策略闭环与诊断包。"
 
 msgid "No automatic policy entries"
 msgstr "当前没有自动策略条目"
+
+msgid "No hardware flows yet"
+msgstr "暂无硬件流"
+
+msgid "No optical samples yet"
+msgstr "尚无可用的光功率采样"
+
+msgid "No usable usage records yet"
+msgstr "尚无可用的用量记录"
+
+msgid "No usage records yet"
+msgstr "暂无用量记录"
+
+msgid "No valid DDM samples yet"
+msgstr "尚无有效 DDM 采样"
+
+msgid "Not admitted (quarantined)"
+msgstr "未准入隔离"
+
+msgid "Optical health"
+msgstr "光链路健康"
+
+msgid "Per-client totals (down / up) from the SQM hardware snapshot, kept in /tmp/run/zte-ops (tmpfs)"
+msgstr "按客户端累计（下行 / 上行），数据来自 SQM 硬件快照，保存在 /tmp/run/zte-ops（内存）"
+
+msgid "Policy tick failed: "
+msgstr "策略巡检失败："
+
+msgid "Policy tick finished, changes: "
+msgstr "策略巡检完成，变更数："
+
+msgid "Queue"
+msgstr "队列"
+
+msgid "Read-only account: write actions are hidden."
+msgstr "只读账户：写操作已隐藏。"
+
+msgid "Recent alerts"
+msgstr "最近告警"
+
+msgid "Run policy tick now"
+msgstr "立即巡检一次"
+
+msgid "SQM section"
+msgstr "SQM 段"
+
+msgid "Sampled at"
+msgstr "采样时间"
+
+msgid "Source"
+msgstr "来源"
+
+msgid "Temperature"
+msgstr "温度"
+
+msgid "Thresholds"
+msgstr "阈值"
+
+msgid "To enable it, set enabled=1 in the policy section of /etc/config/zte_ops. It writes SQM mac_policy entries (zops_* sections) for unadmitted clients, clients hitting audit rules, and clients over their monthly quota."
+msgstr "开启方式：在 /etc/config/zte_ops 的 policy 段设置 enabled=1；它会把未准入设备、命中审计规则的客户端与超额配额客户端的限制写入 SQM mac_policy（zops_* 段）。"
+
+msgid "Today down/up"
+msgstr "今日 下行/上行"
+
+msgid "Top apps"
+msgstr "热门应用"
+
+msgid "Traffic ledger"
+msgstr "流量账本"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "Unable to read NPU status"
+msgstr "无法读取 NPU 状态"
+
+msgid "Unable to read automatic policy state"
+msgstr "无法读取自动策略状态"
+
+msgid "Until authorized"
+msgstr "直到设备获授权"
+
+msgid "ZWRT Ops Toolkit"
+msgstr "ZWRT 运维工具"
+
+msgid "command failed"
+msgstr "命令执行失败"
+
+msgid "conntrack"
+msgstr "conntrack"
+
+msgid "hardware flows"
+msgstr "硬件流表"
+
+msgid "hardware offloaded"
+msgstr "已硬件加速"
+
+msgid "software path only"
+msgstr "仅软件路径"

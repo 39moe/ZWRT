@@ -1,6 +1,6 @@
 {
 	"admin/network/zte-ops": {
-		"title": "ZWRT 运维工具",
+		"title": "ZWRT Ops Toolkit",
 		"order": 60,
 		"action": {
 			"type": "view",

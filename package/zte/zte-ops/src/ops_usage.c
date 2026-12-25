@@ -123,7 +123,6 @@ static struct usage_row *row_alloc(int day, const char *mac)
 static int rows_save(int cutoff_day)
 {
 	struct zc_buf b;
-	size_t out = 0;
 
 	zc_buf_init(&b, 4096);
 	for (size_t i = 0; i < g_nrows; i++) {
@@ -132,17 +131,15 @@ static int rows_save(int cutoff_day)
 		zc_buf_printf(&b, "%d %s %llu %llu\n", g_rows[i].day,
 			      g_rows[i].mac, (unsigned long long)g_rows[i].rx,
 			      (unsigned long long)g_rows[i].tx);
-		out++;
 	}
-	int rc = 0;
+	int rc;
 
-	if (!b.oom && b.data) {
+	if (!b.oom && b.data)
 		rc = ops_write_file(OPS_USAGE_DAY_FILE, b.data, b.len, false);
-	} else {
+	else
 		rc = -ENOMEM;
-	}
 	zc_buf_free(&b);
-	return out ? rc : -ENOENT;
+	return rc;
 }
 
 static int usage_live(struct zte_npu_sqm_mac_rec *macs, uint32_t cap,
@@ -215,7 +212,10 @@ int ops_usage_sample(bool quiet)
 
 	rows_load();
 	last_load();
-	zc_buf_init(&lb, 1024);
+	zc_buf_init(&lb, 4096);
+
+	char cur[OPS_LIVE_MACS][18];
+	size_t ncur = 0;
 
 	for (uint32_t i = 0; i < nlive; i++) {
 		const struct zte_npu_sqm_mac_rec *m = &macs[i];
@@ -224,9 +224,11 @@ int ops_usage_sample(bool quiet)
 		struct last_ent *le;
 		struct usage_row *r;
 
+		mac_fmt(m->mac, mac);
+		if (ncur < OPS_LIVE_MACS)
+			snprintf(cur[ncur++], sizeof(cur[0]), "%s", mac);
 		if (m->rx_bytes == 0ULL && m->tx_bytes == 0ULL)
 			continue;
-		mac_fmt(m->mac, mac);
 		le = last_find(mac);
 		if (le && m->rx_bytes >= le->rx)
 			drx = m->rx_bytes - le->rx;
@@ -249,6 +251,22 @@ int ops_usage_sample(bool quiet)
 		zc_buf_printf(&lb, "%s %llu %llu\n", mac,
 			      (unsigned long long)m->rx_bytes,
 			      (unsigned long long)m->tx_bytes);
+	}
+	/* Keep baselines of clients that are temporarily absent from the live
+	 * snapshot; otherwise their whole boot-time counter would be counted
+	 * again as a delta when they reappear. */
+	for (size_t i = 0; i < g_nlast; i++) {
+		bool seen = false;
+
+		for (size_t k = 0; k < ncur; k++)
+			if (!strcasecmp(cur[k], g_last[i].mac)) {
+				seen = true;
+				break;
+			}
+		if (!seen)
+			zc_buf_printf(&lb, "%s %llu %llu\n", g_last[i].mac,
+				      (unsigned long long)g_last[i].rx,
+				      (unsigned long long)g_last[i].tx);
 	}
 
 	if (!lb.oom && lb.data)
@@ -442,26 +460,16 @@ int ops_cmd_usage(int argc, char **argv)
 	}
 	/* Human-readable summary */
 	{
-		struct zc_buf jb;
+		int cutoff = days > 0 ? day_of(time(NULL) - (time_t)days * 86400) : 0;
 
-		zc_buf_init(&jb, 4096);
-		if (ops_usage_json(&jb, days) != 0) {
-			zc_buf_free(&jb);
-			return 1;
-		}
-		if (!jb.oom && jb.data) {
-			/* Print the raw ledger in a compact table */
-			rows_load();
-			printf("%-8s %-18s %12s %12s\n", "day", "mac", "down", "up");
-			for (size_t i = 0; i < g_nrows; i++)
-				if (!days || g_rows[i].day >= day_of(time(NULL) - (time_t)days * 86400))
-					printf("%-8d %-18s %12llu %12llu\n",
-					       g_rows[i].day, g_rows[i].mac,
-					       (unsigned long long)g_rows[i].rx,
-					       (unsigned long long)g_rows[i].tx);
-			fputs(jb.data, stdout);
-		}
-		zc_buf_free(&jb);
+		rows_load();
+		printf("%-8s %-18s %12s %12s\n", "day", "mac", "down", "up");
+		for (size_t i = 0; i < g_nrows; i++)
+			if (!cutoff || g_rows[i].day >= cutoff)
+				printf("%-8d %-18s %12llu %12llu\n",
+				       g_rows[i].day, g_rows[i].mac,
+				       (unsigned long long)g_rows[i].rx,
+				       (unsigned long long)g_rows[i].tx);
 		return 0;
 	}
 }

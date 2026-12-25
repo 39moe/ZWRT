@@ -32,6 +32,15 @@ return view.extend({
 	handleSave: null,
 	handleReset: null,
 
+	isReadOnly: function() {
+		try {
+			return (typeof L !== 'undefined' && typeof L.hasViewPermission === 'function' &&
+				L.hasViewPermission() === false);
+		} catch (e) {
+			return false;
+		}
+	},
+
 	runJson: function(args) {
 		return fs.exec(this.TOOL, args).then(function(res) {
 			var out = null;
@@ -59,8 +68,8 @@ return view.extend({
 	renderFlow: function(d) {
 		if (!d || d.ok !== true)
 			return E('div', { 'class': 'cbi-value' }, [
-				E('span', { 'class': 'cbi-value-title' }, '加速诊断'),
-				E('div', { 'class': 'cbi-value-field' }, [ _('无法读取 NPU 状态') + '：' + ((d && d.error) || '-') ])
+				E('span', { 'class': 'cbi-value-title' }, [ _('Acceleration diagnosis') ]),
+				E('div', { 'class': 'cbi-value-field' }, [ _('Unable to read NPU status') + ': ' + ((d && d.error) || '-') ])
 			]);
 		var s = d.summary || {};
 		var rows = (d.top || []).map(function(f) {
@@ -75,30 +84,29 @@ return view.extend({
 			E('p', { 'class': 'cbi-muted' }, [
 				_('conntrack') + ' ' + (s.conntrack_total || 0) +
 				' · UDP/TCP ' + (s.conntrack_udp_tcp || 0) +
-				' · ' + _('已硬件加速') + ' ' + (s.ct_matched || 0) +
-				' · ' + _('仅软件路径') + ' ' + (s.ct_software_only || 0) +
-				' · ' + _('硬件流表') + ' ' + (s.flows || 0) +
+				' · ' + _('hardware offloaded') + ' ' + (s.ct_matched || 0) +
+				' · ' + _('software path only') + ' ' + (s.ct_software_only || 0) +
+				' · ' + _('hardware flows') + ' ' + (s.flows || 0) +
 				' (ZCAM ' + (s.total_zcam || 0) + ' / DDR ' + (s.total_ddr || 0) + ')' +
 				' · QOS flags 0x' + (Number(s.qos_flags) || 0).toString(16)
 			]),
 			E('table', { 'class': 'table' }, [
 				E('thead', {}, E('tr', {}, [
-					E('th', {}, [ _('五元组') ]),
-					E('th', {}, [ _('队列') ]),
-					E('th', {}, [ _('标志') ]),
-					E('th', { 'style': 'text-align:right' }, [ _('字节') ])
+					E('th', {}, [ _('5-tuple') ]),
+					E('th', {}, [ _('Queue') ]),
+					E('th', {}, [ _('Flags') ]),
+					E('th', { 'style': 'text-align:right' }, [ _('Bytes') ])
 				])),
 				E('tbody', {}, rows.length ? rows :
-					E('tr', {}, [ E('td', { 'colspan': '4', 'class': 'cbi-muted' }, [ _('暂无硬件流') ]) ]))
+					E('tr', {}, [ E('td', { 'colspan': '4', 'class': 'cbi-muted' }, [ _('No hardware flows yet') ]) ]))
 			])
 		]);
 	},
 
 	renderUsage: function(d) {
 		if (!d || d.ok !== true)
-			return E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('流量账本') ]),
-				E('p', { 'class': 'cbi-muted' }, [ _('尚无可用的用量记录') ])
+			return E('div', { 'class': 'cbi-value' }, [
+				E('div', { 'class': 'cbi-value-field' }, [ _('No usable usage records yet') ])
 			]);
 		var rows = (d.clients || []).map(function(c) {
 			var apps = (c.apps || []).slice(0, 3).map(function(a) {
@@ -113,17 +121,17 @@ return view.extend({
 		});
 		return E('div', {}, [
 			E('p', { 'class': 'cbi-muted' }, [
-				_('按客户端累计（下行 / 上行），数据来自 SQM 硬件快照，保存在 /tmp/run/zte-ops（内存）')
+				_('Per-client totals (down / up) from the SQM hardware snapshot, kept in /tmp/run/zte-ops (tmpfs)')
 			]),
 			E('table', { 'class': 'table' }, [
 				E('thead', {}, E('tr', {}, [
 					E('th', {}, [ _('MAC') ]),
-					E('th', {}, [ _('今日 下行/上行') ]),
-					E('th', {}, [ _('本月 下行/上行') ]),
-					E('th', {}, [ _('热门应用') ])
+					E('th', {}, [ _('Today down/up') ]),
+					E('th', {}, [ _('Month down/up') ]),
+					E('th', {}, [ _('Top apps') ])
 				])),
 				E('tbody', {}, rows.length ? rows :
-					E('tr', {}, [ E('td', { 'colspan': '4', 'class': 'cbi-muted' }, [ _('暂无用量的记录') ]) ]))
+					E('tr', {}, [ E('td', { 'colspan': '4', 'class': 'cbi-muted' }, [ _('No usage records yet') ]) ]))
 			])
 		]);
 	},
@@ -131,7 +139,7 @@ return view.extend({
 	renderFiber: function(d) {
 		if (!d || d.ok !== true)
 			return E('div', { 'class': 'cbi-value' }, [
-				E('div', { 'class': 'cbi-value-field' }, [ _('尚无可用的光功率采样') ])
+				E('div', { 'class': 'cbi-value-field' }, [ _('No optical samples yet') ])
 			]);
 		var last = d.last;
 		var t = d.thresholds || {};
@@ -141,117 +149,127 @@ return view.extend({
 		return E('div', {}, [
 			E('p', { 'class': 'cbi-muted' }, [
 				last ? ('Rx ' + last.rx + ' dBm · Tx ' + last.tx + ' dBm · ' +
-					_('温度') + ' ' + last.temp + ' °C · ' +
-					_('偏置') + ' ' + last.bias + ' mA · ' +
-					_('采样时间') + ' ' + fmtTs(last.ts))
-				     : _('尚无有效 DDM 采样'),
-				t ? E('span', {}, [ '  ' + _('阈值') + ': Rx≥' + t.rx_min_dbm +
+					_('Temperature') + ' ' + last.temp + ' °C · ' +
+					_('Bias') + ' ' + last.bias + ' mA · ' +
+					_('Sampled at') + ' ' + fmtTs(last.ts))
+				     : _('No valid DDM samples yet'),
+				t ? E('span', {}, [ '  ' + _('Thresholds') + ': Rx≥' + t.rx_min_dbm +
 						    ', Tx ' + t.tx_min_dbm + '..' + t.tx_max_dbm +
 						    ', T≤' + t.temp_max_c ]) : ''
 			]),
-			alerts ? E('p', { 'class': 'alert-message warning' }, [ _('最近告警') + '：' + alerts ]) : null
+			alerts ? E('p', { 'class': 'alert-message warning' }, [ _('Recent alerts') + ': ' + alerts ]) : null
 		]);
 	},
 
 	renderPolicy: function(d) {
 		if (!d || d.ok !== true)
-			return E('div', {}, [ E('p', { 'class': 'cbi-muted' }, [ _('无法读取自动策略状态') ]) ]);
+			return E('div', {}, [ E('p', { 'class': 'cbi-muted' }, [ _('Unable to read automatic policy state') ]) ]);
+		var ro = this.isReadOnly();
 		var rows = (d.entries || []).map(function(e) {
-			var kind = e.kind === 'q' ? _('未准入隔离')
-				 : e.kind === 'r' ? _('规则命中处置')
-				 : _('月度配额');
+			var kind = e.kind === 'q' ? _('Not admitted (quarantined)')
+				 : e.kind === 'r' ? _('Audit rule hit action')
+				 : _('Monthly quota');
 			return E('tr', {}, [
 				E('td', {}, [ kind ]),
 				E('td', {}, [ e.mac ]),
 				E('td', {}, [ e.section ]),
-				E('td', {}, [ e.until ? fmtTs(e.until) : _('直到设备获授权') ]),
+				E('td', {}, [ e.until ? fmtTs(e.until) : _('Until authorized') ]),
 				E('td', { 'class': 'cbi-muted' }, [ e.ref || '-' ])
 			]);
 		});
-		var btn = E('button', {
-			'class': 'cbi-button cbi-button-apply',
-			'click': ui.createHandlerFn(this, function() {
-				return this.runJson([ 'policy', 'tick', '--json' ]).then(function(r) {
-					if (!r || r.ok !== true)
-						ui.addNotification(null, E('p', {}, [
-							_('策略巡检失败：') + ((r && r.error) || '-') ]), 'danger');
-					else
-						ui.addNotification(null, E('p', {}, [
-							_('策略巡检完成，变更 ') + (r.changes || 0) + ' 项' ]), 'notice');
-					window.location.reload();
-				});
-			})
-		}, [ _('立即巡检一次') ]);
-
-		return E('div', {}, [
+		var lines = [
 			E('p', { 'class': 'cbi-muted' }, [
-				_('自动策略目前') + '：' + (d.enabled ? _('已开启') : _('已关闭（默认关闭）')) +
-				'。' + _('开启方式：/etc/config/zte_ops 中 policy 段 enabled=1；它会把未准入设备、命中审计规则的客户端与超额配额客户端的限制写入 SQM mac_policy（zops_* 段）。')
-			]),
-			E('p', {}, [ btn ]),
-			E('table', { 'class': 'table' }, [
-				E('thead', {}, E('tr', {}, [
-					E('th', {}, [ _('类型') ]),
-					E('th', {}, [ _('MAC') ]),
-					E('th', {}, [ _('SQM 段') ]),
-					E('th', {}, [ _('有效期至') ]),
-					E('th', {}, [ _('来源') ])
-				])),
-				E('tbody', {}, rows.length ? rows :
-					E('tr', {}, [ E('td', { 'colspan': '5', 'class': 'cbi-muted' }, [ _('当前没有自动策略条目') ]) ]))
+				d.enabled ? _('Automatic policy is currently enabled.')
+					  : _('Automatic policy is currently disabled (default).'),
+				' ',
+				_('To enable it, set enabled=1 in the policy section of /etc/config/zte_ops. It writes SQM mac_policy entries (zops_* sections) for unadmitted clients, clients hitting audit rules, and clients over their monthly quota.')
 			])
-		]);
+		];
+		if (ro) {
+			lines.push(E('p', { 'class': 'cbi-muted' }, [ _('Read-only account: write actions are hidden.') ]));
+		} else {
+			lines.push(E('p', {}, [ E('button', {
+				'class': 'cbi-button cbi-button-apply',
+				'click': ui.createHandlerFn(this, function() {
+					return this.runJson([ 'policy', 'tick', '--json' ]).then(function(r) {
+						if (!r || r.ok !== true) {
+							ui.addNotification(null, E('p', {}, [
+								_('Policy tick failed: ') + ((r && r.error) || '-') ]), 'danger');
+						} else {
+							ui.addNotification(null, E('p', {}, [
+								_('Policy tick finished, changes: ') + (r.changes || 0) ]), 'notice');
+						}
+						setTimeout(function() { window.location.reload(); }, 800);
+					});
+				})
+			}, [ _('Run policy tick now') ]) ]));
+		}
+		lines.push(E('table', { 'class': 'table' }, [
+			E('thead', {}, E('tr', {}, [
+				E('th', {}, [ _('Type') ]),
+				E('th', {}, [ _('MAC') ]),
+				E('th', {}, [ _('SQM section') ]),
+				E('th', {}, [ _('Expires') ]),
+				E('th', {}, [ _('Source') ])
+			])),
+			E('tbody', {}, rows.length ? rows :
+				E('tr', {}, [ E('td', { 'colspan': '5', 'class': 'cbi-muted' }, [ _('No automatic policy entries') ]) ]))
+		]));
+		return E('div', {}, lines);
 	},
 
 	renderBundle: function() {
 		var out = E('pre', { 'class': 'cbi-muted', 'style': 'white-space:pre-wrap;' }, [ '' ]);
-		var btn = E('button', {
-			'class': 'cbi-button cbi-button-neutral',
-			'click': ui.createHandlerFn(this, function() {
-				var self = this;
-				return fs.exec(self.TOOL, [ 'bundle' ]).then(function(res) {
-					out.textContent = (res && (res.stdout || res.stderr)) ? String(res.stdout || res.stderr).trim() : '';
-					if (res && res.code !== 0)
-						ui.addNotification(null, E('p', {}, [ _('生成诊断包失败') ]), 'danger');
-				}).catch(function(err) {
-					out.textContent = String(err && err.message ? err.message : err);
-				});
-			})
-		}, [ _('生成诊断包') ]);
-
-		return E('div', {}, [
+		var lines = [
 			E('p', { 'class': 'cbi-muted' }, [
-				_('把 NPU 流表、审计指标、SQM/NPU/光链路状态、日志与脱敏后的配置打包到 /tmp/zte-ops-bundle.tar.gz（不会自动上传）。')
-			]),
-			E('p', {}, [ btn ]),
-			out
-		]);
+				_('Collects NPU flow table, audit metrics, SQM/NPU/PON state, logs and sanitized configs into /tmp/zte-ops-bundle.tar.gz (no automatic upload).')
+			])
+		];
+		if (this.isReadOnly()) {
+			lines.push(E('p', { 'class': 'cbi-muted' }, [ _('Read-only account: write actions are hidden.') ]));
+		} else {
+			lines.push(E('p', {}, [ E('button', {
+				'class': 'cbi-button cbi-button-neutral',
+				'click': ui.createHandlerFn(this, function() {
+					var self = this;
+					return fs.exec(self.TOOL, [ 'bundle' ]).then(function(res) {
+						out.textContent = (res && (res.stdout || res.stderr)) ? String(res.stdout || res.stderr).trim() : '';
+						if (res && res.code !== 0)
+							ui.addNotification(null, E('p', {}, [ _('Failed to build diagnostics bundle') ]), 'danger');
+					}).catch(function(err) {
+						out.textContent = String(err && err.message ? err.message : err);
+					});
+				})
+			}, [ _('Generate diagnostics bundle') ]) ]));
+		}
+		lines.push(E('p', {}, [ out ]));
+		return E('div', {}, lines);
 	},
 
 	render: function(data) {
 		return E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, [ _('ZWRT 运维工具') ]),
+			E('h2', {}, [ _('ZWRT Ops Toolkit') ]),
 			E('div', { 'class': 'cbi-map-descr' }, [
-				_('NPU 加速诊断、每终端流量账本、PON 光链路健康、自动策略闭环与一键诊断包。')
+				_('NPU acceleration diagnosis, per-client traffic ledger, PON optical health, automatic policy loop and diagnostics bundle.')
 			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('加速诊断 (NPU 流表 + conntrack)') ]),
+				E('h3', {}, [ _('Acceleration diagnosis (NPU flow table + conntrack)') ]),
 				this.renderFlow(data[0])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('流量账本') ]),
+				E('h3', {}, [ _('Traffic ledger') ]),
 				this.renderUsage(data[1])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('光链路健康') ]),
+				E('h3', {}, [ _('Optical health') ]),
 				this.renderFiber(data[2])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('自动策略闭环') ]),
+				E('h3', {}, [ _('Automatic policy loop') ]),
 				this.renderPolicy(data[3])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('诊断包') ]),
+				E('h3', {}, [ _('Diagnostics bundle') ]),
 				this.renderBundle.call(this)
 			])
 		]);

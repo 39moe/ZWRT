@@ -34,7 +34,8 @@ static bool ci_has(const char *hay, const char *needle)
 static bool secret_key(const char *key)
 {
 	static const char *const words[] = {
-		"password", "passwd", "psk", "secret", "token", "key",
+		"password", "passwd", "passphrase", "psk", "secret", "token",
+		"credential", "key",
 	};
 
 	for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++)
@@ -92,13 +93,15 @@ static void write_item_raw(const char *dir, const char *name,
 
 static void collect_cmd(const char *dir, const char *name, char *const argv[])
 {
+	static const char no_out[] = "(no output or command unavailable)\n";
 	struct zc_buf out;
 
 	memset(&out, 0, sizeof(out));
-	if (zc_exec_capture(argv, &out) == 0 && out.data && out.len)
+	(void)zc_exec_capture(argv, &out);
+	if (out.data && out.len)
 		write_item_raw(dir, name, out.data, out.len);
 	else
-		write_item_raw(dir, name, "(no output or command unavailable)\n", 36);
+		write_item_raw(dir, name, no_out, sizeof(no_out) - 1U);
 	zc_buf_free(&out);
 }
 
@@ -107,32 +110,33 @@ static void collect_file(const char *dir, const char *name, const char *path,
 {
 	FILE *f = fopen(path, "rb");
 	char *buf;
-	long sz;
-	size_t rd;
+	size_t rd = 0;
+	const size_t cap = OPS_BUNDLE_MAX_FILE;
 
 	if (!f)
 		return;
-	if (fseek(f, 0, SEEK_END) != 0) {
-		fclose(f);
-		return;
-	}
-	sz = ftell(f);
-	if (sz <= 0 || sz > (long)OPS_BUNDLE_MAX_FILE) {
-		fclose(f);
-		return;
-	}
-	rewind(f);
-	buf = malloc((size_t)sz + 1);
+	buf = malloc(cap + 1U);
 	if (!buf) {
 		fclose(f);
 		return;
 	}
-	rd = fread(buf, 1, (size_t)sz, f);
+	/* Read as a stream: /proc files report a zero size and reject lseek(). */
+	while (rd < cap) {
+		size_t n = fread(buf + rd, 1, cap - rd, f);
+
+		if (n == 0)
+			break;
+		rd += n;
+	}
 	fclose(f);
+	if (rd == 0) {
+		free(buf);
+		return;
+	}
 	if (sanitize) {
 		struct zc_buf sb;
 
-		zc_buf_init(&sb, (size_t)sz + 64);
+		zc_buf_init(&sb, rd + 64);
 		sanitize_config_lines(buf, rd, &sb);
 		if (!sb.oom && sb.data)
 			write_item_raw(dir, name, sb.data, sb.len);
@@ -210,8 +214,8 @@ int ops_cmd_bundle(int argc, char **argv)
 		char *av4[] = { "/usr/sbin/npu-qos", "status", NULL };
 		char *av5[] = { "/usr/sbin/zte-ponctl", "status-json", NULL };
 		char *av6[] = { "/usr/sbin/zwrt-ppu-selftest", NULL };
-		char *av7[] = { "dmesg", NULL };
-		char *av8[] = { "logread", NULL };
+		char *av7[] = { "/bin/dmesg", NULL };
+		char *av8[] = { "/sbin/logread", NULL };
 
 		collect_cmd(tmp, "audit-status.json", av1);
 		collect_cmd(tmp, "audit-metrics.txt", av2);
@@ -236,8 +240,8 @@ int ops_cmd_bundle(int argc, char **argv)
 
 	/* Archive */
 	{
-		char *tar_argv[] = { "tar", "-czf", (char *)out_path, "-C", tmp,
-				     ".", NULL };
+		char *tar_argv[] = { "/bin/tar", "-czf", (char *)out_path, "-C",
+				     tmp, ".", NULL };
 		struct zc_buf out;
 
 		memset(&out, 0, sizeof(out));
@@ -248,6 +252,8 @@ int ops_cmd_bundle(int argc, char **argv)
 			return 1;
 		}
 		zc_buf_free(&out);
+		/* The archive carries logs/config copies: keep it private. */
+		(void)chmod(out_path, 0600);
 	}
 	rm_rf(tmp);
 	printf("bundle=%s\n", out_path);
