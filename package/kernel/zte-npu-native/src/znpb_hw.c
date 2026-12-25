@@ -2132,12 +2132,17 @@ static void znpb_route_clk_set(struct znpb_priv *priv, bool enable)
 				val = readl(priv->nppt_base + 0x0010U);
 				val = (val & ~(0x107U | BIT(3))) | GENMASK(19, 15);
 				writel(val, priv->nppt_base + 0x0010U);
-			} else if (priv->primary_hw_port == 6U) {
-				/* ZX279132 XMAC1 (hw_port=6) 10G SFP uplink: lan_up_en + up_idx=6 */
+			} else {
+				/* ZX279132 PON WAN: clear lan_up_en & up_idx so hw_port 6 routes to PON */
 				val = readl(priv->nppt_base + 0x0010U);
-				val = (val & ~(0x107U | BIT(3))) | 6U | BIT(3);
+				val &= ~(0x107U | BIT(3));
 				writel(val, priv->nppt_base + 0x0010U);
 			}
+		} else if (priv->is_zx279132 && priv->primary_hw_port == 6U) {
+			/* ZX279132 non-PON XMAC1 (hw_port=6) 10G SFP uplink: lan_up_en + up_idx=6 */
+			val = readl(priv->nppt_base + 0x0010U);
+			val = (val & ~(0x107U | BIT(3))) | 6U | BIT(3);
+			writel(val, priv->nppt_base + 0x0010U);
 		}
 	} else if (!priv->is_zx279132) {
 		writel(readl(priv->nppt_base + ZNPB_ROUTE_CLK) | BIT(0),

@@ -145,7 +145,7 @@ static const u32 znpb_132_epon_prof[49] = {
 static const u32 znpb_132_xgpon_prof[49] = {
 	0x2af8c874U, 0x41d124a0U, 0x0105c787U, 0x18d80200U,
 	0x21965008U, 0x00190002U, 0x00000800U, 0x00020525U,
-	0x8f000300U, 0x0043000aU, 0x0c633930U, 0x000000abU,
+	0x8f000500U, 0x0043000aU, 0x0c633930U, 0x00000aa8U,
 	0x00000020U, 0x00002000U, 0x00000000U, 0x00ff0000U,
 	0x05a81140U, 0x00000000U, 0x0f00296aU, 0xa00d2210U,
 	0x0000000dU, 0x00000000U, 0x00000080U, 0x00000000U,
@@ -217,7 +217,7 @@ static const struct znpb_pon_serdes_desc znpb_pon_serdes_table[] = {
 	{ NNP_PON_MODE_EPON,         true,  true,  1U, 0x00202855U, 0x0a000000U, "132-epon",     znpb_132_epon_prof },
 	{ NNP_PON_MODE_10GEPON_ASYM, true,  true,  4U, 0x00202855U, 0x0a000000U, "132-10gepona", znpb_132_10gepon_asym_prof },
 	{ NNP_PON_MODE_10GEPON_SYM,  true,  true,  6U, 0x00202855U, 0x0a000000U, "132-10gepons", znpb_132_10gepon_sym_prof },
-	{ NNP_PON_MODE_GPON,         true,  true,  0U, 0x20202054U, 0x0a2673e3U, "132-gpon",     znpb_132_gpon_prof },
+	{ NNP_PON_MODE_GPON,         true,  false, 0U, 0x20202054U, 0x0a2673e3U, "132-gpon",     znpb_132_gpon_prof },
 	{ NNP_PON_MODE_XGSPON,       true,  false, 7U, 0x20202054U, 0x0a2673e3U, "132-xgspon",   znpb_132_xgspon_prof },
 	{ NNP_PON_MODE_XGPON,        true,  false, 3U, 0x20202054U, 0x0a2673e3U, "132-xgpon",    znpb_132_xgpon_prof },
 };
@@ -302,7 +302,8 @@ static void znpb_132_serdes_apply(struct znpb_pon_ctx *pon,
 	    (readl(pon->serdes_base + 0xd0U) & BIT(0)) &&
 	    readl(pon->topcrm_base + 0xc0U) == desc->pll_cfg0 &&
 	    readl(pon->serdes_base + 0x1cU) == desc->profile[0x1cU / 4U] &&
-	    readl(pon->serdes_base + 0x48U) == desc->profile[0x48U / 4U]) {
+	    readl(pon->serdes_base + 0x48U) == desc->profile[0x48U / 4U] &&
+	    readl(pon->serdes_base + 0x94U) == desc->profile[0x94U / 4U]) {
 		pon->serdes_seq_tag = "132-retained";
 		return;
 	}

@@ -147,6 +147,7 @@ struct znpb_pon_ctx {
 	u32 o5_stall_recoveries;
 	u32 ploam_rx_cnt;
 	u32 ploam_tx_cnt;
+	u32 sn_burst_tx_cnt;
 	u32 omci_rx_cnt;
 	u32 omci_tx_cnt;
 	u32 omci_fifo_recoveries;

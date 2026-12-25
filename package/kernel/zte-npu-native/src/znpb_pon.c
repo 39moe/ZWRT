@@ -58,10 +58,16 @@ void znpb_pon_read_ugem_tx_cnt(struct znpb_pon_ctx *pon, u32 *out_pkts)
 		*out_pkts = 0U;
 		return;
 	}
-	if (pon->pon_mode == NNP_PON_MODE_GPON)
+	if (pon->pon_mode == NNP_PON_MODE_GPON) {
 		*out_pkts = readl(pon->pon_base + 0x9c0a4U);
-	else
-		*out_pkts = readl(pon->pon_base + 0x5a2c8U);
+	} else {
+		u16 omcc = pon->onu_id < 0x3feU ? pon->onu_id : pon->omcc_gem_id;
+
+		if (omcc < 0x3feU &&
+		    (readl(pon->pon_base + 0x5a25cU) & 0xffffU) != omcc)
+			writel(omcc, pon->pon_base + 0x5a25cU);
+		*out_pkts = readl(pon->pon_base + 0x5a488U);
+	}
 }
 
 static void znpb_pon_hw_write_tcont(struct znpb_pon_ctx *pon,
@@ -436,7 +442,7 @@ void znpb_pon_set_tx_power(struct znpb_pon_ctx *pon, bool enable)
 	if (pon->pinctrl_base) {
 		if (pon->core && pon->core->is_zx279132) {
 			val = readl(pon->pinctrl_base + 0x08U);
-			next = val & ~BIT(5);
+			next = (val & ~(BIT(4) | BIT(5))) | BIT(7);
 			if (pon->opsd_gpio)
 				next |= BIT(11);
 			if (pon->txp_gpio)
@@ -452,7 +458,7 @@ void znpb_pon_set_tx_power(struct znpb_pon_ctx *pon, bool enable)
 	}
 
 	if (pon->txp_gpio)
-		gpiod_set_value_cansleep(pon->txp_gpio, enable ? 1 : 0);
+		gpiod_direction_output(pon->txp_gpio, enable ? 1 : 0);
 	pon->tx_laser_enabled = enable;
 }
 
@@ -854,6 +860,12 @@ int znpb_pon_hw_apply_mode(struct znpb_pon_ctx *pon, u8 mode, bool force)
 		       pon->pon_base + 0x59800U);
 		writel(readl(pon->pon_base + 0x5a27cU) | BIT(0),
 		       pon->pon_base + 0x5a27cU);
+		if (pon->orig_top_saved) {
+			writel(pon->orig_pon_top_20,
+			       pon->pon_base + ZNPB_PON_TOP_MUX20);
+			writel(pon->orig_pon_top_6c,
+			       pon->pon_base + ZNPB_PON_TOP_MUX6C);
+		}
 		val = pon->orig_top_saved ? pon->orig_pon_top_68 :
 					    readl(pon->pon_base + ZNPB_PON_TOP_MUX68);
 		writel(val & ~0xcU, pon->pon_base + ZNPB_PON_TOP_MUX68);
@@ -862,8 +874,15 @@ int znpb_pon_hw_apply_mode(struct znpb_pon_ctx *pon, u8 mode, bool force)
 		       pon->pon_base + ZNPB_PON_TOP_CLK_GATE24);
 		writel(readl(pon->pon_base + 0x58004U) | BIT(0),
 		       pon->pon_base + 0x58004U);
-		writel((readl(pon->pon_base + 0x59404U) | BIT(16)) & ~BIT(17),
+		writel((readl(pon->pon_base + 0x59404U) | BIT(16) | BIT(2)) &
+		       ~BIT(17),
 		       pon->pon_base + 0x59404U);
+		if (pon->core->is_zx279132) {
+			val = readl(pon->pon_base + 0x594d4U);
+			writel((val & ~0x1fU) |
+			       ((mode == NNP_PON_MODE_XGSPON) ? 0x11U : 0x05U),
+			       pon->pon_base + 0x594d4U);
+		}
 		writel((readl(pon->pon_base + 0x59008U) & ~0x3fffU) | 8U,
 		       pon->pon_base + 0x59008U);
 		writel(readl(pon->pon_base + 0xc0028U) | BIT(0),
@@ -911,7 +930,7 @@ int znpb_pon_hw_apply_mode(struct znpb_pon_ctx *pon, u8 mode, bool force)
 		       pon->pon_base + ZNPB_PON_TOP_CLK_GATE24);
 	}
 
-	if (runtime_reinit && !pon->core->is_zx279132)
+	if (runtime_reinit)
 		msleep(200);
 	znpb_pon_serdes_unlock(pon);
 
@@ -937,8 +956,10 @@ int znpb_pon_hw_apply_mode(struct znpb_pon_ctx *pon, u8 mode, bool force)
 	WRITE_ONCE(pon->mac_initialized, true);
 	spin_unlock_irqrestore(&pon->lock, flags);
 
-	if (nnp_pon_mode_is_xgmac(mode))
+	if (nnp_pon_mode_is_xgmac(mode)) {
 		znpb_pon_hw_apply_credentials(pon);
+		writel(~(u32)BIT(7), pon->pon_base + ZNPB_PON_TOP_INT_MASK);
+	}
 	znpb_pon_set_tx_power(pon, true);
 
 	dev_info(pon->dev,
@@ -959,6 +980,16 @@ static void znpb_pon_poll_xgmac_locked(struct znpb_pon_ctx *pon)
 
 	if (!pon->mac_initialized || !nnp_pon_mode_is_xgmac(pon->pon_mode))
 		return;
+
+	{
+		u32 st10 = readl(pon->pon_base + 0x58010U);
+
+		if (st10) {
+			writel(st10, pon->pon_base + 0x58010U);
+			if (st10 & BIT(3))
+				pon->sn_burst_tx_cnt++;
+		}
+	}
 
 	/* 200ms O5 `0x5949c` stall recovery (`zte_xgpon.ko`) */
 	if (pon->ploam_fsm.onu_state == 5U &&
@@ -1136,8 +1167,12 @@ static void znpb_pon_poll_work_fn(struct work_struct *work)
 		return;
 
 	mutex_lock(&pon->cfg_lock);
-	if (!READ_ONCE(pon->stopping))
+	if (!READ_ONCE(pon->stopping)) {
 		znpb_pon_poll_xgmac_locked(pon);
+		if (pon->mac_initialized && pon->pon_base &&
+		    nnp_pon_mode_is_xgmac(pon->pon_mode))
+			writel(~(u32)BIT(7), pon->pon_base + ZNPB_PON_TOP_INT_MASK);
+	}
 	mutex_unlock(&pon->cfg_lock);
 
 	if (!READ_ONCE(pon->stopping))
@@ -1658,22 +1693,23 @@ static ssize_t pon_status_show(struct device *dev,
 
 	if (pon->pon_base && pon->mac_initialized &&
 	    nnp_pon_mode_is_xgmac(mode)) {
-		u16 mon_gem = (u16)(last_tx_meta4 ? (last_tx_meta4 & 0xffffU) : data_gem);
+		u16 mon_gem = (u16)(last_tx_meta4 ? (last_tx_meta4 & 0xffffU) :
+				    (data_gem ? data_gem : omcc_gem));
 
 		tc0_reg = readl(pon->pon_base + 0x5943cU);
 		tc1_reg = readl(pon->pon_base + 0x59440U);
 		if ((readl(pon->pon_base + 0x5a23cU) & 0x3fU) != 1U)
 			writel(1U, pon->pon_base + 0x5a23cU);
-		if ((readl(pon->pon_base + 0x5a25cU) & 0xffffU) != mon_gem)
-			writel(mon_gem, pon->pon_base + 0x5a25cU);
-		if ((readl(pon->pon_base + 0x59040U) & 0xffffU) != mon_gem)
-			writel(mon_gem, pon->pon_base + 0x59040U);
+		if ((readl(pon->pon_base + 0x5a260U) & 0xffffU) != mon_gem)
+			writel(mon_gem, pon->pon_base + 0x5a260U);
+		if ((readl(pon->pon_base + 0x59044U) & 0xffffU) != mon_gem)
+			writel(mon_gem, pon->pon_base + 0x59044U);
 		ugem_tc1 = readl(pon->pon_base + 0x5a400U);
-		ugem_g[0] = readl(pon->pon_base + 0x5a480U);
-		ugem_g[1] = readl(pon->pon_base + 0x5a484U);
-		ugem_g[2] = readl(pon->pon_base + 0x5a488U);
-		ugem_g[3] = readl(pon->pon_base + 0x5a48cU);
-		drsmt_gem = readl(pon->pon_base + 0x59100U);
+		ugem_g[0] = readl(pon->pon_base + 0x5a490U);
+		ugem_g[1] = readl(pon->pon_base + 0x5a494U);
+		ugem_g[2] = readl(pon->pon_base + 0x5a498U);
+		ugem_g[3] = readl(pon->pon_base + 0x5a49cU);
+		drsmt_gem = readl(pon->pon_base + 0x59104U);
 		sta_tx[0] = readl(pon->pon_base + 0x140108U);
 		sta_tx[1] = readl(pon->pon_base + 0x140140U);
 		sta_tx[2] = readl(pon->pon_base + 0x140144U);
@@ -1722,10 +1758,13 @@ static ssize_t pon_status_show(struct device *dev,
 				     "data_gem: 0x%04x\n"
 				     "active_meta4: 0x%08x\n"
 				     "ploam_rx: %u\n"
-				     "ploam_tx: %u\n",
+				     "ploam_tx: %u\n"
+				     "sn_burst_tx: %u\n"
+				     "irq_cnt: %llu\n",
 				     tx_en ? 1U : 0U,
 				     omcc_gem, data_gem, meta4,
-				     pon->ploam_rx_cnt, pon->ploam_tx_cnt);
+				     pon->ploam_rx_cnt, pon->ploam_tx_cnt,
+				     pon->sn_burst_tx_cnt, pon->irq_cnt);
 		len += sysfs_emit_at(buf, len,
 				     "omci_rx_queued: %u\n"
 				     "rx_omci_frames: %llu\n"
@@ -1753,6 +1792,27 @@ static ssize_t pon_status_show(struct device *dev,
 				     "nppt_2438_010_19c_8000: %08x/%08x/%08x/%08x\n",
 				     sta_tx[0], sta_tx[1], sta_tx[2], sta_tx[3],
 				     nppt_r[0], nppt_r[1], nppt_r[2], nppt_r[3]);
+		if (pon->pon_base && pon->pinctrl_base && pon->serdes_base) {
+			len += sysfs_emit_at(
+				buf, len,
+				"hw_dbg: pin08=%08x top40=%08x top44=%08x s20=%08x s2c=%08x sd0=%08x se4=%08x\n"
+				"xg_dbg: 58010=%08x 58400=%08x 59400=%08x 59404=%08x 594b4=%08x 594d4=%08x 59800=%08x 59844=%08x\n",
+				readl(pon->pinctrl_base + 0x08U),
+				readl(pon->pon_base + ZNPB_PON_TOP_INT_STATUS),
+				readl(pon->pon_base + ZNPB_PON_TOP_INT_MASK),
+				readl(pon->serdes_base + 0x20U),
+				readl(pon->serdes_base + 0x2cU),
+				readl(pon->serdes_base + 0xd0U),
+				readl(pon->serdes_base + 0xe4U),
+				readl(pon->pon_base + 0x58010U),
+				readl(pon->pon_base + 0x58400U),
+				readl(pon->pon_base + 0x59400U),
+				readl(pon->pon_base + 0x59404U),
+				readl(pon->pon_base + 0x594b4U),
+				readl(pon->pon_base + 0x594d4U),
+				readl(pon->pon_base + 0x59800U),
+				readl(pon->pon_base + 0x59844U));
+		}
 		return len;
 	}
 }

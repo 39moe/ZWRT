@@ -65,12 +65,14 @@ void znpb_pon_uapi_record_cap(struct znpb_pon_ctx *pon, const u8 *pdu,
 }
 
 static int znpb_pon_lp_send_omci(struct znpb_pon_ctx *pon,
-				 const u8 *wire, size_t wire_len, u16 gem_id)
+				 const u8 *wire, size_t wire_len, u16 gem_id,
+				 u8 lp_mode)
 {
 	void __iomem *lp = pon->pon_base + ZNPB_PON_LP_CTRL;
 	size_t chunks = (wire_len + 15U) / 16U;
 	size_t c;
-	u32 prev_all, tx_ctrl;
+	u32 prev_all, gem_field = 0U, tx_ctrl;
+	u8 mode;
 	int i;
 
 	spin_lock_bh(&pon->lp_fifo_lock);
@@ -96,8 +98,9 @@ static int znpb_pon_lp_send_omci(struct znpb_pon_ctx *pon,
 		writel(get_unaligned_be32(&blk[12]), lp + 0x78U);
 	}
 
-	tx_ctrl = (((u32)gem_id & 0xffffU) << 16) | BIT(16) |
-		  ((u32)wire_len & 0x7ffU);
+	if (lp_mode == 3U)
+		gem_field = ((u32)(gem_id & 0xffffU)) << 16;
+	tx_ctrl = gem_field | BIT(16) | ((u32)wire_len & 0x7ffU);
 	writel(tx_ctrl, lp + 0x7cU);
 	for (i = 0; i < 600; ++i) {
 		if (readl(lp + 0x134U) != prev_all)
@@ -105,7 +108,8 @@ static int znpb_pon_lp_send_omci(struct znpb_pon_ctx *pon,
 		udelay(5);
 	}
 
-	if (READ_ONCE(pon->omci_tx_mode) != 3U || READ_ONCE(pon->service_ready)) {
+	mode = READ_ONCE(pon->omci_tx_mode);
+	if ((mode != 2U && mode != 3U) || READ_ONCE(pon->service_ready)) {
 		spin_lock_bh(&pon->lp_fifo_lock);
 		for (i = 0; i < 100; ++i) {
 			if ((readl(lp + 0x98U) & 0xfffU) == 0xaaaU)
@@ -149,9 +153,11 @@ static int znpb_pon_tx_omci_pdu_locked(struct znpb_pon_ctx *pon,
 	if (err)
 		return err;
 
-	if (tx_mode == 3U || path == 2U) {
+	if (tx_mode == 2U || tx_mode == 3U || path == 2U) {
+		u8 lp_mode = (tx_mode == 2U) ? 2U : 3U;
+
 		err = znpb_pon_lp_send_omci(pon, pon->omci_tx_wire,
-					    wire_len, omcc_gem);
+					    wire_len, omcc_gem, lp_mode);
 		WRITE_ONCE(pon->active_tx_path, 2U);
 	} else if (tx_mode == 0U || path == 1U ||
 		   pon->pon_mode == NNP_PON_MODE_GPON) {
@@ -162,7 +168,7 @@ static int znpb_pon_tx_omci_pdu_locked(struct znpb_pon_ctx *pon,
 		if (!err)
 			WRITE_ONCE(pon->active_tx_path, 1U);
 	} else {
-		/* `dual_auto (5)`: probe IDM Queue 0 first, fallback to PON_LP */
+		/* `dual_auto (5)`: probe IDM Queue 0 first, then PON_LP (OEM->flag) */
 		u32 ugem_before = 0U, ugem_after = 0U;
 		int i;
 
@@ -182,10 +188,25 @@ static int znpb_pon_tx_omci_pdu_locked(struct znpb_pon_ctx *pon,
 		if (!err && ugem_after != ugem_before) {
 			WRITE_ONCE(pon->active_tx_path, 1U);
 		} else {
+			u32 lp_before = ugem_after, lp_after = ugem_after;
+
 			err = znpb_pon_lp_send_omci(pon, pon->omci_tx_wire,
-						    wire_len, omcc_gem);
-			if (!err)
+						    wire_len, omcc_gem, 3U);
+			for (i = 0; i < 100; ++i) {
+				znpb_pon_read_ugem_tx_cnt(pon, &lp_after);
+				if (lp_after != lp_before)
+					break;
+				udelay(10);
+			}
+			if (lp_after != lp_before) {
 				WRITE_ONCE(pon->active_tx_path, 2U);
+			} else {
+				err = znpb_pon_lp_send_omci(
+					pon, pon->omci_tx_wire, wire_len,
+					omcc_gem, 2U);
+				if (!err)
+					WRITE_ONCE(pon->active_tx_path, 2U);
+			}
 		}
 	}
 

@@ -454,8 +454,19 @@ static int znpb_napi_poll(struct napi_struct *napi, int budget)
 						priv->rx_pool[found].dma,
 						rx_info.sync_len64,
 						DMA_FROM_DEVICE);
-					rx_dev = znpb_ndev_for_hw_port(
-						priv, rx_info.src_hw_port);
+					{
+						u8 raw_port = (u8)((w1 >> 16) & 0x3fU);
+						u8 eff_port = rx_info.src_hw_port;
+
+						if (priv->has_pon_port &&
+						    priv->pon_hw_port == 0U &&
+						    raw_port == 0U &&
+						    !(rx_info.is_wiretap_mirror &&
+						      (m3 & 0x3fU) != 0U))
+							eff_port = 0U;
+						rx_dev = znpb_ndev_for_hw_port(
+							priv, eff_port);
+					}
 					skb = napi_alloc_skb(napi, len + NET_IP_ALIGN);
 					if (skb) {
 						skb_reserve(skb, NET_IP_ALIGN);
