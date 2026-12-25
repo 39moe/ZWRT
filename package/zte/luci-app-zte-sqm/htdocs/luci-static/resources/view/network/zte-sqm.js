@@ -724,6 +724,181 @@ function describeDsBtStatus(cfg, queueSplit) {
 	return '下行压制：三阶智能 · ' + stageText;
 }
 
+var AUDIT_ACTION_META = {
+	'apply':            { label: '保存并应用',       cls: 'zsqm-tag-info' },
+	'set-weights':      { label: '热调队列权重',     cls: 'zsqm-tag-purple' },
+	'history-rollback': { label: '回滚配置',         cls: 'zsqm-tag-warn' },
+	'flow-limit':       { label: '流控硬件限速',     cls: 'zsqm-tag-teal' },
+	'host-limit':       { label: '整机硬件限速',     cls: 'zsqm-tag-teal' },
+	'app-limit':        { label: '应用硬件限速',     cls: 'zsqm-tag-teal' },
+	'oaf-install':      { label: '安装外部规则库',   cls: 'zsqm-tag-info' },
+	'oaf-reload':       { label: '重载规则库',       cls: 'zsqm-tag-info' },
+	'whitelist-add':    { label: '新增白名单',       cls: 'zsqm-tag-neutral' },
+	'whitelist-del':    { label: '移除白名单',       cls: 'zsqm-tag-neutral' },
+	'unlearn':          { label: '清空学习缓存',     cls: 'zsqm-tag-neutral' },
+	'reset-stats':      { label: '重置统计计数',     cls: 'zsqm-tag-neutral' },
+	'alerts-ack':       { label: '确认告警',         cls: 'zsqm-tag-warn' },
+	'mac-clear':        { label: '清空终端统计',     cls: 'zsqm-tag-neutral' },
+	'hist-clear':       { label: '清空行为归档',     cls: 'zsqm-tag-neutral' }
+};
+
+var AUDIT_KEY_LABELS = {
+	'wan.enabled': '启用 SQM',
+	'wan.upload': '上行限速 (kbit/s)',
+	'wan.download': '下行限速 (kbit/s)',
+	'wan.profile': '优先模式',
+	'wan.wan_ifname': 'WAN 接口',
+	'wan.wan_weights': 'Q0–Q7 DWRR 权重',
+	'wan.strict_mask': 'SP 严格优先掩码',
+	'wan.ds_bt_mode': '下行 BT 模式',
+	'wan.ds_bt_percent': 'Q7 BT 共享上限 (%)',
+	'wan.ds_bulk_percent': 'Q6 Bulk 共享上限 (%)',
+	'wan.autorate': '动态调速 (Autorate)',
+	'wan.autorate_reflectors': '延迟探测目标',
+	'wan.autorate_inc_ms': '延迟安全上限 (ms)',
+	'wan.autorate_dec_ms': '拥塞延迟下限 (ms)',
+	'wan.autorate_min_pct': '最小速率比例 (%)',
+	'wan.autorate_max_pct': '最大速率比例 (%)',
+	'wan.ecn_ce_mark': 'L4S ECN 标记',
+	'wan.ecn_cir_pct': 'ECN CIR 阈值 (%)',
+	'wan.dl_pipe_mode': '下行整形管道',
+	'wan.q0_cap_percent': 'Q0 安全上限 (%)',
+	'wan.wan_q_caps_pct': '各队列上行上限 (%)',
+	'wan.enable_oaf_db': '启用外部 oaf.db',
+	'wan.enable_custom_oaf': '启用自定义规则',
+	'wan.enable_dns_sets': 'dnsmasq nftset 加速',
+	'wan.history_enabled': '终端行为历史',
+	'wan.history_flush_min': '历史落盘间隔 (分钟)',
+	'wan.history_retain_days': '历史保留天数',
+	'wan.trust_dscp': 'LAN DSCP 信任策略',
+	'wan.wash_dscp_up': '上行 DSCP 清洗',
+	'wan.wash_dscp_down': '下行 DSCP 清洗',
+	'wan.whitelist_ip': '白名单 IP/CIDR',
+	'wan.pcq_up_cir_kbps': '单终端上行保底 CIR',
+	'wan.pcq_up_pir_kbps': '单终端上行峰值 PIR',
+	'wan.pcq_down_cir_kbps': '单终端下行保底 CIR',
+	'wan.pcq_down_pir_kbps': '单终端下行峰值 PIR',
+	'wan.pon_secsch_enable': 'PON 二级调度',
+	'wan.pon_sp_qmask': 'PON SP 队列掩码',
+	'wan.pon_wrr_weights': 'PON WRR 权重'
+};
+
+function auditKeyLabel(key) {
+	var k = String(key || '');
+	if (Object.prototype.hasOwnProperty.call(AUDIT_KEY_LABELS, k))
+		return AUDIT_KEY_LABELS[k];
+	var m = /^([a-z]{2}_[^.]*)\.(.+)$/.exec(k);
+	if (m) {
+		var sub = m[2];
+		var subMap = {
+			'up_kbps': '上行限速 (kbit/s)',
+			'down_kbps': '下行限速 (kbit/s)',
+			'mac': 'MAC',
+			'ip': 'IP',
+			'app_id': '应用 ID',
+			'cat_id': '分类 ID',
+			'name': '名称',
+			'enabled': '启用',
+			'up': '上行 (kbit/s)',
+			'down': '下行 (kbit/s)'
+		};
+		return (m[1] + ' · ' + (subMap[sub] || sub));
+	}
+	return k;
+}
+
+function fmtAuditTime(tsSec) {
+	var t = Number(tsSec);
+	if (!isFinite(t) || t <= 0) return '-';
+	var d = new Date(t * 1000);
+	var pad = function(x) { return (x < 10 ? '0' : '') + x; };
+	return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+		pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function auditValText(v) {
+	var s = String(v == null ? '' : v);
+	return s === '' ? '（空）' : s;
+}
+
+/*
+ * Drill (exercise) snapshots: capture the live state a few times while
+ * different traffic scenarios run, then compare the captures side by
+ * side and replay a captured weight set.  Records stay in the browser
+ * (localStorage) and can be exported/imported as JSON so an exercise
+ * can be reproduced on another workstation.  Capturing never touches
+ * the device configuration.
+ */
+var DRILL_STORAGE_KEY = 'zte-sqm-drill-snapshots-v1';
+var DRILL_MAX_SNAPS = 12;
+var DRILL_COMPARE_MAX = 3;
+var DRILL_SCENES = [
+	{ id: 'baseline', label: '日常轻载基线', tag: 'zsqm-tag-neutral', hint: '网页/办公等常规流量，作为对照基线' },
+	{ id: 'gaming', label: '游戏低延迟', tag: 'zsqm-tag-info', hint: '小包实时流量，重点看 RTT 与 Q0/Q1 权重' },
+	{ id: 'download', label: '大文件下载', tag: 'zsqm-tag-purple', hint: '持续大流，重点看 Q6/Q7 是否被压制' },
+	{ id: 'stress', label: '高载拥塞', tag: 'zsqm-tag-warn', hint: '接近链路上限，观察排队、丢包与 Autorate' },
+	{ id: 'custom', label: '自定义场景', tag: 'zsqm-tag-teal', hint: '按实际演练填写备注' }
+];
+
+function drillSceneMeta(id) {
+	for (var i = 0; i < DRILL_SCENES.length; i++)
+		if (DRILL_SCENES[i].id === id) return DRILL_SCENES[i];
+	return DRILL_SCENES[0];
+}
+
+function drillSceneLabel(id) {
+	return drillSceneMeta(id).label;
+}
+
+function fmtClock(ts) {
+	var d = new Date(Number(ts) || 0);
+	if (isNaN(d.getTime())) return '—';
+	function p2(n) { return (n < 10 ? '0' : '') + n; }
+	return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+}
+
+function fmtDateTimeShort(ts) {
+	var d = new Date(Number(ts) || 0);
+	if (isNaN(d.getTime())) return '—';
+	function p2(n) { return (n < 10 ? '0' : '') + n; }
+	return p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+}
+
+function drillLoadSnaps() {
+	try {
+		if (typeof localStorage === 'undefined') return [];
+		var raw = localStorage.getItem(DRILL_STORAGE_KEY);
+		if (!raw) return [];
+		var arr = JSON.parse(raw);
+		if (!Array.isArray(arr)) return [];
+		return arr.filter(function(s) {
+			return s && typeof s === 'object' && s.id && s.ts && s.data && typeof s.data === 'object';
+		}).slice(-DRILL_MAX_SNAPS);
+	} catch (e) {
+		return [];
+	}
+}
+
+function drillSaveSnaps(snaps) {
+	try {
+		if (typeof localStorage === 'undefined') return false;
+		localStorage.setItem(DRILL_STORAGE_KEY, JSON.stringify(snaps || []));
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+function drillNormalizeWeights(raw) {
+	var out = [];
+	var arr = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).trim().split(/[\s,]+/);
+	for (var i = 0; i < 8; i++) {
+		var n = parseInt(arr[i], 10);
+		out.push(isFinite(n) && n >= 0 ? n : 16384);
+	}
+	return out;
+}
+
 var STYLESHEET = (function() {
 	var lightTokens = [
 		'color-scheme:light;',
@@ -828,6 +1003,96 @@ var STYLESHEET = (function() {
 		'.zsqm-wrap a:hover, .zsqm-modal a:hover { text-decoration:underline; }',
 		'.zsqm-wrap label, .zsqm-modal label { color:inherit; }',
 		'.zsqm-hero { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); border:1px solid var(--zsqm-border); margin-bottom:14px; box-shadow:0 1px 3px rgba(15,23,42,0.06); }',
+		'.zsqm-alertbar { margin:0 0 12px; padding:9px 14px; border-radius:10px; border:1px solid var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); display:flex; flex-direction:column; gap:4px; font-size:12.5px; }',
+		'.zsqm-alertbar-item { display:flex; gap:6px; align-items:flex-start; line-height:1.5; }',
+		'.zsqm-alertbar-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }',
+		'.zsqm-alert-history-row { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px 12px; padding:9px 11px; border-radius:8px; border:1px solid var(--zsqm-border-soft); background:var(--zsqm-surface-alt); color:var(--zsqm-text); font-size:12.5px; line-height:1.55; }',
+		'.zsqm-alert-history-row.is-active { border-color:var(--zsqm-warn-border); }',
+		'.zsqm-alert-history-main { flex:1 1 320px; min-width:0; }',
+		'.zsqm-alert-history-msg { font-weight:600; color:var(--zsqm-text); }',
+		'.zsqm-alert-history-meta { margin-top:2px; font-size:12px; color:var(--zsqm-text-muted); }',
+		'.zsqm-guide { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; padding:13px 16px; border-radius:12px; border:1px solid var(--zsqm-info-border); background:var(--zsqm-info-bg); color:var(--zsqm-info-fg); }',
+		'.zsqm-guide.is-warn { border-color:var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); }',
+		'.zsqm-guide-main { flex:1 1 320px; min-width:0; }',
+		'.zsqm-guide-title { font-size:14px; font-weight:700; margin-bottom:4px; }',
+		'.zsqm-guide-desc { font-size:12.5px; line-height:1.65; }',
+		'.zsqm-guide-steps { display:flex; flex-direction:column; gap:12px; }',
+		'.zsqm-guide-step { display:flex; flex-direction:column; gap:8px; padding:12px 14px; border:1px solid var(--zsqm-border-soft); border-radius:10px; background:var(--zsqm-surface-alt); color:var(--zsqm-text); }',
+		'.zsqm-guide-step-h { font-size:13px; font-weight:700; color:var(--zsqm-text); }',
+		'.zsqm-guide-note { font-size:12.5px; line-height:1.65; color:var(--zsqm-text-muted); }',
+		'.zsqm-guide-calc { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; }',
+		'.zsqm-guide-summary { font-size:12.5px; line-height:1.6; color:var(--zsqm-text-sec); font-variant-numeric:tabular-nums; }',
+		'.zsqm-guide-err { display:none; padding:8px 10px; border-radius:8px; border:1px solid var(--zsqm-err-border); background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); font-size:12.5px; line-height:1.5; }',
+		'.zsqm-guide-ok { padding:8px 10px; border-radius:8px; border:1px solid var(--zsqm-ok-border); background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); font-size:12.5px; line-height:1.5; }',
+		'.zsqm-audit-list { display:flex; flex-direction:column; gap:10px; }',
+		'.zsqm-audit-row { display:grid; grid-template-columns:minmax(190px, 1.05fr) minmax(0, 2fr) auto; gap:12px; align-items:start; padding:12px 14px; border:1px solid var(--zsqm-border); border-radius:10px; background:var(--zsqm-surface); color:var(--zsqm-text); }',
+		'.zsqm-audit-row.is-rollback { border-color:var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); }',
+		'.zsqm-audit-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:5px; }',
+		'.zsqm-audit-time { font-size:12px; color:var(--zsqm-text-muted); font-variant-numeric:tabular-nums; }',
+		'.zsqm-audit-detail { font-size:12px; color:var(--zsqm-text-muted); line-height:1.55; word-break:break-all; }',
+		'.zsqm-audit-changes { display:flex; flex-direction:column; gap:5px; min-width:0; }',
+		'.zsqm-audit-change { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 6px; padding:5px 8px; border-radius:7px; background:var(--zsqm-surface-alt); border:1px solid var(--zsqm-border-soft); color:var(--zsqm-text); font-size:12px; line-height:1.5; }',
+		'.zsqm-audit-k { font-weight:700; color:var(--zsqm-text); word-break:break-all; }',
+		'.zsqm-audit-v { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; word-break:break-all; }',
+		'.zsqm-audit-old { color:var(--zsqm-text-muted); text-decoration:line-through; }',
+		'.zsqm-audit-new { color:var(--zsqm-ok-fg); font-weight:600; }',
+		'.zsqm-audit-actions { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }',
+		'@media (max-width: 780px) { .zsqm-audit-row { grid-template-columns:1fr; } .zsqm-audit-actions { align-items:flex-start; flex-direction:row; flex-wrap:wrap; } }',
+		'.zsqm-modal input[type="number"] { width:150px; }',
+		'.zsqm-feedback { display:flex; align-items:flex-start; gap:8px; margin:0 0 12px; padding:9px 12px; border-radius:10px; border:1px solid var(--zsqm-info-border); background:var(--zsqm-info-bg); color:var(--zsqm-info-fg); font-size:12.5px; line-height:1.5; }',
+		'.zsqm-feedback.is-ok { border-color:var(--zsqm-ok-border); background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); }',
+		'.zsqm-feedback.is-warn { border-color:var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); }',
+		'.zsqm-feedback.is-err { border-color:var(--zsqm-err-border); background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); }',
+		'.zsqm-feedback-glyph { flex:0 0 auto; font-weight:700; }',
+		'.zsqm-feedback-body { flex:1 1 auto; min-width:0; }',
+		'.zsqm-feedback-title { font-weight:600; }',
+		'.zsqm-feedback-detail { margin-top:2px; font-size:12px; opacity:0.92; word-break:break-word; }',
+		'.zsqm-feedback-ts { flex:0 0 auto; font-size:12px; opacity:0.8; font-variant-numeric:tabular-nums; margin-top:1px; }',
+		'.zsqm-feedback-close { flex:0 0 auto; border:none !important; background:transparent !important; color:inherit !important; cursor:pointer; font-size:15px; line-height:1.1; padding:0 2px !important; min-height:0 !important; opacity:0.75; }',
+		'.zsqm-feedback-close:hover { opacity:1; }',
+		'.zsqm-feedback-action { flex:0 0 auto; align-self:center; }',
+		'.zsqm-freshness { display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--zsqm-text-muted); white-space:nowrap; font-variant-numeric:tabular-nums; }',
+		'.zsqm-freshness::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--zsqm-qbar-ok); display:inline-block; }',
+		'.zsqm-freshness.is-paused { color:var(--zsqm-warn-fg); }',
+		'.zsqm-freshness.is-paused::before { background:var(--zsqm-warn-fg); }',
+		'.zsqm-freshness.is-err { color:var(--zsqm-err-fg); }',
+		'.zsqm-freshness.is-err::before { background:var(--zsqm-err-fg); }',
+		'.zsqm-drill-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; margin-bottom:12px; }',
+		'.zsqm-drill-field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--zsqm-text-muted); font-weight:600; min-width:0; }',
+		'.zsqm-drill-field select, .zsqm-drill-field input { min-width:150px; font-weight:400; }',
+		'.zsqm-drill-field.zsqm-drill-grow { flex:1 1 220px; }',
+		'.zsqm-drill-field.zsqm-drill-grow input { width:100%; }',
+		'.zsqm-drill-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-left:auto; }',
+		'.zsqm-drill-empty { padding:16px 14px; border:1px dashed var(--zsqm-border); border-radius:10px; background:var(--zsqm-surface-alt); color:var(--zsqm-text-muted); font-size:12.5px; line-height:1.8; }',
+		'.zsqm-drill-empty strong { color:var(--zsqm-text); }',
+		'.zsqm-drill-table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }',
+		'.zsqm-drill-table { min-width:860px; }',
+		'.zsqm-drill-table th { vertical-align:bottom; }',
+		'.zsqm-drill-table th.is-snap-col { min-width:150px; }',
+		'.zsqm-drill-col-head { display:flex; flex-direction:column; gap:3px; align-items:flex-start; }',
+		'.zsqm-drill-col-name { font-size:12px; font-weight:700; color:var(--zsqm-text); word-break:break-word; }',
+		'.zsqm-drill-col-sub { font-size:12px; color:var(--zsqm-text-muted); font-weight:400; font-variant-numeric:tabular-nums; white-space:nowrap; }',
+		'.zsqm-drill-metric { min-width:150px; font-weight:600; color:var(--zsqm-text-sec); }',
+		'.zsqm-drill-metric-hint { display:block; margin-top:2px; font-weight:400; font-size:11.5px; line-height:1.5; color:var(--zsqm-text-muted); white-space:normal; }',
+		'.zsqm-drill-cell { display:flex; flex-direction:column; gap:3px; align-items:flex-start; font-variant-numeric:tabular-nums; }',
+		'.zsqm-drill-cell-main { font-weight:600; color:var(--zsqm-text); }',
+		'.zsqm-drill-cell-sub { font-size:11.5px; color:var(--zsqm-text-muted); font-weight:400; line-height:1.5; }',
+		'.zsqm-drill-cell.is-changed { background:var(--zsqm-info-bg); }',
+		'.zsqm-miniq { display:flex; width:118px; height:8px; border-radius:999px; overflow:hidden; background:var(--zsqm-bar-track); }',
+		'.zsqm-miniq > span { display:block; height:100%; }',
+		'.zsqm-delta { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:999px; font-size:11.5px; font-weight:600; border:1px solid var(--zsqm-neutral-border); background:var(--zsqm-neutral-bg); color:var(--zsqm-neutral-fg); font-variant-numeric:tabular-nums; white-space:nowrap; }',
+		'.zsqm-delta.is-good { border-color:var(--zsqm-ok-border); background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); }',
+		'.zsqm-delta.is-bad { border-color:var(--zsqm-err-border); background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); }',
+		'.zsqm-drill-pick { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--zsqm-text-sec); cursor:pointer; }',
+		'.zsqm-wrap .cbi-button:focus-visible, .zsqm-wrap input:focus-visible, .zsqm-wrap select:focus-visible, .zsqm-wrap textarea:focus-visible, .zsqm-wrap a:focus-visible, .zsqm-wrap .zsqm-tab:focus-visible, .zsqm-modal .cbi-button:focus-visible, .zsqm-modal input:focus-visible, .zsqm-modal select:focus-visible, .zsqm-modal textarea:focus-visible { outline:2px solid var(--zsqm-accent); outline-offset:2px; }',
+		'.zsqm-glossary { margin-top:14px; padding:0; border:1px solid var(--zsqm-border); border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); }',
+		'.zsqm-glossary summary { cursor:pointer; padding:11px 14px; font-size:13px; font-weight:700; color:var(--zsqm-text); }',
+		'.zsqm-glossary summary:focus-visible { outline:2px solid var(--zsqm-accent); outline-offset:-2px; border-radius:12px; }',
+		'.zsqm-glossary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:8px 14px; padding:0 14px 14px; }',
+		'.zsqm-glossary-item { font-size:12.5px; line-height:1.65; color:var(--zsqm-text-sec); }',
+		'.zsqm-glossary-item strong { color:var(--zsqm-text); }',
+		'@media (prefers-reduced-motion: reduce) { .zsqm-wrap *, .zsqm-modal * { transition:none !important; animation:none !important; scroll-behavior:auto !important; } }',
+		'@media (max-width: 760px) { .zsqm-drill-actions { margin-left:0; } .zsqm-drill-field, .zsqm-drill-field select, .zsqm-drill-field input { width:100%; } }',
 		'.zsqm-hero-title { font-size:17px; font-weight:700; letter-spacing:0.2px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; color:var(--zsqm-text); }',
 		'.zsqm-pill { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }',
 		'.zsqm-pill-ok { background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); border:1px solid var(--zsqm-ok-border); }',
@@ -848,12 +1113,12 @@ var STYLESHEET = (function() {
 		'.zsqm-tab:hover { background:var(--zsqm-surface-hover); color:var(--zsqm-text); border-color:var(--zsqm-accent-border); transform:translateY(-1px); }',
 		'.zsqm-tab.is-active { background:var(--zsqm-surface-active); color:var(--zsqm-text); border-color:var(--zsqm-accent); box-shadow:0 4px 12px rgba(37,99,235,0.12); }',
 		'.zsqm-tab-head { font-size:13.5px; font-weight:700; color:var(--zsqm-text); display:flex; justify-content:space-between; align-items:center; gap:6px; }',
-		'.zsqm-tab-meta { font-size:11.5px; color:var(--zsqm-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }',
+		'.zsqm-tab-meta { font-size:12px; color:var(--zsqm-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }',
 		'.zsqm-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:12px; margin-bottom:14px; }',
 		'.zsqm-card { background:var(--zsqm-surface); color:var(--zsqm-text); border:1px solid var(--zsqm-border); border-radius:12px; padding:15px 16px; box-shadow:0 1px 3px rgba(15,23,42,0.06); }',
 		'.zsqm-kpi-lbl { font-size:12px; color:var(--zsqm-text-muted); font-weight:600; margin-bottom:6px; }',
 		'.zsqm-kpi-val { font-size:19px; font-weight:700; color:var(--zsqm-text); line-height:1.25; }',
-		'.zsqm-kpi-foot { font-size:11.5px; color:var(--zsqm-text-muted); margin-top:6px; }',
+		'.zsqm-kpi-foot { font-size:12px; color:var(--zsqm-text-muted); margin-top:6px; line-height:1.55; }',
 		'.zsqm-sec-hd { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }',
 		'.zsqm-sec-title { font-size:14.5px; font-weight:700; color:var(--zsqm-text); }',
 		'.zsqm-qrow { display:grid; grid-template-columns:172px 1fr 100px 92px; align-items:center; gap:10px; padding:7px 6px; border-radius:6px; background:var(--zsqm-surface); color:var(--zsqm-text); border-bottom:1px dashed var(--zsqm-border-soft); font-size:12.5px; }',
@@ -883,7 +1148,7 @@ var STYLESHEET = (function() {
 		'.zsqm-b-low { background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); border:1px solid var(--zsqm-warn-border); }',
 		'.zsqm-b-blk { background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); border:1px solid var(--zsqm-err-border); }',
 		'.zsqm-b-p2p { background:var(--zsqm-purple-bg); color:var(--zsqm-purple-fg); border:1px solid var(--zsqm-purple-border); }',
-		'.zsqm-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:5px; font-size:11.5px; font-weight:600; }',
+		'.zsqm-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:5px; font-size:12px; font-weight:600; }',
 		'.zsqm-tag-ok { background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); border:1px solid var(--zsqm-ok-border); }',
 		'.zsqm-tag-warn { background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); border:1px solid var(--zsqm-warn-border); }',
 		'.zsqm-tag-err { background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); border:1px solid var(--zsqm-err-border); }',
@@ -904,7 +1169,7 @@ var STYLESHEET = (function() {
 		'.zsqm-textarea { width:100%; min-height:240px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; line-height:1.55; padding:12px; border-radius:10px; background:var(--zsqm-input-bg); color:var(--zsqm-text); border:1px solid var(--zsqm-border); box-sizing:border-box; }',
 		'.zsqm-btn-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }',
 	'.zsqm-table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }',
-	'.zsqm-table { width:100%; border-collapse:collapse; font-size:12.5px; color:var(--zsqm-text); }',
+	'.zsqm-table { width:100%; border-collapse:collapse; font-size:13px; color:var(--zsqm-text); }',
 	'.zsqm-table th { text-align:left; padding:8px 10px; background:var(--zsqm-surface); color:var(--zsqm-text-muted); border-bottom:1.5px solid var(--zsqm-border); font-weight:600; white-space:normal; }',
 	'.zsqm-table td { padding:8px 10px; background:transparent; color:var(--zsqm-text); border-bottom:1px solid var(--zsqm-border-soft); vertical-align:middle; white-space:normal; }',
 	/* Sortable column headers */
@@ -932,8 +1197,8 @@ var STYLESHEET = (function() {
 		'.zsqm-ctl-card { padding:13px 14px; border-radius:12px; border:1px solid var(--zsqm-border); background:var(--zsqm-surface); color:var(--zsqm-text); display:flex; flex-direction:column; gap:8px; }',
 		'.zsqm-qbar { height:6px; border-radius:999px; background:var(--zsqm-bar-track); overflow:hidden; margin-top:4px; }',
 		'.zsqm-qbar-fill { height:100%; border-radius:999px; transition:width .25s ease; }',
-		'.zsqm-muted { color:var(--zsqm-text-muted); font-size:12px; }',
-		'.zsqm-wrap .cbi-button, .zsqm-modal .cbi-button { background:var(--zsqm-surface-subtle) !important; color:var(--zsqm-text) !important; border:1px solid var(--zsqm-border) !important; border-radius:7px; padding:5px 12px; height:auto; min-height:30px; line-height:1.35; font-size:12.5px; font-weight:600; text-transform:none; box-shadow:none; }',
+		'.zsqm-muted { color:var(--zsqm-text-muted); font-size:12.5px; line-height:1.55; }',
+		'.zsqm-wrap .cbi-button, .zsqm-modal .cbi-button { background:var(--zsqm-surface-subtle) !important; color:var(--zsqm-text) !important; border:1px solid var(--zsqm-border) !important; border-radius:7px; padding:6px 12px; height:auto; min-height:32px; line-height:1.35; font-size:13px; font-weight:600; text-transform:none; box-shadow:none; }',
 		'.zsqm-wrap .cbi-button:not(.cbi-button-action):not(.cbi-button-add):not(.cbi-button-apply):not(.cbi-button-save):not(.cbi-button-positive):not(.cbi-button-remove):not(.cbi-button-negative):hover, .zsqm-modal .cbi-button:not(.cbi-button-action):not(.cbi-button-add):not(.cbi-button-apply):not(.cbi-button-save):not(.cbi-button-positive):not(.cbi-button-remove):not(.cbi-button-negative):hover { background:var(--zsqm-surface-hover) !important; color:var(--zsqm-text) !important; border-color:var(--zsqm-accent-border) !important; }',
 		'.zsqm-wrap .cbi-button.cbi-button-action, .zsqm-modal .cbi-button.cbi-button-action, .zsqm-wrap .cbi-button.cbi-button-add, .zsqm-modal .cbi-button.cbi-button-add { background:var(--zsqm-btn-pri-bg) !important; color:var(--zsqm-btn-on-solid) !important; border-color:var(--zsqm-btn-pri-bg) !important; }',
 		'.zsqm-wrap .cbi-button.cbi-button-apply, .zsqm-modal .cbi-button.cbi-button-apply, .zsqm-wrap .cbi-button.cbi-button-save, .zsqm-modal .cbi-button.cbi-button-save, .zsqm-wrap .cbi-button.cbi-button-positive, .zsqm-modal .cbi-button.cbi-button-positive { background:var(--zsqm-btn-ok-bg) !important; color:var(--zsqm-btn-on-solid) !important; border-color:var(--zsqm-btn-ok-bg) !important; }',
@@ -970,9 +1235,12 @@ return view.extend({
 	connSortDir: -1,
 	pollPaused: false,
 	weightDraft: null,
+	guideDismissed: false,
 	lastStatus: null,
 	lastMacSnap: null,
 	lastConns: null,
+	lastHistory: null,
+	lastAlerts: null,
 	mapWrap: null,
 	devListScrollTop: 0,
 	devListHovered: false,
@@ -980,6 +1248,17 @@ return view.extend({
 	clientOrderKeys: null,
 	panelReqSeq: 0,
 	netAliasMap: {},
+	/* Last action / poll feedback shown below the page header. */
+	lastFeedback: null,
+	busyCount: 0,
+	lastRefreshTs: 0,
+	pollError: '',
+	/* Drill snapshots: persisted browser-side, never sent to the device. */
+	drillSnaps: null,
+	drillSelected: null,
+	drillSelectionInit: false,
+	drillForm: null,
+	drillImportError: '',
 
 	execJson: function(args, fallback) {
 		return fs.exec_direct('/usr/sbin/sqm-npu-ctl', args, 'json').then(function(res) {
@@ -987,6 +1266,35 @@ return view.extend({
 		}).catch(function() {
 			return fallback || {};
 		});
+	},
+
+	/*
+	 * Like execJson() but a failed or empty status read is surfaced to
+	 * the caller so the UI can flag stale data (execJson() silently
+	 * substitutes its fallback, which hides a dead rpcd daemon).
+	 */
+	execJsonStrict: function(args) {
+		return fs.exec_direct('/usr/sbin/sqm-npu-ctl', args, 'json').then(function(res) {
+			if (!res || typeof res !== 'object' || Array.isArray(res))
+				throw new Error('sqm-npu-ctl 未返回有效状态');
+			return res;
+		});
+	},
+
+	withSession: function(args) {
+		var out = Array.isArray(args) ? args.slice() : [];
+		if (typeof L !== 'undefined' && L.env && L.env.sessionid)
+			out.push('--session=' + String(L.env.sessionid));
+		return out;
+	},
+
+	isReadOnly: function() {
+		try {
+			return (typeof L !== 'undefined' && typeof L.hasViewPermission === 'function' &&
+				L.hasViewPermission() === false);
+		} catch (e) {
+			return false;
+		}
 	},
 
 	commitSqmUci: function() {
@@ -1069,7 +1377,9 @@ return view.extend({
 		return Promise.all([
 			uci.load('sqm-npu'),
 			self.execJson(['status'], {}),
-			self.execJson(['mac-snap'], { available: false, clients: [], rules: [] })
+			self.execJson(['mac-snap'], { available: false, clients: [], rules: [] }),
+			self.execJson(['history'], { available: false, entries: [] }),
+			self.execJson(['alerts'], { available: false, entries: [] })
 		]);
 	},
 
@@ -1303,12 +1613,627 @@ return view.extend({
 		]);
 	},
 
+	renderGuideCallout: function() {
+		var self = this;
+		if (self.guideDismissed) return '';
+		var st = self.lastStatus || {};
+		var cfg = st.config || {};
+		var hwActive = (st.experimental_sqm === 'Y');
+		var enabled = hwActive || !!cfg.enabled;
+		var totalOaf = (Number(cfg.domain_rules) || 0) + (Number(cfg.sig_rules) || 0);
+		var profile = String(cfg.profile || uci.get('sqm-npu', 'wan', 'profile') || 'smart');
+		if (enabled && (totalOaf > 0 || profile === 'balanced')) return '';
+		var dbInfo = describeOafDb(cfg);
+		var title, desc;
+		if (!enabled) {
+			title = '尚未启用 SQM · 3 步完成首次配置';
+			desc = '填写运营商签约带宽、确认优先模式并启用。当前规则库：' + dbInfo.shortText + '，OAF 规则 ' + totalOaf + ' 条。' +
+				'没有规则时 SQM 仍可做总带宽整形与主机/应用限速，但 Q0–Q7 保持均匀队列。';
+		} else if (!hwActive) {
+			title = '启用配置已保存，尚未应用到 NPU 硬件';
+			desc = '当前 UCI 已保存 enabled=1（下行 ' + fmtKbps(cfg.download || 0) + ' · 上行 ' + fmtKbps(cfg.upload || 0) +
+				'），但硬件流控尚未激活。请打开配置向导确认并应用，或到「参数配置」页点击「保存并应用」。';
+		} else {
+			title = 'SQM 已启用，但 Q0–Q7 队列尚未划分';
+			desc = '当前 OAF 规则为 ' + totalOaf + ' 条，Q0–Q7 保持均匀 4096 B，仅总带宽整形与主机/应用限速生效。' +
+				'队列划分需要自行准备并加载规则（本插件不内置规则库或规则内容）。';
+		}
+		return E('div', { 'class': 'zsqm-guide' + (!enabled ? '' : ' is-warn'), 'role': 'region', 'aria-label': 'SQM 配置引导' }, [
+			E('div', { 'class': 'zsqm-guide-main' }, [
+				E('div', { 'class': 'zsqm-guide-title' }, title),
+				E('div', { 'class': 'zsqm-guide-desc' }, desc)
+			]),
+			E('div', { 'class': 'zsqm-btn-row' }, [
+				E('button', {
+					'type': 'button', 'class': 'cbi-button cbi-button-action',
+					'click': function() { self.openSetupGuide(); }
+				}, '打开配置向导'),
+				E('button', {
+					'type': 'button', 'class': 'cbi-button',
+					'title': '前往应用规则中心查看当前规则库状态与说明',
+					'click': function() {
+						self.guideDismissed = true;
+						self.activePanel = 'rules';
+						self.ensureCustomOafLoaded();
+						self.refreshActiveView();
+					}
+				}, '应用规则中心'),
+				E('button', {
+					'type': 'button', 'class': 'cbi-button',
+					'title': '暂时隐藏此提示（刷新页面后重新显示）',
+					'click': function() { self.guideDismissed = true; self.refreshActiveView(); }
+				}, '稍后')
+			])
+		]);
+	},
+
+	openSetupGuide: function() {
+		var self = this;
+		var st = self.lastStatus || {};
+		var cfg = st.config || {};
+		var dbInfo = describeOafDb(cfg);
+		var totalOaf = (Number(cfg.domain_rules) || 0) + (Number(cfg.sig_rules) || 0);
+		var curUp = Number(uci.get('sqm-npu', 'wan', 'upload')) || 0;
+		var curDown = Number(uci.get('sqm-npu', 'wan', 'download')) || 0;
+		var curProfile = String(uci.get('sqm-npu', 'wan', 'profile') || 'smart') === 'balanced' ? 'balanced' : 'smart';
+		var wanText = (cfg.wan_dev && cfg.wan_dev !== 'auto')
+			? (cfg.wan_dev + (cfg.wan_phys && cfg.wan_dev !== cfg.wan_phys ? ('（' + cfg.wan_phys + '）') : ''))
+			: ('自动探测' + (cfg.wan_phys ? ('（当前 ' + cfg.wan_phys + '）') : ''));
+
+		var parseLimit = function(raw) {
+			var v = String(raw == null ? '' : raw).trim();
+			if (!/^\d+$/.test(v)) return null;
+			var n = Number(v);
+			return (isFinite(n) && n >= 0 && n <= 2500000) ? n : null;
+		};
+		var parseSigned = function(raw) {
+			var v = String(raw == null ? '' : raw).trim();
+			if (!/^\d+(\.\d+)?$/.test(v)) return null;
+			var n = Number(v);
+			return (isFinite(n) && n > 0 && n <= 10000) ? n : null;
+		};
+
+		var signedDownIn = E('input', {
+			'type': 'number', 'min': '0', 'step': '1', 'class': 'cbi-input-text',
+			'placeholder': '例如 1000', 'aria-label': '签约下行带宽（Mbps）',
+			'autocomplete': 'off', 'inputmode': 'decimal'
+		});
+		var signedUpIn = E('input', {
+			'type': 'number', 'min': '0', 'step': '1', 'class': 'cbi-input-text',
+			'placeholder': '例如 100', 'aria-label': '签约上行带宽（Mbps）',
+			'autocomplete': 'off', 'inputmode': 'decimal'
+		});
+		var downIn = E('input', {
+			'type': 'number', 'min': '0', 'max': '2500000', 'step': '1', 'class': 'cbi-input-text',
+			'aria-label': '下行限速（kbit/s）', 'autocomplete': 'off',
+			'value': curDown > 0 ? String(curDown) : ''
+		});
+		var upIn = E('input', {
+			'type': 'number', 'min': '0', 'max': '2500000', 'step': '1', 'class': 'cbi-input-text',
+			'aria-label': '上行限速（kbit/s）', 'autocomplete': 'off',
+			'value': curUp > 0 ? String(curUp) : ''
+		});
+		var profileSel = E('select', { 'class': 'cbi-input-select', 'aria-label': '流量优先模式' }, [
+			E('option', { 'value': 'smart', 'selected': curProfile === 'smart' ? 'selected' : null },
+				'智能队列优先（推荐：加载 OAF 规则后自动按 Q0–Q7 调度）'),
+			E('option', { 'value': 'balanced', 'selected': curProfile === 'balanced' ? 'selected' : null },
+				'均衡直通（保留规则库，强制八队列 4096 B 均匀）')
+		]);
+		var summary = E('div', { 'class': 'zsqm-guide-summary', 'aria-live': 'polite' });
+		var errEl = E('div', { 'class': 'zsqm-guide-err', 'role': 'alert' });
+
+		var showErr = function(msg) {
+			errEl.textContent = msg || '';
+			/* The stylesheet defaults this block to display:none; an empty
+			 * inline value would fall back to that rule. */
+			errEl.style.display = msg ? 'block' : 'none';
+		};
+		var refreshSummary = function() {
+			var down = parseLimit(downIn.value), up = parseLimit(upIn.value);
+			var parts = [];
+			if (down == null || up == null) {
+				parts.push('限速值需为 0–2500000 的整数（单位 kbit/s）；0 表示不限。');
+			} else {
+				parts.push('将写入并启用：' + (down > 0 ? ('下行 ' + fmtKbps(down) + '（' + down + ' kbit/s）') : '下行不限') +
+					' · ' + (up > 0 ? ('上行 ' + fmtKbps(up) + '（' + up + ' kbit/s）') : '上行不限'));
+				if (down > 0 && down < 1000)
+					parts.push('下行低于 1 Mbps，请确认数值。');
+				if (up > 0 && up < 500)
+					parts.push('上行低于 0.5 Mbps，请确认数值。');
+			}
+			summary.textContent = parts.join(' ');
+		};
+		downIn.addEventListener('input', function() { showErr(''); refreshSummary(); });
+		upIn.addEventListener('input', function() { showErr(''); refreshSummary(); });
+
+		var fillFromSigned = function() {
+			var sd = parseSigned(signedDownIn.value), su = parseSigned(signedUpIn.value);
+			if (sd == null && su == null) {
+				showErr('请先填写至少一项签约带宽（Mbps，大于 0），再点击计算。');
+				return false;
+			}
+			showErr('');
+			if (sd != null) downIn.value = String(Math.max(1, Math.round(sd * 1000 * 0.94)));
+			if (su != null) upIn.value = String(Math.max(1, Math.round(su * 1000 * 0.92)));
+			refreshSummary();
+			return true;
+		};
+
+		refreshSummary();
+
+		var rulesNote = totalOaf > 0
+			? ('已加载 ' + totalOaf + ' 条 OAF 规则；智能优先模式下将按 Q0–Q7 权重调度。')
+			: ('当前没有可用规则：Q0–Q7 不会划分，仅总带宽整形与主机/应用限速生效。为尊重软件版权，本插件不内置规则库或规则内容；' +
+				'如需按应用/分类调度，请先自行准备规则并在应用规则中心导入。');
+
+		var body = E('div', { 'class': 'zsqm-modal-body' }, [
+			E('div', { 'class': 'zsqm-guide-steps' }, [
+				E('div', { 'class': 'zsqm-guide-step' }, [
+					E('div', { 'class': 'zsqm-guide-step-h' }, '① 带宽与限速（WAN：' + wanText + '）'),
+					E('div', { 'class': 'zsqm-guide-note' },
+						'填写运营商签约带宽（Mbps），点击「按 94% / 92% 计算并填入」得到推荐限速；也可以直接填写限速值（kbit/s）。'),
+					E('div', { 'class': 'zsqm-guide-calc' }, [
+						E('label', { 'class': 'zsqm-field' }, [
+							E('span', {}, '签约下行 (Mbps)'), signedDownIn
+						]),
+						E('label', { 'class': 'zsqm-field' }, [
+							E('span', {}, '签约上行 (Mbps)'), signedUpIn
+						]),
+						E('button', {
+							'type': 'button', 'class': 'cbi-button cbi-button-action',
+							'title': '下行按签约带宽 94%、上行按 92% 计算推荐限速并填入下方输入框',
+							'click': fillFromSigned
+						}, '按 94% / 92% 计算并填入')
+					]),
+					E('div', { 'class': 'zsqm-form-grid-2' }, [
+						E('label', { 'class': 'zsqm-field' }, [
+							E('span', {}, '下行限速 (kbit/s)'), downIn
+						]),
+						E('label', { 'class': 'zsqm-field' }, [
+							E('span', {}, '上行限速 (kbit/s)'), upIn
+						])
+					]),
+					summary
+				]),
+				E('div', { 'class': 'zsqm-guide-step' }, [
+					E('div', { 'class': 'zsqm-guide-step-h' }, '② 流量优先模式'),
+					profileSel,
+					E('div', { 'class': 'zsqm-guide-note' },
+						'智能优先：加载 OAF 规则后按 Q0–Q7 权重调度（无规则时仍为均匀队列）；均衡直通：保留规则但强制均匀 4096 B。')
+				]),
+				E('div', { 'class': 'zsqm-guide-step' }, [
+					E('div', { 'class': 'zsqm-guide-step-h' }, '③ 规则库与队列状态'),
+					E('div', { 'class': 'zsqm-btn-row' }, [
+						E('span', { 'class': 'zsqm-tag ' + (dbInfo.tagCls || 'zsqm-tag-neutral') }, dbInfo.tagText || '未安装'),
+						E('span', { 'class': 'zsqm-guide-note' }, dbInfo.shortText + ' · OAF 规则 ' + totalOaf + ' 条')
+					]),
+					E('div', { 'class': 'zsqm-guide-note' }, rulesNote)
+				])
+			]),
+			errEl
+		]);
+
+		var applyBtn = E('button', {
+			'type': 'button', 'class': 'btn cbi-button cbi-button-action',
+			'click': function() {
+				var down = parseLimit(downIn.value), up = parseLimit(upIn.value);
+				if ((down == null || up == null) &&
+				    (parseSigned(signedDownIn.value) != null || parseSigned(signedUpIn.value) != null)) {
+					fillFromSigned();
+					down = parseLimit(downIn.value);
+					up = parseLimit(upIn.value);
+				}
+				if (down == null || up == null) {
+					showErr('限速值无效：请填写 0–2500000 的整数（单位 kbit/s），或填写签约带宽后点击自动计算。');
+					return;
+				}
+				if (down === 0 && up === 0) {
+					showErr('下行与上行同时为 0 时 SQM 不会整形带宽。请至少填写一个大于 0 的限速值；如只想按规则调度，请关闭向导后在参数配置中手动启用。');
+					return;
+				}
+				showErr('');
+				applyBtn.disabled = true;
+				applyBtn.textContent = '正在应用…';
+				var profile = profileSel.value === 'balanced' ? 'balanced' : 'smart';
+				uci.set('sqm-npu', 'wan', 'enabled', '1');
+				uci.set('sqm-npu', 'wan', 'upload', String(up));
+				uci.set('sqm-npu', 'wan', 'download', String(down));
+				uci.set('sqm-npu', 'wan', 'profile', profile);
+				/* Keep the configuration form in sync so a later manual save
+				 * writes the same values the wizard applied. */
+				self.syncFormMapField('enabled', '1', true, true);
+				self.syncFormMapField('upload', String(up), false, true);
+				self.syncFormMapField('download', String(down), false, true);
+				self.syncFormMapField('profile', profile, false, true);
+				return self.commitSqmUci().then(function() {
+					return fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(['apply']));
+				}).then(function(res) {
+					if (res && res.code !== 0)
+						throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
+					ui.hideModal();
+					var msg = '快速配置已应用：启用 SQM，下行 ' + (down > 0 ? fmtKbps(down) : '不限') +
+						' / 上行 ' + (up > 0 ? fmtKbps(up) : '不限') + '，优先模式：' +
+						(profile === 'balanced' ? '均衡直通' : '智能优先') + '。';
+					if (profile !== 'balanced' && totalOaf === 0)
+						msg += ' 当前 OAF 规则为 0：Q0–Q7 仍为均匀队列，仅带宽整形/限速生效。';
+					ui.addTimeLimitedNotification(null, E('p', {}, [msg]), 8000, 'notice');
+					self.activePanel = 'overview';
+					self.guideDismissed = false;
+					return self.fetchPanelData();
+				}).catch(function(err) {
+					applyBtn.disabled = false;
+					applyBtn.textContent = '保存并应用';
+					showErr('应用失败：' + (err && err.message ? err.message : String(err)));
+				});
+			}
+		}, '保存并应用');
+		if (self.isReadOnly()) {
+			applyBtn.disabled = true;
+			applyBtn.title = '当前账号只有只读权限，无法保存配置';
+			applyBtn.textContent = '只读权限（不可应用）';
+		}
+
+		ui.showModal('首次配置向导', [
+			body,
+			E('div', { 'class': 'zsqm-modal-foot button-row right' }, [
+				E('button', {
+					'type': 'button', 'class': 'btn cbi-button',
+					'click': function() { ui.hideModal(); }
+				}, _('Cancel')),
+				E('button', {
+					'type': 'button', 'class': 'btn cbi-button',
+					'title': '关闭向导并前往应用规则中心查看规则库与自定义规则',
+					'click': function() {
+						ui.hideModal();
+						self.activePanel = 'rules';
+						self.ensureCustomOafLoaded();
+						self.refreshActiveView();
+					}
+				}, '前往应用规则中心'),
+				applyBtn
+			])
+		], 'cbi-modal', 'zsqm-modal', 'zsqm-modal-wide');
+	},
+
+	syncAllFormFieldsFromUci: function() {
+		if (typeof document === 'undefined')
+			return;
+		var nodes = document.querySelectorAll('[name^="cbid.sqm-npu.wan."], [id^="widget.cbid.sqm-npu.wan."]');
+		for (var i = 0; i < nodes.length; i++) {
+			var el = nodes[i];
+			var tag = el.tagName;
+			if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA')
+				continue;
+			if (el.type === 'hidden' || el.type === 'file')
+				continue;
+			var key = '';
+			var nm = el.getAttribute('name');
+			if (nm && nm.indexOf('cbid.sqm-npu.wan.') === 0)
+				key = nm.slice('cbid.sqm-npu.wan.'.length);
+			else {
+				var id = el.getAttribute('id') || '';
+				if (id.indexOf('widget.cbid.sqm-npu.wan.') === 0)
+					key = id.slice('widget.cbid.sqm-npu.wan.'.length);
+			}
+			if (!key || key.indexOf('.') >= 0)
+				continue;
+			var val = uci.get('sqm-npu', 'wan', key);
+			if (val == null)
+				continue;
+			if (el.type === 'checkbox')
+				el.checked = (String(val) === '1' || val === true);
+			else
+				el.value = String(val);
+		}
+	},
+
+	confirmRollback: function(entry) {
+		var self = this;
+		if (!entry || !entry.id || !entry.snapshot)
+			return;
+		if (self.isReadOnly()) {
+			ui.addNotification(null, E('p', {}, ['当前账号只有只读权限，无法执行回滚。']), 'warning');
+			return;
+		}
+		var meta = AUDIT_ACTION_META[entry.action] || { label: entry.action || '操作', cls: 'zsqm-tag-neutral' };
+		var changes = Array.isArray(entry.changes) ? entry.changes : [];
+		var errEl = E('div', { 'class': 'zsqm-guide-err', 'role': 'alert' });
+		var showErr = function(msg) {
+			errEl.textContent = msg || '';
+			errEl.style.display = msg ? 'block' : 'none';
+		};
+		var cancelBtn = E('button', {
+			'type': 'button', 'class': 'btn cbi-button',
+			'click': function() { ui.hideModal(); }
+		}, _('Cancel'));
+		var okBtn = E('button', {
+			'type': 'button', 'class': 'btn cbi-button cbi-button-action',
+			'click': function() {
+				showErr('');
+				okBtn.disabled = true;
+				cancelBtn.disabled = true;
+				okBtn.textContent = '正在回滚…';
+				return fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(['history-rollback', String(entry.id)])).then(function(res) {
+					if (res && res.code !== 0)
+						throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
+					ui.hideModal();
+					ui.addTimeLimitedNotification(null, E('p', {},
+						['已回滚到该操作之前的配置，并重新下发 NPU 硬件流控。']), 4000, 'notice');
+					self.weightDraft = null;
+					self.activePanel = 'audit';
+					uci.unload('sqm-npu');
+					return L.resolveDefault(uci.load('sqm-npu'), null).then(function() {
+						self.syncAllFormFieldsFromUci();
+					});
+				}).then(function() {
+					return self.fetchPanelData();
+				}).catch(function(err) {
+					okBtn.disabled = false;
+					cancelBtn.disabled = false;
+					okBtn.textContent = '确认回滚';
+					showErr('回滚失败：' + (err && err.message ? err.message : String(err)));
+				});
+			}
+		}, '确认回滚');
+
+		ui.showModal('确认回滚配置', [
+			E('div', { 'class': 'zsqm-modal-body' }, [
+				E('div', { 'class': 'zsqm-guide-step' }, [
+					E('div', { 'class': 'zsqm-audit-head' }, [
+						E('span', { 'class': 'zsqm-tag ' + meta.cls }, meta.label),
+						E('span', { 'class': 'zsqm-audit-time' }, fmtAuditTime(entry.ts))
+					]),
+					E('div', { 'class': 'zsqm-guide-note' },
+						'将恢复到该操作之前的完整 sqm-npu 配置（含共 ' + changes.length + ' 项变更' +
+						(entry.changes_truncated ? '，差异列表已截断' : '') + '），并立即重新下发 NPU 硬件流控。')
+				]),
+				E('div', { 'class': 'zsqm-guide-note' },
+					'当前配置会自动保留为一条新的历史记录，回滚后仍可在「变更审计」中再次回滚撤销。' +
+					'主机/应用限速等已持久化到 UCI 的规则随快照一起恢复；仅在硬件层的临时流控限速不在 UCI 快照内。'),
+				errEl
+			]),
+			E('div', { 'class': 'zsqm-modal-foot button-row right' }, [
+				cancelBtn,
+				E('button', {
+					'type': 'button', 'class': 'btn cbi-button',
+					'title': '关闭弹窗并刷新审计记录',
+					'click': function() {
+						ui.hideModal();
+						return self.fetchPanelData();
+					}
+				}, '刷新记录'),
+				okBtn
+			])
+		], 'cbi-modal', 'zsqm-modal');
+	},
+
+	renderAuditPanel: function() {
+		var self = this;
+		var hist = self.lastHistory || {};
+		var entries = Array.isArray(hist.entries) ? hist.entries : [];
+		var capacity = Number(hist.capacity) || 60;
+		var unavailable = hist.available === false;
+		var ro = self.isReadOnly();
+		var alertsData = self.lastAlerts || {};
+		var alertEntries = Array.isArray(alertsData.entries) ? alertsData.entries : [];
+
+		var alertRows = alertEntries.map(function(a) {
+			var active = (a.active !== false);
+			var acked = !!a.acked;
+			var tags = [
+				E('span', { 'class': 'zsqm-tag ' + (active ? 'zsqm-tag-warn' : 'zsqm-tag-ok') },
+					active ? '活动中' : '已恢复')
+			];
+			if (acked)
+				tags.push(E('span', { 'class': 'zsqm-tag zsqm-tag-ok' }, '已确认'));
+			else if (active)
+				tags.push(E('span', { 'class': 'zsqm-tag zsqm-tag-err' }, '未确认'));
+			var ackMeta = acked
+				? ('确认于 ' + fmtAuditTime(a.acked_ts) + (a.acked_by ? (' · ' + a.acked_by) : ''))
+				: '';
+			var metaText = '首次 ' + fmtAuditTime(a.ts) + ' · 最近 ' + fmtAuditTime(a.last_ts) +
+				(Number(a.count) > 1 ? (' · 累计 ' + Number(a.count) + ' 次') : '');
+			if (a.resolved_ts)
+				metaText += ' · 恢复 ' + fmtAuditTime(a.resolved_ts);
+			if (ackMeta)
+				metaText += ' · ' + ackMeta;
+			return E('div', { 'class': 'zsqm-alert-history-row' + (active ? ' is-active' : '') }, [
+				E('div', { 'class': 'zsqm-alert-history-main' }, [
+					E('div', { 'class': 'zsqm-audit-head' }, tags),
+					E('div', { 'class': 'zsqm-alert-history-msg' }, String(a.message || '')),
+					E('div', { 'class': 'zsqm-alert-history-meta' }, metaText)
+				]),
+				(!ro && !acked) ? E('button', {
+					'type': 'button', 'class': 'cbi-button',
+					'title': '确认该条告警并记录操作者',
+					'click': function() {
+						return self.runCtlAndRefresh(['alerts-ack', String(a.id)],
+							'已确认告警：' + String(a.message || ''));
+					}
+				}, '确认告警') : (ro && !acked ? E('span', { 'class': 'zsqm-muted' }, '只读权限') : '')
+			]);
+		});
+
+		var alertCard = E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
+			E('div', { 'class': 'zsqm-sec-hd' }, [
+				E('div', {}, [
+					E('div', { 'class': 'zsqm-sec-title' }, '告警历史与确认'),
+					E('div', { 'class': 'zsqm-muted' },
+						'自动记录 NPU 不可用、外部规则库未安装、多 WAN 配置、硬件流控桶 ≥80% 等告警并持久化确认状态；' +
+						'当前活动 ' + (Number(alertsData.active) || 0) + ' 条，待确认 ' + (Number(alertsData.unacked) || 0) + ' 条。')
+				]),
+				E('div', { 'class': 'zsqm-btn-row' }, [
+					(Number(alertsData.unacked) > 0 && !ro) ? E('button', {
+						'type': 'button', 'class': 'cbi-button cbi-button-action',
+						'title': '确认全部未确认告警',
+						'click': function() {
+							return self.runCtlAndRefresh(['alerts-ack', 'all'], '已确认全部告警。');
+						}
+					}, '全部确认') : '',
+					E('button', {
+						'type': 'button', 'class': 'cbi-button',
+						'title': '重新读取告警记录',
+						'click': function() { return self.fetchPanelData(false); }
+					}, '刷新告警')
+				])
+			]),
+			alertsData.available === false
+				? E('div', { 'class': 'zsqm-guide-err', 'style': 'display:block;', 'role': 'alert' },
+					'无法读取告警历史：sqm-npu-ctl alerts 调用失败或缺少只读 ACL。')
+				: (alertRows.length
+					? E('div', { 'class': 'zsqm-audit-list' }, alertRows)
+					: E('div', { 'class': 'zsqm-muted' }, '暂无告警记录。'))
+		]);
+
+		var header = E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
+			E('div', { 'class': 'zsqm-sec-hd' }, [
+				E('div', {}, [
+					E('div', { 'class': 'zsqm-sec-title' }, '操作审计与配置变更历史'),
+					E('div', { 'class': 'zsqm-muted' },
+						'记录经 sqm-npu-ctl 执行的保存/应用、热调权重、硬件限速与规则库操作，保留最近 ' + capacity +
+						' 条；带快照的记录可恢复到该操作之前的完整配置（含权重与上下行/主机/应用限速）。')
+				]),
+				E('div', { 'class': 'zsqm-btn-row' }, [
+					E('button', {
+						'type': 'button', 'class': 'cbi-button',
+						'title': '重新读取变更历史',
+						'click': function() { return self.fetchPanelData(false); }
+					}, '刷新记录')
+				])
+			])
+		]);
+
+		if (unavailable) {
+			return E('div', {}, [
+				header,
+				alertCard,
+				E('div', { 'class': 'zsqm-card' }, [
+					E('div', { 'class': 'zsqm-guide-err', 'style': 'display:block;', 'role': 'alert' },
+						'无法读取变更历史：sqm-npu-ctl history 调用失败，或当前 LuCI 用户组缺少只读 ACL。'),
+					E('div', { 'class': 'zsqm-btn-row', 'style': 'margin-top:10px;' }, [
+						E('button', {
+							'type': 'button', 'class': 'cbi-button cbi-button-action',
+							'click': function() { return self.fetchPanelData(false); }
+						}, '重试读取')
+					])
+				])
+			]);
+		}
+
+		if (!entries.length) {
+			return E('div', {}, [
+				header,
+				alertCard,
+				E('div', { 'class': 'zsqm-card' }, [
+					E('div', { 'class': 'zsqm-sec-title', 'style': 'margin-bottom:6px;' }, '暂无变更记录'),
+					E('div', { 'class': 'zsqm-muted' },
+						'在「参数配置」保存并应用、在流控总览热调权重，或执行主机/应用/流控限速后，' +
+						'这里会出现带配置差异和时间戳的审计条目，并可一键回滚。')
+				])
+			]);
+		}
+
+		var rows = entries.map(function(e) {
+			var meta = AUDIT_ACTION_META[e.action] || { label: e.action || '操作', cls: 'zsqm-tag-neutral' };
+			var changes = Array.isArray(e.changes) ? e.changes : [];
+			var isRollback = (e.action === 'history-rollback');
+			var detailText = String(e.detail || '').trim();
+			var failed = (e.ok === false);
+
+			var changeNodes = changes.map(function(c) {
+				var before = String(c.before == null ? '' : c.before);
+				var after = String(c.after == null ? '' : c.after);
+				return E('div', { 'class': 'zsqm-audit-change' }, [
+					E('span', { 'class': 'zsqm-audit-k', 'title': String(c.key || '') }, auditKeyLabel(c.key)),
+					before !== '' ? E('span', { 'class': 'zsqm-audit-v zsqm-audit-old', 'title': before }, before) : '',
+					E('span', { 'class': 'zsqm-muted' }, '→'),
+					E('span', { 'class': 'zsqm-audit-v zsqm-audit-new', 'title': after }, auditValText(after))
+				]);
+			});
+
+			var changeArea;
+			if (changeNodes.length) {
+				var changeChildren = changeNodes.slice();
+				if (e.changes_truncated || changes.length > 6)
+					changeChildren.push(E('div', { 'class': 'zsqm-muted' },
+						'共 ' + changes.length + ' 项差异' + (e.changes_truncated ? '（仅展示前 60 项）' : '')));
+				changeArea = E('div', { 'class': 'zsqm-audit-changes' }, changeChildren);
+			} else {
+				changeArea = E('div', { 'class': 'zsqm-muted' },
+					e.snapshot ? '配置内容无差异' : '运行时操作，无 UCI 配置差异');
+			}
+
+			var actionNode;
+			if (e.snapshot && !ro) {
+				actionNode = E('button', {
+					'type': 'button', 'class': 'cbi-button',
+					'title': '恢复到该操作之前的完整配置并重新下发 NPU 硬件流控',
+					'click': function() { self.confirmRollback(e); }
+				}, '回滚到此前配置');
+			} else if (e.snapshot) {
+				actionNode = E('span', { 'class': 'zsqm-muted', 'title': '只读权限无法回滚' }, '只读权限');
+			} else {
+				actionNode = E('span', { 'class': 'zsqm-muted' }, '不可回滚');
+			}
+
+			var headChildren = [
+				E('span', { 'class': 'zsqm-tag ' + meta.cls }, meta.label)
+			];
+			if (failed)
+				headChildren.push(E('span', { 'class': 'zsqm-tag zsqm-tag-err' }, '执行失败'));
+			headChildren.push(E('span', { 'class': 'zsqm-audit-time' }, fmtAuditTime(e.ts)));
+
+			var leftChildren = [
+				E('div', { 'class': 'zsqm-audit-head' }, headChildren)
+			];
+			if (detailText)
+				leftChildren.push(E('div', { 'class': 'zsqm-audit-detail', 'title': detailText },
+					(e.action === 'history-rollback' ? '目标条目 #' : '参数：') + detailText));
+			leftChildren.push(E('div', { 'class': 'zsqm-audit-detail' },
+				'操作者：' + String(e.actor || 'local-admin') + ' · 记录 #' + String(e.id || '-')));
+
+			return E('div', { 'class': 'zsqm-audit-row' + (isRollback ? ' is-rollback' : '') }, [
+				E('div', {}, leftChildren),
+				changeArea,
+				E('div', { 'class': 'zsqm-audit-actions' }, [actionNode])
+			]);
+		});
+
+		return E('div', {}, [header, alertCard, E('div', { 'class': 'zsqm-audit-list' }, rows)]);
+	},
+
+	renderGlossaryCard: function() {
+		var items = [
+			['DWRR', 'Deficit Weighted Round Robin，八队列按权重分配发送机会；未划分队列时固定 4096 B 均匀轮询。'],
+			['Q0–Q7 队列划分', '需外部 OAF 规则 > 0 条且优先模式为智能优先才会激活；规则库/规则内容不随固件提供。'],
+			['OAF / oaf.db', '外部 ZOAF 规则库（非内置）；也可在应用规则中心自行编写 custom_oaf.cfg。'],
+			['L4S / ECN', '低延迟低损耗队列；PLCR Yellow 区间对支持 ECN 的报文硬件打 CE 标记，降低排队时延与重传。'],
+			['H-QoS / CIR / PIR', '分层 QoS：CIR 为保底承诺速率，PIR 为峰值上限；PLCR 4K/4095 为硬件令牌桶。'],
+			['Autorate', '依据 RTT 增量与队列水位自动伸缩上下行限速，空闲时休眠。'],
+			['流控桶容量', '硬件流控桶上限约 1024；≥80% 会触发状态告警并记入告警历史，建议清理过期临时限速或规划扩容。'],
+			['多 WAN 实例', '主实例 wan 提供分类/OAF/时段规则；附加 enabled=1 且指定 wan_ifname 的 config wan 段共享分类策略并各自应用上行整形与调度。']
+		];
+		return E('details', { 'class': 'zsqm-glossary' }, [
+			E('summary', {}, '术语与口径说明（DWRR / L4S / H-QoS / CIR / PIR / PLCR / OAF / 多 WAN 容量）'),
+			E('div', { 'class': 'zsqm-glossary-grid' }, items.map(function(it) {
+				return E('div', { 'class': 'zsqm-glossary-item' }, [
+					E('strong', {}, it[0] + '：'), it[1]
+				]);
+			}))
+		]);
+	},
+
 	renderHeroAndTabs: function() {
 		var self = this;
 		var st = self.lastStatus || {};
 		var cfg = st.config || {};
 		var ar = st.autorate || {};
 		var ms = self.lastMacSnap || {};
+		var hist = self.lastHistory || {};
+		var histEntries = Array.isArray(hist.entries) ? hist.entries : [];
+		var alerts = self.lastAlerts || {};
+		var alertUnacked = Number(alerts.unacked) || 0;
+		var ro = self.isReadOnly();
 		var hwSqm = (st.experimental_sqm === 'Y');
 		var enabled = hwSqm || !!cfg.enabled;
 		var queueSplit = enabled && !!cfg.queue_split;
@@ -1348,7 +2273,7 @@ return view.extend({
 			{
 				id: 'rules',
 				title: '4 · 应用规则中心',
-				badge: totalOaf + ' 条规则',
+				badge: totalOaf + ' 条规则' + (self.customTextRef && self.customTextRef.dirty ? ' · 未保存' : ''),
 				meta: dbInfo.present ? (dbInfo.shortText + ' · 自定义 .cfg') : '外部 oaf.db · 自定义 .cfg',
 				hasDbIcon: true,
 				dbOk: dbInfo.present && dbInfo.valid && dbInfo.enabled
@@ -1364,8 +2289,35 @@ return view.extend({
 				title: '6 · 参数配置',
 				badge: enabled ? _('运行中') : _('已停用'),
 				meta: '带宽 · 队列权重 · H-QoS · 动态调速'
+			},
+			{
+				id: 'audit',
+				title: '7 · 变更审计',
+				badge: (hist.available === false ? '读取失败' : (histEntries.length ? (histEntries.length + ' 条') : '暂无记录')) +
+					(alertUnacked ? (' · ' + alertUnacked + ' 告警待确认') : ''),
+				meta: '告警确认 · 配置差异 · 权重/限速回滚'
+			},
+			{
+				id: 'drill',
+				title: '8 · 演习回放',
+				badge: ((self.drillSnaps || []).length) + ' 条快照',
+				meta: '多次演练对比 · 场景复现 · 导入导出'
 			}
 		];
+
+		/* Rules editing and drill capture intentionally skip polling so a
+		 * redraw cannot reset the textarea / selected snapshots. */
+		var holdPoll = self.activePanel === 'drill' || self.activePanel === 'rules';
+		var freshness = holdPoll
+			? (self.lastRefreshTs ? ('本页不自动刷新 · 最近 ' + fmtClock(self.lastRefreshTs)) : '本页不自动刷新')
+			: (self.pollPaused
+				? '刷新已暂停'
+				: (self.pollError ? '刷新异常' : ('实时 · ' + (self.lastRefreshTs ? fmtClock(self.lastRefreshTs) : '—'))));
+		var freshnessCls = (holdPoll && !self.pollError) ? '' : (self.pollPaused ? ' is-paused' : (self.pollError ? ' is-err' : ''));
+		var freshnessTitle = self.pollError
+			? ('最近一次状态读取失败：' + self.pollError)
+			: (holdPoll ? '本页不自动轮询，避免打断输入与勾选；点击「刷新当前」可手动读取最新状态'
+				: (self.pollPaused ? '自动刷新已暂停，点击右侧按钮恢复' : '自动刷新间隔约 3 秒；显示最近一次成功读取的时间'));
 
 		return E('div', {}, [
 			E('div', { 'class': 'zsqm-hero' }, [
@@ -1374,6 +2326,10 @@ return view.extend({
 					E('span', { 'class': 'zsqm-pill ' + (enabled ? 'zsqm-pill-ok' : (uciEn ? 'zsqm-pill-warn' : 'zsqm-pill-off')) },
 						enabled ? ('NPU 流控运行中 · ' + (cfg.wan_dev || 'auto')) : (uciEn ? _('Pending Apply / Rolled Back') : _('Disabled'))),
 					E('span', { 'class': 'zsqm-pill ' + modeCls }, modeText),
+					ro ? E('span', {
+						'class': 'zsqm-pill zsqm-pill-warn',
+						'title': '当前账号仅有只读权限：可查看监控、审计与告警，修改操作需管理员授予写权限组'
+					}, '只读权限') : '',
 					E('span', {
 						'class': 'zsqm-pill zsqm-pill-click ' + dbInfo.pillCls,
 						'title': dbInfo.detailText + '（点击跳转应用规则中心）',
@@ -1388,11 +2344,20 @@ return view.extend({
 					])
 				]),
 				E('div', { 'class': 'zsqm-btn-row' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-action',
+						'title': '按运营商签约带宽推荐限速，并一键完成首次启用（不包含任何内置规则库）',
+						'click': function() { self.openSetupGuide(); }
+					}, '配置向导'),
+					E('span', { 'class': 'zsqm-freshness' + freshnessCls, 'title': freshnessTitle }, freshness),
+					self.busyCount > 0 ? E('span', { 'class': 'zsqm-pill zsqm-pill-warn' }, '操作执行中…') : '',
 					ar && ar.running ? E('span', { 'class': 'zsqm-pill zsqm-pill-ok' },
 						'Autorate ' + (Number(ar.rtt_ms) || 0).toFixed(1) + ' ms (Δ+' + (Number(ar.delta_ms) || 0).toFixed(1) + ' ms)') : '',
 					E('button', {
 						'type': 'button',
 						'class': 'cbi-button',
+						'title': self.pollPaused ? '恢复每约 3 秒自动读取设备状态' : '暂停自动刷新，保留当前画面',
 						'click': function() {
 							self.pollPaused = !self.pollPaused;
 							self.refreshActiveView();
@@ -1400,16 +2365,44 @@ return view.extend({
 					}, self.pollPaused ? _('Resume') : _('Pause'))
 				])
 			]),
-			E('div', { 'class': 'zsqm-nav' }, tabs.map(function(t) {
+			(st.warnings && st.warnings.length) ? E('div', { 'class': 'zsqm-alertbar', 'role': 'status' }, [
+				E('div', { 'class': 'zsqm-alertbar-head' }, [
+					E('strong', {}, '设备告警' + (alertUnacked ? ('（' + alertUnacked + ' 条待确认）') : '')),
+					E('button', {
+						'type': 'button', 'class': 'cbi-button zsqm-btn-sm',
+						'click': function() {
+							self.activePanel = 'audit';
+							self.refreshActiveView();
+							return self.fetchPanelData(false);
+						}
+					}, '查看告警历史与确认')
+				])
+			].concat((st.warnings || []).map(function(w) {
+				return E('div', { 'class': 'zsqm-alertbar-item' }, '⚠ ' + String(w));
+			}))) : '',
+			self.renderFeedbackBar(),
+			self.renderStaleBar(),
+			E('div', { 'class': 'zsqm-nav', 'role': 'tablist', 'aria-label': 'SQM 功能页签' }, tabs.map(function(t) {
 				var active = (self.activePanel === t.id);
 				return E('div', {
 					'class': 'zsqm-tab' + (active ? ' is-active' : ''),
+					'data-panel': t.id,
+					'role': 'tab',
+					'aria-selected': active ? 'true' : 'false',
+					'tabindex': active ? '0' : '-1',
+					'keydown': function(ev) {
+						if (ev.key === 'Enter' || ev.key === ' ') {
+							ev.preventDefault();
+							ev.currentTarget.click();
+						}
+					},
 					'click': function() {
 						self.activePanel = t.id;
 						if (t.id === 'rules')
 							self.ensureCustomOafLoaded();
 						self.refreshActiveView();
-						if ((t.id === 'flows' && !self.lastConns) ||
+						if (t.id === 'audit' ||
+						    (t.id === 'flows' && !self.lastConns) ||
 						    (t.id === 'behavior' && self.histRangeMode !== 'today') ||
 						    (t.id !== 'behavior' && self.histRangeMode !== 'today'))
 							self.fetchPanelData(false);
@@ -1430,6 +2423,99 @@ return view.extend({
 		]);
 	},
 
+	/*
+	 * Persistent action feedback: survives the 3 s poll redraw so an
+	 * operator can still read what the last mutation reported.
+	 */
+	setFeedback: function(level, title, detail) {
+		this.lastFeedback = {
+			level: level || 'info',
+			title: String(title == null ? '' : title),
+			detail: String(detail == null ? '' : detail),
+			ts: Date.now()
+		};
+	},
+
+	describeCtlAction: function(args) {
+		var cmd = (args && args[0]) ? String(args[0]) : '';
+		var sub = (args && args[1]) ? String(args[1]) : '';
+		var map = {
+			'set-weights': '应用队列权重',
+			'flow-limit': (sub === 'clear' ? '清除单流限速' : '更新单流限速'),
+			'host-limit': (sub === 'clear' || sub === 'del' ? '移除终端限速' : '更新终端限速'),
+			'app-limit': (sub === 'clear' || sub === 'del' ? '移除应用限速' : '更新应用限速'),
+			'whitelist-add': '添加白名单',
+			'whitelist-del': '移除白名单',
+			'reset-stats': '重置统计计数',
+			'hist-flush': '归档行为历史',
+			'hist-clear': '清理行为历史',
+			'mac-clear': '清理终端记录',
+			'sync-mac-policy': '同步终端策略',
+			'apply': '应用 NPU 流控配置',
+			'start': '启动 NPU 流控',
+			'stop': '停止 NPU 流控',
+			'oaf-reload': '重载规则库',
+			'oaf-install': '安装外部规则库',
+			'unlearn': '清空学习缓存',
+			'history-rollback': '回滚配置',
+			'alerts-ack': '确认告警'
+		};
+		return map[cmd] || ('执行 ' + cmd);
+	},
+
+	renderFeedbackBar: function() {
+		var self = this;
+		var fb = this.lastFeedback;
+		if (!fb) return '';
+		var clsMap = { ok: 'is-ok', warn: 'is-warn', danger: 'is-err', info: '' };
+		var glyphMap = { ok: '✓', warn: '⚠', danger: '✕', info: 'ⓘ' };
+		var cls = clsMap[fb.level] == null ? '' : clsMap[fb.level];
+		var glyph = glyphMap[fb.level] || glyphMap.info;
+		return E('div', {
+			'class': ('zsqm-feedback ' + cls).trim(),
+			'role': 'status',
+			'data-feedback-level': fb.level
+		}, [
+			E('span', { 'class': 'zsqm-feedback-glyph', 'aria-hidden': 'true' }, glyph),
+			E('div', { 'class': 'zsqm-feedback-body' }, [
+				E('div', { 'class': 'zsqm-feedback-title' }, fb.title),
+				fb.detail ? E('div', { 'class': 'zsqm-feedback-detail' }, fb.detail) : null
+			].filter(function(x) { return x != null; })),
+			fb.ts ? E('span', { 'class': 'zsqm-feedback-ts' }, fmtClock(fb.ts)) : null,
+			E('button', {
+				'type': 'button',
+				'class': 'zsqm-feedback-close',
+				'title': '关闭提示',
+				'aria-label': '关闭提示',
+				'click': function() {
+					self.lastFeedback = null;
+					self.refreshActiveView(true);
+				}
+			}, '×')
+		].filter(function(x) { return x != null; }));
+	},
+
+	/*
+	 * A failed poll keeps the last good snapshot on screen; say so
+	 * explicitly instead of letting stale numbers look live.
+	 */
+	renderStaleBar: function() {
+		var self = this;
+		if (!this.pollError || this.pollPaused) return '';
+		return E('div', { 'class': 'zsqm-feedback is-warn', 'role': 'alert' }, [
+			E('span', { 'class': 'zsqm-feedback-glyph', 'aria-hidden': 'true' }, '⚠'),
+			E('div', { 'class': 'zsqm-feedback-body' }, [
+				E('div', { 'class': 'zsqm-feedback-title' }, '状态刷新失败，当前显示的是上次成功读取的数据'),
+				E('div', { 'class': 'zsqm-feedback-detail' }, this.pollError)
+			]),
+			E('button', {
+				'type': 'button',
+				'class': 'cbi-button zsqm-btn-sm zsqm-feedback-action',
+				'click': function() { self.fetchPanelData(false); }
+			}, '立即重试')
+		]);
+	},
+
 	renderOverviewPanel: function() {
 		var self = this;
 		var st = self.lastStatus || {};
@@ -1443,6 +2529,10 @@ return view.extend({
 		var enabled = hwSqm || !!cfg.enabled;
 		var queueSplit = enabled && !!cfg.queue_split;
 		var totalOaf = (Number(cfg.domain_rules) || 0) + (Number(cfg.sig_rules) || 0);
+		var capUsed = Number(cfg.cap_buckets) || 0;
+		var capMax = Number(cfg.cap_buckets_max) || 2028;
+		var capPct = capMax > 0 ? Math.min(100, Math.round(capUsed * 100 / capMax)) : 0;
+		var wanSections = Math.max(1, Number(cfg.wan_sections) || 1);
 
 		var totalBytes = 0;
 		qs.forEach(function(q) { totalBytes += Number(q.bytes) || 0; });
@@ -1470,6 +2560,7 @@ return view.extend({
 		var dsBtText = describeDsBtStatus(cfg, queueSplit);
 
 		return E('div', {}, [
+			this.renderGuideCallout(),
 			E('div', { 'class': 'zsqm-kpis' }, [
 				E('div', { 'class': 'zsqm-card' }, [
 					E('div', { 'class': 'zsqm-kpi-lbl' }, '队列调度状态'),
@@ -1514,14 +2605,20 @@ return view.extend({
 					E('div', { 'class': 'zsqm-kpi-val' },
 						((st.host_limits || []).length + (st.app_limits || []).length) + ' 条硬件限速'),
 					E('div', { 'class': 'zsqm-kpi-foot' },
-						'主机限速 ' + ((st.host_limits || []).length) + ' 条 · 应用限速 ' + ((st.app_limits || []).length) + ' 条 · 在线终端 ' + ((ms.clients || []).length) + ' 台')
+						'主机限速 ' + ((st.host_limits || []).length) + ' 条 · 应用限速 ' + ((st.app_limits || []).length) + ' 条 · 在线终端 ' + ((ms.clients || []).length) + ' 台' +
+						' · 流控桶 ' + capUsed + '/' + capMax + ' (' + capPct + '%)' +
+						' · WAN 实例 ' + wanSections + (wanSections > 1 ? '（多 WAN 共享分类/独立上行整形）' : ''))
 				])
 			]),
 
 			E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
 				E('div', { 'class': 'zsqm-sec-hd' }, [
+					E('div', {}, [
 					E('div', { 'class': 'zsqm-sec-title' },
-						queueSplit ? 'Q0–Q7 硬件队列实时负载与无损权重热调' : 'Q0–Q7 硬件队列实时负载（当前为均匀 4096 B 队列）'),
+						queueSplit ? 'Q0–Q7 硬件队列流量构成与权重热调' : 'Q0–Q7 硬件队列流量构成（当前为均匀 4096 B 队列）'),
+					E('div', { 'class': 'zsqm-muted', 'style': 'margin-top:2px;' },
+						'口径：队列累计字节（「重置计数」后归零）· 条长 = 各队列占比 · 右列为 DWRR 权重或 4096 B 上限')
+				]),
 					E('div', { 'class': 'zsqm-btn-row' }, WEIGHT_PRESETS.map(function(pr) {
 						var isActive = (activePresetId === pr.id);
 						return E('button', {
@@ -1606,7 +2703,8 @@ return view.extend({
 					queueSplit
 						? '当前暂无应用命中记录，产生匹配 OAF 规则的业务流量后将在此实时显示。'
 						: '当前未加载 OAF 规则或未启动流控（零内置规则模式，所有流量按五元组均匀散列至 Q0–Q7）。')
-			])
+			]),
+			this.renderGlossaryCard()
 		]);
 	},
 
@@ -1726,7 +2824,12 @@ return view.extend({
 						'type': 'button',
 						'class': 'cbi-button zsqm-btn-sm',
 						'click': function() {
-							return fs.exec('/usr/sbin/sqm-npu-ctl', ['hist-flush', '--force']).then(function(res) {
+							if (self.isReadOnly()) {
+								self.setFeedback('warn', '当前账号只有只读权限', '无法手动归档行为历史。');
+								self.refreshActiveView(true);
+								return;
+							}
+							return fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(['hist-flush', '--force'])).then(function(res) {
 								if (res && res.code !== 0)
 									throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 								var info = {};
@@ -2061,7 +3164,7 @@ return view.extend({
 
 		var doPurge = function(args) {
 			histErrEl.style.display = 'none';
-			return fs.exec('/usr/sbin/sqm-npu-ctl', args).then(function(res) {
+			return fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(args)).then(function(res) {
 				if (res && res.code !== 0)
 					throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 				var info = {};
@@ -4141,9 +5244,14 @@ return view.extend({
 						'type': 'button',
 						'class': 'cbi-button cbi-button-reset',
 						'click': function() {
+							if (self.isReadOnly()) {
+								self.setFeedback('warn', '当前账号只有只读权限', '无法清除硬件限速规则。');
+								self.refreshActiveView(true);
+								return;
+							}
 							return Promise.all([
-								fs.exec('/usr/sbin/sqm-npu-ctl', ['flow-limit', 'clear']),
-								fs.exec('/usr/sbin/sqm-npu-ctl', ['app-limit', 'clear'])
+								fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(['flow-limit', 'clear'])),
+								fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(['app-limit', 'clear']))
 							]).then(function() {
 								return self.runCtlAndRefresh(['host-limit', 'clear'], _('Cleared all per-flow, group, and MAC hardware rate limits.'));
 							});
@@ -4216,17 +5324,33 @@ return view.extend({
 	 */
 	runCtlAndRefresh: function(args, okMsg, verifyOpts) {
 		var self = this;
-		return fs.exec('/usr/sbin/sqm-npu-ctl', args).then(function(res) {
+		if (self.isReadOnly()) {
+			self.setFeedback('warn', '当前账号只有只读权限', '请由管理员授予 luci-app-zte-sqm-write 访问组后再执行修改操作。');
+			self.refreshActiveView(true);
+			return Promise.resolve();
+		}
+		var action = self.describeCtlAction(args);
+		self.busyCount++;
+		self.setFeedback('info', '正在' + action + '…', '完成后将自动回读设备状态。');
+		self.refreshActiveView(true);
+		var done = function(level, title, detail) {
+			self.busyCount = Math.max(0, self.busyCount - 1);
+			self.setFeedback(level, title, detail);
+			self.refreshActiveView(true);
+		};
+		return fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(args)).then(function(res) {
 			if (res && res.code !== 0)
 				throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 			return self.fetchPanelData().then(function() {
 				if (!verifyOpts) {
 					if (okMsg) ui.addTimeLimitedNotification(null, E('p', {}, [okMsg]), 3000, 'notice');
+					done('ok', okMsg || (action + '成功'), '');
 					return;
 				}
 				var found = self.verifyCtlOutcome(verifyOpts);
 				if (found) {
 					if (okMsg) ui.addTimeLimitedNotification(null, E('p', {}, [okMsg]), 3000, 'notice');
+					done('ok', okMsg || (action + '成功'), '');
 					return;
 				}
 				var why = verifyOpts.notFoundMsg ||
@@ -4235,9 +5359,12 @@ return view.extend({
 					E('strong', {}, [_('Command reported success but the rule did not take effect.')]),
 					E('div', { 'class': 'zsqm-muted', 'style': 'margin-top:4px;' }, [why])
 				]), 'warning');
+				done('warn', '命令返回成功，但变更未在设备状态中生效', why);
 			});
 		}).catch(function(err) {
-			ui.addNotification(null, E('p', {}, ['执行操作失败：' + (err && err.message ? err.message : String(err))]), 'danger');
+			var msg = (err && err.message ? err.message : String(err));
+			ui.addNotification(null, E('p', {}, ['执行操作失败：' + msg]), 'danger');
+			done('danger', action + '失败', msg);
 		});
 	},
 
@@ -4378,7 +5505,9 @@ return view.extend({
 			wantMac = (!fromPoll || !self.lastMacSnap);
 		}
 		var wantFlows = (reqPanel === 'flows');
-		var tasks = [self.execJson(['status'], {})];
+		var wantHistory = (reqPanel === 'audit' && !fromPoll);
+		var wantAlerts = (reqPanel === 'audit' && !fromPoll);
+		var tasks = [self.execJsonStrict(['status'])];
 		if (wantMac)
 			tasks.push(self.execJson(self.buildMacSnapArgs(), self.lastMacSnap || { clients: [], rules: [] }));
 		else
@@ -4389,13 +5518,34 @@ return view.extend({
 		else
 			tasks.push(Promise.resolve(null));
 
+		if (wantHistory)
+			tasks.push(self.execJson(['history'], self.lastHistory || { available: false, entries: [] }));
+		else
+			tasks.push(Promise.resolve(null));
+
+		if (wantAlerts)
+			tasks.push(self.execJson(['alerts'], self.lastAlerts || { available: false, entries: [] }));
+		else
+			tasks.push(Promise.resolve(null));
+
 		return Promise.all(tasks).then(function(res) {
 			if (seq !== self.panelReqSeq)
 				return;
 			if (res[0]) self.lastStatus = res[0];
 			if (wantMac && res[1]) self.lastMacSnap = res[1];
 			if (wantFlows && res[2]) self.lastConns = res[2];
+			if (wantHistory && res[3]) self.lastHistory = res[3];
+			if (wantAlerts && res[4]) self.lastAlerts = res[4];
+			self.pollError = '';
+			self.lastRefreshTs = Date.now();
 			self.refreshActiveView(true);
+		}).catch(function(err) {
+			if (seq !== self.panelReqSeq)
+				return;
+			self.pollError = (err && err.message ? err.message : String(err || '未知错误'));
+			self.lastRefreshTs = Date.now();
+			if (self.dashRoot)
+				self.refreshActiveView(true);
 		});
 	},
 
@@ -4412,7 +5562,7 @@ return view.extend({
 		if (typeof document !== 'undefined') {
 			var actions = document.querySelector('.cbi-page-actions');
 			if (actions)
-				actions.style.display = showMap ? '' : 'none';
+				actions.style.display = (showMap && !this.isReadOnly()) ? '' : 'none';
 		}
 	},
 
@@ -4473,13 +5623,19 @@ return view.extend({
 			panelNode = this.renderRulesPanel(this.customTextRef);
 		else if (this.activePanel === 'flows')
 			panelNode = this.renderFlowsPanel();
+		else if (this.activePanel === 'audit')
+			panelNode = this.renderAuditPanel();
+		else if (this.activePanel === 'drill')
+			panelNode = this.renderDrillPanel();
 		else if (this.activePanel === 'config')
 			/* The configuration form is rendered separately (see the
 			 * mapWrap below); the stage only keeps the shared header. */
 			panelNode = E('div', { 'class': 'zsqm-config-hint' }, [
 				E('div', { 'class': 'zsqm-muted' },
 					'配置项分布在下方「核心流控与高级参数配置」表单中，共 4 个分组：基础设置、L4S 与色敏 H-QoS、动态调速 (Autorate)、高级参数。' +
-					'保存后请点击页面顶部的「保存并应用」以下发到 NPU 硬件。')
+					'保存后请点击页面顶部的「保存并应用」以下发到 NPU 硬件。' +
+					'多 WAN 容量规划：可在 /etc/config/sqm-npu 中追加 enabled=1 且显式填写 wan_ifname 的附加 config wan 段，' +
+					'附加实例共享主实例的分类/OAF 策略并分别应用上行整形与 Q0–Q7 调度；硬件流控桶上限约 1024，建议使用率低于 80%。')
 			]);
 		else
 			panelNode = this.renderOverviewPanel();
@@ -4497,25 +5653,894 @@ return view.extend({
 		this.syncMapVisibility();
 	},
 
+	/* ---------------- Drill (exercise) capture / replay ---------------- */
+
+	drillStatusMeta: function(d) {
+		d = d || {};
+		if (d.available === false)
+			return { text: 'NPU 不可用', tag: 'zsqm-tag-err', hint: 'sqm-npu-ctl 报告 NPU QoS 控制不可用' };
+		if (!d.enabled)
+			return { text: '已停用', tag: 'zsqm-tag-neutral', hint: 'SQM 未启用：八队列 4096 B 均匀直通' };
+		if (d.queue_split)
+			return { text: '运行中 · 队列已划分', tag: 'zsqm-tag-ok', hint: 'OAF 规则已生效，Q0–Q7 按权重调度' };
+		if (d.profile === 'balanced')
+			return { text: '运行中 · 均衡直通', tag: 'zsqm-tag-info', hint: '均衡直通模式：规则库保留但不参与队列划分' };
+		return { text: '运行中 · 均匀队列', tag: 'zsqm-tag-warn', hint: '已启用但未加载 OAF 规则，队列仍均匀 4096 B' };
+	},
+
+	drillWeightLabel: function(d) {
+		var ws = drillNormalizeWeights(d && d.weights);
+		var pid = matchWeightPreset(ws, Number(d && d.strict_mask) || 0);
+		for (var i = 0; i < WEIGHT_PRESETS.length; i++)
+			if (WEIGHT_PRESETS[i].id === pid) return WEIGHT_PRESETS[i].label;
+		return '自定义权重';
+	},
+
+	drillTopQueue: function(d) {
+		var total = Number(d && d.qtotal) || 0;
+		if (total <= 0) return null;
+		var best = -1, bestBytes = 0;
+		for (var i = 0; i < 8; i++) {
+			var b = Number((d.qbytes || [])[i]) || 0;
+			if (b > bestBytes) { bestBytes = b; best = i; }
+		}
+		if (best < 0) return null;
+		return { q: best, pct: (bestBytes * 100) / total };
+	},
+
+	drillQueueSummary: function(d) {
+		var total = Number(d && d.qtotal) || 0;
+		if (total <= 0) return '暂无累计流量';
+		var parts = [];
+		for (var i = 0; i < 8; i++) {
+			var b = Number((d.qbytes || [])[i]) || 0;
+			if (b > 0) parts.push({ q: i, pct: (b * 100) / total });
+		}
+		parts.sort(function(a, b) { return b.pct - a.pct; });
+		var out = parts.slice(0, 2).map(function(p) { return 'Q' + p.q + ' ' + p.pct.toFixed(0) + '%'; });
+		if (parts.length > 2) {
+			var rest = 0;
+			for (var j = 2; j < parts.length; j++) rest += parts[j].pct;
+			out.push('其他 ' + rest.toFixed(0) + '%');
+		}
+		return out.join(' · ');
+	},
+
+	drillQueueTooltip: function(d) {
+		var total = Number(d && d.qtotal) || 0;
+		var lines = ['Q0–Q7 累计队列字节（合计 ' + fmtBytes(total) + '）：'];
+		for (var i = 0; i < 8; i++) {
+			var b = Number((d.qbytes || [])[i]) || 0;
+			var meta = QUEUE_META[i] || { name: 'Q' + i };
+			lines.push(meta.name + '：' + fmtBytes(b) + (total > 0 ? (' (' + (b * 100 / total).toFixed(1) + '%)') : ''));
+		}
+		return lines.join('\n');
+	},
+
+	drillQueueBar: function(d) {
+		var total = Number(d && d.qtotal) || 0;
+		var segs = [];
+		for (var i = 0; i < 8; i++) {
+			var b = Number((d.qbytes || [])[i]) || 0;
+			if (total <= 0 || b <= 0) continue;
+			var col = (QUEUE_META[i] && QUEUE_META[i].color) || '#64748b';
+			segs.push(E('span', { 'style': 'width:' + ((b * 100) / total).toFixed(2) + '%;background:' + col + ';' }));
+		}
+		return E('div', { 'class': 'zsqm-miniq', 'role': 'img', 'aria-label': 'Q0–Q7 流量构成：' + this.drillQueueSummary(d), 'title': this.drillQueueTooltip(d) }, segs);
+	},
+
+	drillSignedKbps: function(diffKbps) {
+		var n = Number(diffKbps) || 0;
+		if (!n) return '0';
+		return (n > 0 ? '+' : '-') + fmtKbps(Math.abs(n));
+	},
+
+	buildDrillData: function() {
+		var st = this.lastStatus || {};
+		var cfg = st.config || {};
+		var ar = st.autorate || {};
+		var qs = Array.isArray(st.queues) ? st.queues : [];
+		var rates = this.resolveShaperRates(st);
+		var qB = [], qF = [], liveW = [];
+		for (var i = 0; i < 8; i++) {
+			var q = qs[i] || {};
+			qB.push(Number(q.bytes) || 0);
+			qF.push(Number(q.flows) || 0);
+			liveW.push(Number(q.weight) || 4096);
+		}
+		var totalQ = 0;
+		for (var j = 0; j < qB.length; j++) totalQ += qB[j];
+		var weights = drillNormalizeWeights(
+			Array.isArray(cfg.uci_weights) ? cfg.uci_weights
+				: (uci.get('sqm-npu', 'wan', 'wan_weights') || ''));
+		var strictMask = (cfg.strict_mask != null ? Number(cfg.strict_mask) : (cfg.strict_q0 ? 1 : 0)) || 0;
+		var enabled = (st.experimental_sqm === 'Y') || !!cfg.enabled;
+		var up = Number(uci.get('sqm-npu', 'wan', 'upload')) || 0;
+		var down = Number(uci.get('sqm-npu', 'wan', 'download')) || 0;
+		return {
+			v: 1,
+			available: st.available !== false,
+			enabled: !!enabled,
+			profile: String(cfg.profile || uci.get('sqm-npu', 'wan', 'profile') || 'smart'),
+			queue_split: !!(enabled && cfg.queue_split),
+			strict_mask: strictMask,
+			weights: weights,
+			live_weights: liveW,
+			up_kbps: up,
+			down_kbps: down,
+			run_ul_kbps: Number(rates.ul) || 0,
+			run_dl_kbps: Number(rates.dl) || 0,
+			wan_phys: String(cfg.wan_phys || ''),
+			qbytes: qB,
+			qflows: qF,
+			qtotal: totalQ,
+			autorate_running: !!ar.running,
+			autorate_rtt_ms: Number(ar.rtt_ms) || 0,
+			autorate_delta_ms: Number(ar.delta_ms) || 0,
+			autorate_state: String(ar.state || ''),
+			oaf_rules: (Number(cfg.domain_rules) || 0) + (Number(cfg.sig_rules) || 0),
+			oaf_present: !!cfg.oaf_db_present,
+			cap_buckets: Number(cfg.cap_buckets) || 0,
+			cap_buckets_max: Number(cfg.cap_buckets_max) || 0,
+			host_limits: Array.isArray(st.host_limits) ? st.host_limits.length : 0,
+			app_limits: Array.isArray(st.app_limits) ? st.app_limits.length : 0,
+			flow_caps: Array.isArray(st.flow_caps) ? st.flow_caps.length : 0,
+			policy_gen: Number(cfg.policy_gen) || 0
+		};
+	},
+
+	resolveDrillSelection: function() {
+		var snaps = (this.drillSnaps || []).slice().sort(function(a, b) { return (Number(a.ts) || 0) - (Number(b.ts) || 0); });
+		var sel = (this.drillSelected || []).filter(function(id) {
+			return snaps.some(function(s) { return s.id === id; });
+		});
+		if (!this.drillSelectionInit) {
+			if (snaps.length)
+				sel = snaps.slice(-Math.min(2, snaps.length)).map(function(s) { return s.id; });
+			this.drillSelectionInit = true;
+		}
+		this.drillSelected = sel;
+		return sel;
+	},
+
+	captureDrillSnapshot: function() {
+		var self = this;
+		var st = self.lastStatus || {};
+		if (!st || typeof st !== 'object' || !Object.keys(st).length) {
+			self.setFeedback('warn', '无法捕获：尚未读取到设备状态', '请先点击「刷新当前」，等待状态读取成功后重试。');
+			self.refreshActiveView(true);
+			return;
+		}
+		var scene = (self.drillForm && self.drillForm.scene) || 'baseline';
+		if (drillSceneMeta(scene).id !== scene) scene = 'baseline';
+		var note = String((self.drillForm && self.drillForm.note) || '').trim();
+		var snaps = (self.drillSnaps || []).slice();
+		var fallbackName = '演习 #' + (snaps.length + 1);
+		var snap = {
+			id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6).toLowerCase(),
+			ts: Date.now(),
+			scene: scene,
+			name: note ? note.slice(0, 48) : fallbackName,
+			data: self.buildDrillData()
+		};
+		snaps.push(snap);
+		var dropped = 0;
+		if (snaps.length > DRILL_MAX_SNAPS) {
+			dropped = snaps.length - DRILL_MAX_SNAPS;
+			snaps = snaps.slice(snaps.length - DRILL_MAX_SNAPS);
+		}
+		self.drillSnaps = snaps;
+		var stored = drillSaveSnaps(snaps);
+		var sel = (self.drillSelected || []).filter(function(id) {
+			return snaps.some(function(s) { return s.id === id; });
+		});
+		if (sel.indexOf(snap.id) < 0) sel.push(snap.id);
+		while (sel.length > DRILL_COMPARE_MAX) sel.shift();
+		self.drillSelected = sel;
+		self.drillSelectionInit = true;
+		self.drillForm = { scene: scene, note: '' };
+		if (stored) {
+			self.setFeedback('ok', '已捕获演习快照：' + snap.name,
+				'场景：' + drillSceneLabel(scene) + ' · 已选中用于对比' + (dropped ? (' · 超出上限，最早的 ' + dropped + ' 条已移除') : ''));
+		} else {
+			self.setFeedback('warn', '快照已捕获（仅本次会话有效）', '浏览器本地存储不可用，刷新页面后记录会丢失；可改用「导出 JSON」保存。');
+		}
+		self.refreshActiveView(true);
+	},
+
+	toggleDrillSelect: function(id) {
+		var self = this;
+		var snaps = self.drillSnaps || [];
+		var sel = (self.drillSelected || []).slice();
+		var idx = sel.indexOf(id);
+		if (idx >= 0) {
+			sel.splice(idx, 1);
+		} else {
+			if (sel.length >= DRILL_COMPARE_MAX) {
+				self.setFeedback('warn', '最多同时对比 ' + DRILL_COMPARE_MAX + ' 条快照', '先取消勾选一条，再选择新的快照。');
+				self.refreshActiveView(true);
+				return;
+			}
+			sel.push(id);
+		}
+		self.drillSelected = sel.filter(function(x) {
+			return snaps.some(function(s) { return s.id === x; });
+		});
+		self.drillSelectionInit = true;
+		self.refreshActiveView(true);
+	},
+
+	deleteDrillSnapshot: function(id) {
+		var snaps = (this.drillSnaps || []).filter(function(s) { return s.id !== id; });
+		this.drillSnaps = snaps;
+		this.drillSelected = (this.drillSelected || []).filter(function(x) { return x !== id; });
+		if (!this.drillSelected.length)
+			this.drillSelectionInit = false;
+		drillSaveSnaps(snaps);
+		this.setFeedback('info', '已删除 1 条演习快照', '其余 ' + snaps.length + ' 条仍保存在本浏览器。');
+		this.refreshActiveView(true);
+	},
+
+	confirmDeleteDrillSnapshot: function(snap) {
+		var self = this;
+		ui.showModal('删除演习快照', [
+			E('div', { 'class': 'zsqm-modal-body' }, [
+				E('p', { 'style': 'margin:0;' }, '删除快照「' + snap.name + '」（' + fmtDateTimeShort(snap.ts) + ' · ' + drillSceneLabel(snap.scene) + '）？'),
+				E('div', { 'class': 'zsqm-muted', 'style': 'margin:0;' }, '仅删除本浏览器中的记录，不影响设备当前配置。')
+			]),
+			E('div', { 'class': 'zsqm-modal-foot button-row right' }, [
+				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-remove',
+					'click': function() {
+						ui.hideModal();
+						self.deleteDrillSnapshot(snap.id);
+					}
+				}, '删除')
+			])
+		], 'cbi-modal', 'zsqm-modal');
+	},
+
+	confirmClearDrillSnaps: function() {
+		var self = this;
+		var snaps = self.drillSnaps || [];
+		if (!snaps.length) {
+			self.setFeedback('info', '当前没有可清空的快照', '');
+			self.refreshActiveView(true);
+			return;
+		}
+		ui.showModal('清空演习快照', [
+			E('div', { 'class': 'zsqm-modal-body' }, [
+				E('p', { 'style': 'margin:0;' }, '将删除本浏览器保存的全部 ' + snaps.length + ' 条演习快照。'),
+				E('div', { 'class': 'zsqm-muted', 'style': 'margin:0;' }, '此操作不可撤销；如需保留，请先点击「导出 JSON」。不会影响设备当前配置。')
+			]),
+			E('div', { 'class': 'zsqm-modal-foot button-row right' }, [
+				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-remove',
+					'click': function() {
+						ui.hideModal();
+						self.drillSnaps = [];
+						self.drillSelected = [];
+						self.drillSelectionInit = false;
+						drillSaveSnaps([]);
+						self.setFeedback('info', '已清空全部演习快照', '');
+						self.refreshActiveView(true);
+					}
+				}, '清空全部')
+			])
+		], 'cbi-modal', 'zsqm-modal');
+	},
+
+	confirmReplayDrillWeights: function(snap) {
+		var self = this;
+		if (!snap || !snap.data) return;
+		var ws = drillNormalizeWeights(snap.data.weights);
+		var cfg = (self.lastStatus && self.lastStatus.config) || {};
+		var cur = drillNormalizeWeights(Array.isArray(cfg.uci_weights)
+			? cfg.uci_weights : (uci.get('sqm-npu', 'wan', 'wan_weights') || ''));
+		var same = ws.every(function(v, i) { return Number(v) === Number(cur[i]); });
+		if (same) {
+			self.setFeedback('info', '该快照的队列权重与当前配置一致', '无需复现。');
+			self.refreshActiveView(true);
+			return;
+		}
+		var splitLive = !!cfg.queue_split;
+		ui.showModal('复现演习权重', [
+			E('div', { 'class': 'zsqm-modal-body' }, [
+				E('p', { 'style': 'margin:0;' }, '将把快照「' + snap.name + '」的 Q0–Q7 队列权重写入当前配置并下发给 NPU。'),
+				E('p', { 'class': 'zsqm-muted', 'style': 'margin:0;' }, '仅恢复队列权重（写入 sqm-npu.wan.wan_weights），不会修改启用状态、上下行限速、OAF 规则或时段策略。'),
+				E('div', { 'class': 'zsqm-subpanel', 'style': 'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;' },
+					'Q0–Q7: ' + ws.join(' ')),
+				E('div', { 'class': 'zsqm-muted', 'style': 'margin:0;' },
+					splitLive ? '当前队列划分已生效，权重会立即热生效。' : '当前队列未划分，权重会保存并在队列划分生效时自动应用。')
+			]),
+			E('div', { 'class': 'zsqm-modal-foot button-row right' }, [
+				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-action',
+					'click': function() {
+						ui.hideModal();
+						self.weightDraft = ws.slice();
+						self.refreshActiveView(true);
+						self.applyWeightsHot(ws);
+					}
+				}, '应用权重')
+			])
+		], 'cbi-modal', 'zsqm-modal');
+	},
+
+	exportDrillSnaps: function() {
+		var self = this;
+		var snaps = self.drillSnaps || [];
+		if (!snaps.length) {
+			self.setFeedback('warn', '没有可导出的快照', '先捕获至少一次演习状态。');
+			self.refreshActiveView(true);
+			return;
+		}
+		var payload = {
+			app: 'zte-sqm-drill',
+			version: 1,
+			exported_at: new Date().toISOString(),
+			snapshots: snaps
+		};
+		try {
+			var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+			var url = URL.createObjectURL(blob);
+			var a = document.createElement('a');
+			a.href = url;
+			a.download = 'zte-sqm-drill-' + localTodayYmd() + '-' + fmtClock(Date.now()).replace(/:/g, '') + '.json';
+			document.body.appendChild(a);
+			a.click();
+			document.body.removeChild(a);
+			setTimeout(function() { try { URL.revokeObjectURL(url); } catch (e) {} }, 1000);
+			self.setFeedback('ok', '已导出 ' + snaps.length + ' 条演习快照', '文件名：' + a.download + '（仅含队列/限速/规则等指标摘要）');
+		} catch (e) {
+			self.setFeedback('danger', '导出失败', (e && e.message) ? e.message : String(e));
+		}
+		self.refreshActiveView(true);
+	},
+
+	importDrillFile: function(file) {
+		var self = this;
+		if (!file) return;
+		var reader = new FileReader();
+		reader.onload = function() {
+			var parsed;
+			try {
+				parsed = JSON.parse(String(reader.result || ''));
+			} catch (e) {
+				self.setFeedback('danger', '导入失败：不是有效的 JSON 文件', (e && e.message) ? e.message : String(e));
+				self.refreshActiveView(true);
+				return;
+			}
+			var incoming = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.snapshots) ? parsed.snapshots : null);
+			if (!incoming) {
+				self.setFeedback('danger', '导入失败：文件缺少 snapshots 数组', '请使用本页「导出 JSON」生成的格式。');
+				self.refreshActiveView(true);
+				return;
+			}
+			var existing = (self.drillSnaps || []).slice();
+			var added = 0, replaced = 0, skipped = 0;
+			incoming.forEach(function(raw) {
+				if (!raw || typeof raw !== 'object' || !raw.data || typeof raw.data !== 'object' || !raw.ts) {
+					skipped++;
+					return;
+				}
+				var id = raw.id ? String(raw.id) : ('s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6).toLowerCase());
+				var scene = (raw.scene && drillSceneMeta(raw.scene).id === raw.scene) ? raw.scene : 'custom';
+				var item = {
+					id: id,
+					ts: Number(raw.ts) || Date.now(),
+					scene: scene,
+					name: String(raw.name || '导入快照').slice(0, 48),
+					data: raw.data
+				};
+				var existingIdx = -1;
+				for (var i = 0; i < existing.length; i++) {
+					if (existing[i].id === id) { existingIdx = i; break; }
+				}
+				if (existingIdx >= 0) {
+					existing[existingIdx] = item;
+					replaced++;
+				} else {
+					existing.push(item);
+					added++;
+				}
+			});
+			existing.sort(function(a, b) { return (Number(a.ts) || 0) - (Number(b.ts) || 0); });
+			var trimmed = 0;
+			if (existing.length > DRILL_MAX_SNAPS) {
+				trimmed = existing.length - DRILL_MAX_SNAPS;
+				existing = existing.slice(existing.length - DRILL_MAX_SNAPS);
+			}
+			self.drillSnaps = existing;
+			self.drillSelected = [];
+			self.drillSelectionInit = false;
+			var stored = drillSaveSnaps(existing);
+			var details = [];
+			if (replaced) details.push('覆盖 ' + replaced + ' 条同 ID 快照');
+			if (skipped) details.push('跳过 ' + skipped + ' 条无效条目');
+			if (trimmed) details.push('超出上限移除最早 ' + trimmed + ' 条');
+			if (!stored) details.push('浏览器本地存储不可用，刷新后不会保留');
+			if (added || replaced) {
+				self.setFeedback('ok', '已导入演习快照：新增 ' + added + ' 条' + (replaced ? ('，覆盖 ' + replaced + ' 条') : ''),
+					details.join(' · '));
+			} else {
+				self.setFeedback('warn', '没有导入任何快照', details.join(' · ') || '文件内容为空或格式不受支持。');
+			}
+			self.refreshActiveView(true);
+		};
+		reader.onerror = function() {
+			self.setFeedback('danger', '导入失败：无法读取文件', '');
+			self.refreshActiveView(true);
+		};
+		reader.readAsText(file);
+	},
+
+	renderDrillPanel: function() {
+		var self = this;
+		var snaps = (this.drillSnaps || []).slice().sort(function(a, b) { return (Number(a.ts) || 0) - (Number(b.ts) || 0); });
+		this.resolveDrillSelection();
+		var selIds = this.drillSelected || [];
+		var selSnaps = snaps.filter(function(s) { return selIds.indexOf(s.id) >= 0; });
+		var cur = {
+			id: 'current',
+			ts: Date.now(),
+			scene: 'current',
+			name: '当前实时',
+			data: this.buildDrillData()
+		};
+		var columns = selSnaps.map(function(s) {
+			return { kind: 'snap', ref: s, data: s.data, ts: s.ts, name: s.name, scene: s.scene };
+		});
+		columns.push({ kind: 'current', data: cur.data, ts: cur.ts, name: '当前实时', scene: 'current' });
+
+		var baseline = null, latest = null;
+		if (selSnaps.length >= 2) {
+			baseline = selSnaps[0].data;
+			latest = selSnaps[selSnaps.length - 1].data;
+		} else if (selSnaps.length === 1) {
+			baseline = selSnaps[0].data;
+			latest = cur.data;
+		}
+
+		var rows = [
+			{
+				label: '运行状态',
+				hint: '队列划分需同时满足：已启用、智能优先、已加载 OAF 规则。',
+				cell: function(d) {
+					var m = self.drillStatusMeta(d);
+					return { main: m.text, tag: m.tag, title: m.hint };
+				},
+				delta: function(a, b) {
+					var ma = self.drillStatusMeta(a), mb = self.drillStatusMeta(b);
+					if (ma.text === mb.text) return null;
+					var good = (mb.tag === 'zsqm-tag-ok' && ma.tag !== 'zsqm-tag-ok');
+					var bad = (ma.tag === 'zsqm-tag-ok' && mb.tag !== 'zsqm-tag-ok');
+					return { text: '状态变更', cls: good ? 'is-good' : (bad ? 'is-bad' : '') };
+				}
+			},
+			{
+				label: '流量优先模式',
+				hint: '智能优先：加载 OAF 规则后自动划分 Q0–Q7；均衡直通：保留规则但强制均匀 4096 B。',
+				cell: function(d) {
+					return {
+						main: d.profile === 'balanced' ? '均衡直通' : '智能队列优先',
+						sub: d.queue_split ? '队列按权重调度' : (d.enabled ? (d.profile === 'balanced' ? '强制均匀' : '等待 OAF 规则') : '未启用')
+					};
+				},
+				delta: function(a, b) { return a.profile === b.profile ? null : { text: '模式变更', cls: '' }; }
+			},
+			{
+				label: '上下行限速（配置）',
+				hint: 'UCI 中 upload / download 的配置值（0 = 不限）；第二行为运行时实际整形速率。',
+				cell: function(d) {
+					var up = Number(d.up_kbps) || 0, dn = Number(d.down_kbps) || 0;
+					var sub = '';
+					if (d.enabled && (d.run_ul_kbps || d.run_dl_kbps)) {
+						sub = '运行时 ↑ ' + fmtLiveRateKbps(d.run_ul_kbps) + ' · ↓ ' + fmtLiveRateKbps(d.run_dl_kbps);
+						if (d.autorate_running) sub += ' · Autorate';
+					}
+					return {
+						main: '↑ ' + (up > 0 ? fmtKbps(up) : '不限') + ' · ↓ ' + (dn > 0 ? fmtKbps(dn) : '不限'),
+						sub: sub
+					};
+				},
+				delta: function(a, b) {
+					var parts = [];
+					var du = (Number(b.up_kbps) || 0) - (Number(a.up_kbps) || 0);
+					var dd = (Number(b.down_kbps) || 0) - (Number(a.down_kbps) || 0);
+					if (du) parts.push('↑ ' + self.drillSignedKbps(du));
+					if (dd) parts.push('↓ ' + self.drillSignedKbps(dd));
+					return parts.length ? { text: parts.join(' · '), cls: '' } : null;
+				}
+			},
+			{
+				label: '队列权重',
+				hint: 'Q0–Q7 DWRR 权重（配置值）；队列未划分时仅保存配置，不参与调度。悬停查看完整 8 个权重。',
+				cell: function(d) {
+					var ws = drillNormalizeWeights(d.weights);
+					return {
+						main: self.drillWeightLabel(d),
+						sub: d.queue_split ? '当前已生效' : '当前未生效',
+						title: 'Q0–Q7 权重：' + ws.join(' ')
+					};
+				},
+				delta: function(a, b) {
+					var wa = drillNormalizeWeights(a.weights).join(',');
+					var wb = drillNormalizeWeights(b.weights).join(',');
+					return wa === wb ? null : { text: '权重已变更', cls: '' };
+				}
+			},
+			{
+				label: '队列流量构成',
+				hint: 'Q0–Q7 累计字节占比（按队列归类，不是瞬时队列深度）；悬停查看 8 个队列明细。',
+				cell: function(d) {
+					var total = Number(d.qtotal) || 0;
+					return {
+						main: total > 0 ? self.drillQueueSummary(d) : '暂无累计流量',
+						bar: self.drillQueueBar(d),
+						sub: '累计合计 ' + fmtBytes(total),
+						muted: total <= 0
+					};
+				},
+				delta: function(a, b) {
+					var ta = self.drillTopQueue(a), tb = self.drillTopQueue(b);
+					if (!ta && !tb) return null;
+					var sa = ta ? ('Q' + ta.q + ' ' + ta.pct.toFixed(0) + '%') : '—';
+					var sb = tb ? ('Q' + tb.q + ' ' + tb.pct.toFixed(0) + '%') : '—';
+					if (sa === sb) return null;
+					return { text: '主队列 ' + sa + ' → ' + sb, cls: '' };
+				}
+			},
+			{
+				label: '队列累计流量',
+				hint: 'Q0–Q7 累计字节合计，随运行时长增长；重置计数后归零。',
+				cell: function(d) {
+					return { main: fmtBytes(d.qtotal), sub: d.qtotal > 0 ? '累计口径' : '尚未有流量' };
+				},
+				delta: function(a, b) {
+					var diff = (Number(b.qtotal) || 0) - (Number(a.qtotal) || 0);
+					if (!diff) return null;
+					return { text: (diff > 0 ? '+' : '-') + fmtBytes(Math.abs(diff)), cls: '' };
+				}
+			},
+			{
+				label: 'Autorate RTT',
+				hint: '仅自动调速运行时有值；越低越好，Δ 为相对基线的延迟增量。',
+				cell: function(d) {
+					if (!d.autorate_running)
+						return { main: '未运行', sub: '自动调速未启用或空闲', muted: true };
+					var delta = Number(d.autorate_delta_ms) || 0;
+					return {
+						main: (Number(d.autorate_rtt_ms) || 0).toFixed(1) + ' ms',
+						sub: 'Δ ' + (delta >= 0 ? '+' : '') + delta.toFixed(1) + ' ms' + (d.autorate_state ? (' · ' + d.autorate_state) : '')
+					};
+				},
+				delta: function(a, b) {
+					if (!a.autorate_running || !b.autorate_running) return null;
+					var diff = (Number(b.autorate_rtt_ms) || 0) - (Number(a.autorate_rtt_ms) || 0);
+					if (Math.abs(diff) < 0.05) return null;
+					return { text: (diff > 0 ? '▲ +' : '▼ ') + diff.toFixed(1) + ' ms', cls: diff > 0 ? 'is-bad' : 'is-good' };
+				}
+			},
+			{
+				label: 'OAF 规则与规则库',
+				hint: '队列划分依赖 OAF 规则 > 0；规则库未安装时应用识别回退为端口/协议分类。',
+				cell: function(d) {
+					return {
+						main: (Number(d.oaf_rules) || 0) + ' 条规则',
+						sub: (d.oaf_present ? '规则库已安装' : '规则库未安装') +
+							(d.enabled && d.profile !== 'balanced' && !d.queue_split && d.oaf_rules > 0 ? ' · 未参与划分' : '')
+					};
+				},
+				delta: function(a, b) {
+					var diff = (Number(b.oaf_rules) || 0) - (Number(a.oaf_rules) || 0);
+					if (!diff) return null;
+					return { text: (diff > 0 ? '+' : '') + diff + ' 条', cls: '' };
+				}
+			},
+			{
+				label: '硬件限速规则',
+				hint: '主机限速 + 应用限速（PLCR-4K）；单流限速单独统计。',
+				cell: function(d) {
+					var hl = Number(d.host_limits) || 0, al = Number(d.app_limits) || 0, fl = Number(d.flow_caps) || 0;
+					return {
+						main: (hl + al) + ' 条主机/应用',
+						sub: '主机 ' + hl + ' · 应用 ' + al + (fl ? (' · 单流 ' + fl) : '')
+					};
+				},
+				delta: function(a, b) {
+					var x = (Number(a.host_limits) || 0) + (Number(a.app_limits) || 0);
+					var y = (Number(b.host_limits) || 0) + (Number(b.app_limits) || 0);
+					if (x === y) return null;
+					return { text: (y - x > 0 ? '+' : '') + (y - x) + ' 条', cls: '' };
+				}
+			},
+			{
+				label: '硬件流表桶占用',
+				hint: 'PLCR-4K 流表桶已用 / 上限。',
+				cell: function(d) {
+					return { main: (Number(d.cap_buckets) || 0) + ' / ' + (Number(d.cap_buckets_max) || 0) };
+				},
+				delta: function(a, b) {
+					var diff = (Number(b.cap_buckets) || 0) - (Number(a.cap_buckets) || 0);
+					if (!diff) return null;
+					return { text: (diff > 0 ? '+' : '') + diff + ' 桶', cls: '' };
+				}
+			}
+		];
+
+		var cellNode = function(c) {
+			if (!c) return E('span', { 'class': 'zsqm-muted' }, '—');
+			var kids = [];
+			if (c.tag) {
+				kids.push(E('span', { 'class': 'zsqm-tag ' + c.tag }, c.main));
+			} else {
+				kids.push(E('span', { 'class': 'zsqm-drill-cell-main' + (c.muted ? ' zsqm-muted' : '') }, c.main));
+			}
+			if (c.bar) kids.push(c.bar);
+			if (c.sub) kids.push(E('span', { 'class': 'zsqm-drill-cell-sub' }, c.sub));
+			var attrs = { 'class': 'zsqm-drill-cell' };
+			if (c.title) attrs.title = c.title;
+			return E('div', attrs, kids);
+		};
+
+		var fileInput = E('input', {
+			'type': 'file',
+			'accept': '.json,application/json',
+			'style': 'display:none;',
+			'change': function(ev) {
+				var f = ev && ev.target && ev.target.files ? ev.target.files[0] : null;
+				if (f) self.importDrillFile(f);
+				if (ev && ev.target) ev.target.value = '';
+			}
+		});
+
+		var toolbar = E('div', { 'class': 'zsqm-drill-toolbar' }, [
+			E('label', { 'class': 'zsqm-drill-field' }, [
+				E('span', {}, '演习场景'),
+				E('select', {
+					'class': 'cbi-input-select',
+					'aria-label': '演习场景',
+					'change': function(ev) { self.drillForm.scene = ev.target.value; }
+				}, DRILL_SCENES.map(function(sc) {
+					var attrs = { 'value': sc.id };
+					if ((self.drillForm && self.drillForm.scene) === sc.id) attrs.selected = 'selected';
+					return E('option', attrs, sc.label);
+				}))
+			]),
+			E('label', { 'class': 'zsqm-drill-field zsqm-drill-grow' }, [
+				E('span', {}, '备注名称（可选）'),
+				E('input', {
+					'type': 'text',
+					'class': 'cbi-input-text',
+					'maxlength': '48',
+					'placeholder': '例如：游戏限速 20 Mbps 后',
+					'value': (self.drillForm && self.drillForm.note) || '',
+					'input': function(ev) { self.drillForm.note = ev.target.value; }
+				})
+			]),
+			E('div', { 'class': 'zsqm-drill-actions' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-add',
+					'title': '把当前设备状态固化为一条快照，不修改设备配置',
+					'click': function() { self.captureDrillSnapshot(); }
+				}, '捕获当前快照'),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button',
+					'title': '重新读取设备状态（本页不自动轮询，避免打断填写与勾选）',
+					'click': function() { self.fetchPanelData(false); }
+				}, '刷新当前'),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button',
+					'title': '把全部快照导出为 JSON 文件，便于归档或在其他设备导入复现',
+					'click': function() { self.exportDrillSnaps(); }
+				}, '导出 JSON'),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button',
+					'title': '从 JSON 文件合并快照（同 ID 覆盖）',
+					'click': function() { fileInput.click(); }
+				}, '导入 JSON'),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-remove',
+					'title': '删除本浏览器保存的全部快照',
+					'click': function() { self.confirmClearDrillSnaps(); }
+				}, '清空'),
+				fileInput
+			])
+		]);
+
+		var snapRows = snaps.slice().reverse().map(function(s) {
+			var isSel = selIds.indexOf(s.id) >= 0;
+			var sm = self.drillStatusMeta(s.data);
+			return E('tr', { 'data-snap-id': s.id }, [
+				E('td', {}, [
+					E('label', { 'class': 'zsqm-drill-pick', 'title': '加入或移出下方对比表' }, [
+						E('input', {
+							'type': 'checkbox',
+							'checked': isSel ? 'checked' : null,
+							'aria-label': '选择快照用于对比：' + s.name,
+							'change': function() { self.toggleDrillSelect(s.id); }
+						}),
+						E('span', {}, isSel ? '已选' : '选择')
+					])
+				]),
+				E('td', {}, [E('span', { 'class': 'zsqm-tag ' + drillSceneMeta(s.scene).tag }, drillSceneLabel(s.scene))]),
+				E('td', { 'style': 'font-weight:600;word-break:break-word;' }, s.name),
+				E('td', { 'style': 'white-space:nowrap;font-variant-numeric:tabular-nums;' }, fmtDateTimeShort(s.ts)),
+				E('td', {}, [E('span', { 'class': 'zsqm-tag ' + sm.tag }, sm.text)]),
+				E('td', { 'style': 'font-size:12px;white-space:nowrap;' },
+					(Number(s.data.oaf_rules) || 0) + ' 规则 · ' + (s.data.queue_split ? '队列已划分' : (s.data.enabled ? '队列未划分' : '已停用'))),
+				E('td', {}, [
+					E('div', { 'class': 'zsqm-btn-row' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button zsqm-btn-sm',
+							'title': '把该快照的 Q0–Q7 权重应用到当前设备（执行前会确认）',
+							'click': function() { self.confirmReplayDrillWeights(s); }
+						}, '复现权重'),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button zsqm-btn-sm',
+							'title': '删除该快照',
+							'click': function() { self.confirmDeleteDrillSnapshot(s); }
+						}, '删除')
+					])
+				])
+			]);
+		});
+
+		var compareThs = [
+			E('th', { 'class': 'zsqm-drill-metric' }, [
+				E('span', {}, '演习指标'),
+				E('span', { 'class': 'zsqm-drill-metric-hint' }, '多次演练流程：捕获 → 调整策略/负载 → 再捕获 → 在此对比')
+			])
+		];
+		columns.forEach(function(col) {
+			var meta = col.kind === 'current'
+				? { tag: 'zsqm-tag-ok', label: '当前实时' }
+				: { tag: drillSceneMeta(col.scene).tag, label: drillSceneLabel(col.scene) };
+			compareThs.push(E('th', { 'class': 'is-snap-col' }, [
+				E('div', { 'class': 'zsqm-drill-col-head' }, [
+					E('span', { 'class': 'zsqm-tag ' + meta.tag }, meta.label),
+					E('span', { 'class': 'zsqm-drill-col-name' }, col.kind === 'current' ? '当前设备状态' : col.name),
+					E('span', { 'class': 'zsqm-drill-col-sub' }, fmtDateTimeShort(col.ts))
+				])
+			]));
+		});
+		if (baseline && latest) {
+			compareThs.push(E('th', { 'style': 'min-width:140px;' }, [
+				E('div', { 'class': 'zsqm-drill-col-head' }, [
+					E('span', { 'class': 'zsqm-drill-col-name' }, '变化'),
+					E('span', { 'class': 'zsqm-drill-col-sub' },
+						selSnaps.length >= 2 ? '最新快照 − 最早快照' : '当前实时 − 该快照')
+				])
+			]));
+		}
+
+		var compareTrs = rows.map(function(row) {
+			var tds = [
+				E('td', { 'class': 'zsqm-drill-metric' }, [
+					E('span', {}, row.label),
+					row.hint ? E('span', { 'class': 'zsqm-drill-metric-hint' }, row.hint) : null
+				].filter(function(x) { return x != null; }))
+			];
+			columns.forEach(function(col) {
+				tds.push(E('td', {}, [cellNode(row.cell(col.data))]));
+			});
+			if (baseline && latest) {
+				var dlt = row.delta ? row.delta(baseline, latest) : null;
+				tds.push(E('td', {}, [
+					dlt
+						? E('span', { 'class': ('zsqm-delta ' + (dlt.cls || '')).trim() }, dlt.text)
+						: E('span', { 'class': 'zsqm-muted' }, '—')
+				]));
+			}
+			return E('tr', {}, tds);
+		});
+
+		var listCard = snaps.length
+			? E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
+				E('div', { 'class': 'zsqm-sec-hd' }, [
+					E('div', { 'class': 'zsqm-sec-title' }, '已捕获快照（' + snaps.length + ' / ' + DRILL_MAX_SNAPS + '）'),
+					E('span', { 'class': 'zsqm-muted' }, '勾选 2–' + DRILL_COMPARE_MAX + ' 条进行多次对比；未勾选时默认对比最近两次')
+				]),
+				E('div', { 'class': 'zsqm-drill-table-wrap' }, [
+					E('table', { 'class': 'zsqm-table zsqm-drill-table' }, [
+						E('thead', {}, [
+							E('tr', {}, ['对比', '场景', '名称', '捕获时间', '运行状态', '规则 / 队列', '操作'].map(function(h) {
+								return E('th', {}, h);
+							}))
+						]),
+						E('tbody', {}, snapRows)
+					])
+				])
+			])
+			: E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
+				E('div', { 'class': 'zsqm-drill-empty' }, [
+					E('strong', {}, '还没有演习快照。'),
+					E('div', {}, '复现步骤：① 在上方选择演习场景并运行对应业务流量 → ② 点击「捕获当前快照」记录基线 → ③ 调整权重/限速或更换负载后再次捕获 → ④ 在下方对比多次演习的差异，必要时点击「复现权重」。'),
+					E('div', {}, '快照仅保存在本浏览器（可导出 JSON），记录队列构成、限速、权重、Autorate RTT 与规则/流表状态，不会修改设备配置。')
+				])
+			]);
+
+		var compareCard = E('div', { 'class': 'zsqm-card' }, [
+			E('div', { 'class': 'zsqm-sec-hd' }, [
+				E('div', { 'class': 'zsqm-sec-title' },
+					'多次演习对比' + (selSnaps.length ? ('（' + selSnaps.length + ' 条快照 + 当前）') : '（仅当前状态）')),
+				E('span', { 'class': 'zsqm-muted' },
+					selSnaps.length >= 2
+						? '变化列 = 最新快照 − 最早快照；颜色仅对 RTT/状态标注优劣'
+						: (selSnaps.length === 1
+							? '变化列 = 当前实时 − 该快照；颜色仅对 RTT/状态标注优劣'
+							: '勾选上方快照后，可对比多次演习与当前实时的差异'))
+			]),
+			snaps.length
+				? E('div', { 'class': 'zsqm-drill-table-wrap' }, [
+					E('table', { 'class': 'zsqm-table zsqm-drill-table zsqm-drill-compare' }, [
+						E('thead', {}, [E('tr', {}, compareThs)]),
+						E('tbody', {}, compareTrs)
+					])
+				])
+				: E('div', { 'class': 'zsqm-muted' }, '捕获至少 1 条快照后，此处会显示与当前实时的指标对比。')
+		]);
+
+		return E('div', {}, [
+			E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
+				E('div', { 'class': 'zsqm-sec-hd' }, [
+					E('div', { 'class': 'zsqm-sec-title' }, '演习场景捕获与回放'),
+					E('span', { 'class': 'zsqm-muted' }, '快照保存在本浏览器 · 仅记录指标摘要，不修改设备配置 · 上限 ' + DRILL_MAX_SNAPS + ' 条')
+				]),
+				toolbar
+			]),
+			listCard,
+			compareCard
+		]);
+	},
+
 	render: function(data) {
 		var self = this;
 		self.lastStatus = data[1] || {};
 		self.lastMacSnap = data[2] || { clients: [], rules: [] };
+		self.lastHistory = data[3] || { available: true, entries: [] };
+		self.lastAlerts = data[4] || { available: true, entries: [], unacked: 0, active: 0 };
 		self.customTextRef = { value: '', dirty: false };
 		self.netAliasMap = {};
+		self.guideDismissed = false;
+		/* Reset per-page feedback and load persisted drill snapshots. */
+		self.lastFeedback = null;
+		self.busyCount = 0;
+		self.lastRefreshTs = (data && data[1] && Object.keys(data[1]).length) ? Date.now() : 0;
+		self.pollError = '';
+		self.drillSnaps = drillLoadSnaps();
+		self.drillSelected = [];
+		self.drillSelectionInit = false;
+		self.drillForm = { scene: 'baseline', note: '' };
+		self.drillImportError = '';
 		L.resolveDefault(network.getNetworks(), []).then(function(nets) {
 			self.netAliasMap = self.buildNetAliasMap(nets);
 		});
 
 		var styleEl = E('style', {}, STYLESHEET);
-		self.dashRoot = E('div', { 'class': 'zsqm-wrap' });
+		self.dashRoot = E('div', { 'class': 'zsqm-wrap' + (self.isReadOnly() ? ' is-readonly' : '') });
 		self.refreshActiveView();
 
 		poll.add(function() {
 			if (self.pollPaused) return Promise.resolve();
 			if (typeof document !== 'undefined' && document.hidden) return Promise.resolve();
-			/* Never clobber textarea editing on Rules tab, historical date views, or active inputs inside dashboard */
-			if (self.activePanel === 'rules') return Promise.resolve();
+			/* Never clobber textarea editing on Rules tab, drill inputs/comparison
+			 * selection, historical date views, or active inputs inside dashboard */
+			if (self.activePanel === 'rules' || self.activePanel === 'drill') return Promise.resolve();
 			if (self.activePanel === 'behavior' && self.histRangeMode !== 'today') return Promise.resolve();
 			var ae = (typeof document !== 'undefined') ? document.activeElement : null;
 			if (ae && self.dashRoot && typeof self.dashRoot.contains === 'function' &&
@@ -5070,6 +7095,19 @@ return view.extend({
 
 	handleSaveApply: function(ev, mode) {
 		var self = this;
+		if (self.isReadOnly()) {
+			self.setFeedback('warn', '当前账号只有只读权限', '无法保存并应用 SQM 配置。');
+			self.refreshActiveView(true);
+			return Promise.resolve();
+		}
+		self.busyCount++;
+		self.setFeedback('info', '正在保存并应用 NPU 配置…', '校验配置、写入 UCI 并下发到硬件，随后自动回读状态。');
+		self.refreshActiveView(true);
+		var done = function(level, title, detail) {
+			self.busyCount = Math.max(0, self.busyCount - 1);
+			self.setFeedback(level, title, detail);
+			self.refreshActiveView(true);
+		};
 		return this.handleSave(ev).then(function() {
 			self.weightDraft = null;
 			if (uci.get('sqm-npu', 'wan', 'oaf_mode') != null)
@@ -5078,22 +7116,30 @@ return view.extend({
 				uci.unset('sqm-npu', 'wan', 'enable_oaf_sigs');
 			return self.commitSqmUci();
 		}).then(function() {
-			return fs.exec('/usr/sbin/sqm-npu-ctl', ['apply']);
+			return fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(['apply']));
 		}).then(function(res) {
 			if (res && res.code !== 0) {
+				var msg = (res.stderr || res.stdout || '').trim() || ('code ' + res.code);
 				ui.addNotification(null, E('p', {},
-					['配置已保存，但应用硬件流控策略返回异常：' + ((res.stderr || res.stdout || '').trim() || ('code ' + res.code))]), 'warning');
+					['配置已保存，但应用硬件流控策略返回异常：' + msg]), 'warning');
+				self.busyCount = Math.max(0, self.busyCount - 1);
+				self.setFeedback('warn', '配置已保存，但应用硬件流控策略返回异常', msg);
 			} else {
 				ui.addTimeLimitedNotification(null, E('p', {}, ['已保存并应用 NPU 硬件流控配置。']), 3000, 'notice');
+				self.busyCount = Math.max(0, self.busyCount - 1);
+				self.setFeedback('ok', '已保存并应用 NPU 硬件流控配置', '');
 			}
 			return self.fetchPanelData();
 		}).catch(function(err) {
 			if (err && err.dsBtCancelled) {
 				ui.addNotification(null, E('p', {}, [err.message]), 'warning');
+				done('warn', '未应用：请先选择硬件下行 BT 模式', err.message || '');
 				return;
 			}
+			var msg = (err && err.message ? err.message : String(err));
 			ui.addNotification(null, E('p', {},
-				['保存或应用配置失败：' + (err && err.message ? err.message : String(err))]), 'danger');
+				['保存或应用配置失败：' + msg]), 'danger');
+			done('danger', '保存或应用配置失败', msg);
 		});
 	}
 });
