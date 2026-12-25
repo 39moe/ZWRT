@@ -1,0 +1,13 @@
+{
+	"admin/network/zte-ops": {
+		"title": "ZWRT 运维工具",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "network/zte-ops"
+		},
+		"depends": {
+			"acl": [ "luci-app-zte-ops" ]
+		}
+	}
+}

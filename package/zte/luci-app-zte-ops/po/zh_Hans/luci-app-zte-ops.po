@@ -1,0 +1,56 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-zte-ops 1.0.0\n"
+"Language: zh_Hans\n"
+
+msgid "ZWRT operations toolkit"
+msgstr "ZWRT 运维工具"
+
+msgid "NPU acceleration diagnosis, traffic ledger, PON optical health, automatic policy loop and diagnostics bundle."
+msgstr "NPU 加速诊断、流量账本、光链路健康、自动策略闭环与诊断包。"
+
+msgid "NPU acceleration path"
+msgstr "加速诊断"
+
+msgid "Traffic ledger"
+msgstr "流量账本"
+
+msgid "Optical health"
+msgstr "光链路健康"
+
+msgid "Automatic policy loop"
+msgstr "自动策略闭环"
+
+msgid "Diagnostics bundle"
+msgstr "诊断包"
+
+msgid "MAC"
+msgstr "MAC"
+
+msgid "Queue"
+msgstr "队列"
+
+msgid "Flags"
+msgstr "标志"
+
+msgid "Bytes"
+msgstr "字节"
+
+msgid "No hardware flows yet"
+msgstr "暂无硬件流"
+
+msgid "No usable usage records yet"
+msgstr "暂无用量的记录"
+
+msgid "Generate diagnostics bundle"
+msgstr "生成诊断包"
+
+msgid "Run policy tick now"
+msgstr "立即巡检一次"
+
+msgid "policy tick"
+msgstr "策略巡检"
+
+msgid "No automatic policy entries"
+msgstr "当前没有自动策略条目"

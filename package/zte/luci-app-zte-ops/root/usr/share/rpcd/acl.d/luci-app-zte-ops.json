@@ -1,0 +1,41 @@
+{
+	"luci-app-zte-ops": {
+		"description": "Read ZWRT ops diagnostics; run the policy tick and build a diagnostics bundle",
+		"read": {
+			"ubus": {
+				"file": [
+					"exec"
+				]
+			},
+			"file": {
+				"/usr/sbin/zte-ops flow --json": [
+					"exec"
+				],
+				"/usr/sbin/zte-ops usage --json": [
+					"exec"
+				],
+				"/usr/sbin/zte-ops fiber --json --history 60": [
+					"exec"
+				],
+				"/usr/sbin/zte-ops policy --json": [
+					"exec"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"file": [
+					"exec"
+				]
+			},
+			"file": {
+				"/usr/sbin/zte-ops policy tick --json": [
+					"exec"
+				],
+				"/usr/sbin/zte-ops bundle": [
+					"exec"
+				]
+			}
+		}
+	}
+}
