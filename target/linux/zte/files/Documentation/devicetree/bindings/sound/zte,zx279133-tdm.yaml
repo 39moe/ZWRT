@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/sound/zte,zx279133-tdm.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: ZTE ZX279133 telephony PCM controller
+
+maintainers:
+  - ZWRT <zwrt@fxfall.dev>
+
+description: |
+  The TDM controller has one full-duplex PCM port and a pair of internal
+  AXI DMA queues. In direct PCM mode the bit clock runs at 2048000 Hz.
+  The board routes the PCM pins to the external codec, or describes the
+  system controller field that selects direct PCM.
+
+allOf:
+  - $ref: dai-common.yaml#
+
+properties:
+  compatible:
+    const: zte,zx279133-tdm
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    items:
+      - description: Register bus clock
+      - description: PCM bit clock
+
+  clock-names:
+    items:
+      - const: pclk
+      - const: tdm
+
+  resets:
+    items:
+      - description: TDM working clock domain
+      - description: TDM AXI clock domain
+      - description: TDM registers and queued DMA commands
+
+  reset-names:
+    items:
+      - const: wclk
+      - const: aclk
+      - const: apb
+
+  '#sound-dai-cells':
+    const: 0
+
+  zte,pcm-mode-mux:
+    description:
+      System controller field that routes the PCM pins to this controller.
+      The cells give the register offset, the lowest bit and the width of
+      the field. The vendor driver names this field voip-mode-mux.
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    items:
+      - items:
+          - description: System controller
+          - description: Register offset
+          - description: Lowest bit of the field
+          - description: Width of the field in bits
+
+  zte,pcm-mode:
+    description:
+      Field value that selects direct PCM. The vendor driver takes it from
+      the first value of voip-mode-config.
+    $ref: /schemas/types.yaml#/definitions/uint32
+
+dependentRequired:
+  zte,pcm-mode-mux:
+    - zte,pcm-mode
+  zte,pcm-mode:
+    - zte,pcm-mode-mux
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - clock-names
+  - resets
+  - reset-names
+  - '#sound-dai-cells'
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/zte,zx279133-lsp.h>
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+    #include <dt-bindings/reset/zte,zx279133-lsp.h>
+
+    pcm@14f07000 {
+        compatible = "zte,zx279133-tdm";
+        reg = <0x14f07000 0x1000>;
+        interrupts = <GIC_SPI 47 IRQ_TYPE_LEVEL_HIGH>;
+        clocks = <&lsp1_clk ZX279133_LSP1_CLK_TDM0_PCLK>,
+                 <&lsp1_clk ZX279133_LSP1_CLK_TDM0_WCLK>;
+        clock-names = "pclk", "tdm";
+        resets = <&lsp1_clk ZX279133_LSP1_RESET_TDM0_WCLK>,
+                 <&lsp1_clk ZX279133_LSP1_RESET_TDM0_ACLK>,
+                 <&lsp1_clk ZX279133_LSP1_RESET_TDM0_APB>;
+        reset-names = "wclk", "aclk", "apb";
+        zte,pcm-mode-mux = <&lsp1_clk 0x24 20 2>;
+        zte,pcm-mode = <0>;
+        #sound-dai-cells = <0>;
+    };

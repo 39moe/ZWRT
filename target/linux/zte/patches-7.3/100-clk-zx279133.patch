@@ -84,7 +84,7 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +    };
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/clock/zte,zx279133-lsp1-clk.yaml
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,89 @@
 +# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 +%YAML 1.2
 +---
@@ -104,27 +104,36 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +  followed by a gate. Each I2C working clock has a 2-input parent mux (25 MHz /
 +  100 MHz) followed by a gate. The efuse and PWM peripheral and working clocks
 +  each have a gate. The controller also provides the MDIO and I2C reset lines.
++  Each TDM port has a 9-bit linear divider and a gate on the 49.152 MHz clock,
++  and three reset lines.
 +
 +properties:
 +  compatible:
-+    const: zte,zx279133-lsp1-clk
++    minItems: 1
++    items:
++      - const: zte,zx279133-lsp1-clk
++      - const: syscon
 +
 +  reg:
 +    maxItems: 1
 +
 +  clocks:
++    minItems: 4
 +    items:
 +      - description: LSP1 peripheral bus clock
 +      - description: 32.768 kHz watchdog working clock
 +      - description: 25 MHz efuse working clock
 +      - description: 100 MHz MDIO working clock source
++      - description: 49.152 MHz TDM working clock source
 +
 +  clock-names:
++    minItems: 4
 +    items:
 +      - const: pclk
 +      - const: wclk32k
 +      - const: wclk25m
 +      - const: wclk100m
++      - const: wclk49m152
 +
 +  '#clock-cells':
 +    const: 1
@@ -151,13 +160,15 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +    #include <dt-bindings/clock/zte,zx279133-topcrm.h>
 +
 +    clock-controller@14f00000 {
-+        compatible = "zte,zx279133-lsp1-clk";
++        compatible = "zte,zx279133-lsp1-clk", "syscon";
 +        reg = <0x14f00000 0x100>;
 +        clocks = <&topcrm ZX279133_TOPCRM_CLK_LSP1_PCLK>,
 +                 <&topcrm ZX279133_TOPCRM_CLK_LSP1_32K>,
 +                 <&topcrm ZX279133_TOPCRM_CLK_LSP1_25M>,
-+                 <&topcrm ZX279133_TOPCRM_CLK_LSP1_100M>;
-+        clock-names = "pclk", "wclk32k", "wclk25m", "wclk100m";
++                 <&topcrm ZX279133_TOPCRM_CLK_LSP1_100M>,
++                 <&topcrm ZX279133_TOPCRM_CLK_LSP1_49M152>;
++        clock-names = "pclk", "wclk32k", "wclk25m", "wclk100m",
++                      "wclk49m152";
 +        #clock-cells = <1>;
 +        #reset-cells = <1>;
 +    };
@@ -331,7 +342,7 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
  obj-y					+= actions/
 --- /dev/null
 +++ b/drivers/clk/clk-zx279133.c
-@@ -0,0 +1,2758 @@
+@@ -0,0 +1,2885 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +
 +#include <linux/bitfield.h>
@@ -373,7 +384,7 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +#define ZX279133_TOPCRM_UNI_SERDES_GATE_CTRL	0x44
 +#define ZX279133_TOPCRM_PON_GATE_CTRL	0x48
 +#define ZX279133_TOPCRM_BUS_DIV_CTRL	0x5c
-+#define ZX279133_TOPCRM_NUM_CLKS	(ZX279133_TOPCRM_CLK_PCIE_40M + 1)
++#define ZX279133_TOPCRM_NUM_CLKS	(ZX279133_TOPCRM_CLK_LSP1_49M152 + 1)
 +#define ZX279133_UART0_CLK_CTRL	0x24
 +#define ZX279133_UART_PCLK_GATE	0
 +#define ZX279133_UART_WCLK_GATE	1
@@ -410,8 +421,17 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +#define ZX279133_I2C_PCLK_GATE	0
 +#define ZX279133_I2C_WCLK_GATE	1
 +#define ZX279133_I2C_WCLK_MUX	9
-+#define ZX279133_LSP1_NUM_CLKS	(ZX279133_LSP1_CLK_SSP0_WCLK + 1)
-+#define ZX279133_LSP1_NUM_RESETS	(ZX279133_LSP1_RESET_SSP0 + 1)
++#define ZX279133_TDM0_CLK_CTRL	0x2c
++#define ZX279133_TDM1_CLK_CTRL	0x30
++#define ZX279133_TDM_PCLK_GATE	0
++#define ZX279133_TDM_WCLK_GATE	1
++#define ZX279133_TDM_APB_RESET	3
++#define ZX279133_TDM_WCLK_RESET	4
++#define ZX279133_TDM_ACLK_RESET	5
++#define ZX279133_TDM_WCLK_DIV_SHIFT	8
++#define ZX279133_TDM_WCLK_DIV_WIDTH	9
++#define ZX279133_LSP1_NUM_CLKS	(ZX279133_LSP1_CLK_TDM1_WCLK + 1)
++#define ZX279133_LSP1_NUM_RESETS	(ZX279133_LSP1_RESET_TDM1_APB + 1)
 +#define ZX279133_TOPCRM_PVT_PCLK_GATE_CTRL	0x30
 +#define ZX279133_TOPCRM_PVT_PCLK_GATE	12
 +#define ZX279133_TOPCRM_MISC_DIV_CTRL	0x58
@@ -582,6 +602,8 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +	struct clk_gate ssp0_gate;
 +	struct clk_mux i2c_muxes[2];
 +	struct clk_gate i2c_gates[2];
++	struct clk_divider tdm_dividers[2];
++	struct clk_gate tdm_gates[2];
 +	struct reset_controller_dev rcdev;
 +	void __iomem *reset_regs[ZX279133_LSP1_NUM_RESETS];
 +	struct clk_hw_onecell_data data;
@@ -657,6 +679,10 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +
 +static const struct zx279133_topcrm_factor_desc zx279132_clk32k_desc = {
 +	.name = "clk32k768", .fw_name = "pll-2458m", .mult = 1, .div = 75000,
++};
++
++static const struct zx279133_topcrm_factor_desc topcrm_clk49m152_desc = {
++	.name = "clk49m152", .fw_name = "pll-1376m", .mult = 1, .div = 28,
 +};
 +
 +/* ZX279133 stores the even divisor minus one. */
@@ -2423,6 +2449,23 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +	priv->data.hws[ZX279133_TOPCRM_CLK_LSP1_100M] = hw;
 +
 +	if (is_zx279132) {
++		priv->data.hws[ZX279133_TOPCRM_CLK_LSP1_49M152] = ERR_PTR(-ENOENT);
++	} else {
++		hw = zx279133_register_factor(dev, &topcrm_clk49m152_desc);
++		if (IS_ERR(hw))
++			return dev_err_probe(dev, PTR_ERR(hw),
++					     "failed to register clk49m152 factor\n");
++		hw = devm_clk_hw_register_gate_parent_hw(dev, "lsp1_49m152", hw,
++							 ZX279133_TOPCRM_GATE_FLAGS,
++							 base + ZX279133_TOPCRM_GATE_CTRL,
++							 25, 0, &zx279133_topcrm_lock);
++		if (IS_ERR(hw))
++			return dev_err_probe(dev, PTR_ERR(hw),
++					     "failed to register lsp1_49m152 gate\n");
++		priv->data.hws[ZX279133_TOPCRM_CLK_LSP1_49M152] = hw;
++	}
++
++	if (is_zx279132) {
 +		unsigned long flags;
 +		u32 val;
 +
@@ -2594,10 +2637,31 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +	.fw_name = "wclk100m",
 +};
 +
++static const struct clk_parent_data lsp1_wclk49m152_parent = {
++	.fw_name = "wclk49m152",
++};
++
 +static const struct clk_parent_data lsp1_i2c_wclk_parents[] = {
 +	{ .fw_name = "wclk25m" },
 +	{ .fw_name = "wclk100m" },
 +};
++
++static u32 zx279133_lsp1_reset_mask(unsigned long id)
++{
++	switch (id) {
++	case ZX279133_LSP1_RESET_TDM0_WCLK:
++	case ZX279133_LSP1_RESET_TDM1_WCLK:
++		return BIT(ZX279133_TDM_WCLK_RESET);
++	case ZX279133_LSP1_RESET_TDM0_ACLK:
++	case ZX279133_LSP1_RESET_TDM1_ACLK:
++		return BIT(ZX279133_TDM_ACLK_RESET);
++	case ZX279133_LSP1_RESET_TDM0_APB:
++	case ZX279133_LSP1_RESET_TDM1_APB:
++		return BIT(ZX279133_TDM_APB_RESET);
++	default:
++		return BIT(ZX279133_MDIO_RESET);
++	}
++}
 +
 +static int zx279133_lsp1_reset_update(struct reset_controller_dev *rcdev,
 +				      unsigned long id, bool deassert)
@@ -2613,9 +2677,9 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +	spin_lock_irqsave(&priv->lock, flags);
 +	value = readl(priv->reset_regs[id]);
 +	if (deassert)
-+		value |= BIT(ZX279133_MDIO_RESET);
++		value |= zx279133_lsp1_reset_mask(id);
 +	else
-+		value &= ~BIT(ZX279133_MDIO_RESET);
++		value &= ~zx279133_lsp1_reset_mask(id);
 +	writel(value, priv->reset_regs[id]);
 +	spin_unlock_irqrestore(&priv->lock, flags);
 +
@@ -2666,7 +2730,7 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +	if (id >= ARRAY_SIZE(priv->reset_regs) || !priv->reset_regs[id])
 +		return -EINVAL;
 +
-+	return !(readl(priv->reset_regs[id]) & BIT(ZX279133_MDIO_RESET));
++	return !(readl(priv->reset_regs[id]) & zx279133_lsp1_reset_mask(id));
 +}
 +
 +static const struct reset_control_ops zx279133_lsp1_reset_ops = {
@@ -2675,6 +2739,76 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +	.reset = zx279133_lsp1_reset_reset,
 +	.status = zx279133_lsp1_reset_status,
 +};
++
++static int zx279133_lsp1_register_tdm(struct device *dev,
++				      struct zx279133_lsp1_clk *priv,
++				      void __iomem *base)
++{
++	static const unsigned int offsets[] = {
++		ZX279133_TDM0_CLK_CTRL, ZX279133_TDM1_CLK_CTRL,
++	};
++	static const char * const names[][2] = {
++		{ "tdm0_pclk", "tdm0_wclk" },
++		{ "tdm1_pclk", "tdm1_wclk" },
++	};
++	bool present = of_property_match_string(dev->of_node, "clock-names",
++						"wclk49m152") >= 0;
++	unsigned int index;
++
++	for (index = 0; index < ARRAY_SIZE(offsets); index++) {
++		struct clk_divider *divider = &priv->tdm_dividers[index];
++		struct clk_gate *gate = &priv->tdm_gates[index];
++		unsigned int clk_id = ZX279133_LSP1_CLK_TDM0_PCLK + index * 2;
++		unsigned int rst_id = ZX279133_LSP1_RESET_TDM0_WCLK + index * 3;
++		void __iomem *reg = base + offsets[index];
++		struct clk_hw *hw;
++
++		/* Older device trees and ZX279132 do not describe the source. */
++		if (!present) {
++			priv->data.hws[clk_id] = ERR_PTR(-ENOENT);
++			priv->data.hws[clk_id + 1] = ERR_PTR(-ENOENT);
++			continue;
++		}
++
++		hw = devm_clk_hw_register_gate_parent_data(dev, names[index][0],
++							   &lsp1_pclk_parent,
++							   0, reg,
++							   ZX279133_TDM_PCLK_GATE,
++							   0, &priv->lock);
++		if (IS_ERR(hw))
++			return dev_err_probe(dev, PTR_ERR(hw),
++					     "failed to register TDM%u PCLK\n",
++					     index);
++		priv->data.hws[clk_id] = hw;
++
++		divider->reg = reg;
++		divider->shift = ZX279133_TDM_WCLK_DIV_SHIFT;
++		divider->width = ZX279133_TDM_WCLK_DIV_WIDTH;
++		divider->lock = &priv->lock;
++
++		gate->reg = reg;
++		gate->bit_idx = ZX279133_TDM_WCLK_GATE;
++		gate->lock = &priv->lock;
++
++		hw = devm_clk_hw_register_composite_pdata(dev, names[index][1],
++							  &lsp1_wclk49m152_parent, 1,
++							  NULL, NULL,
++							  &divider->hw,
++							  &clk_divider_ops,
++							  &gate->hw,
++							  &clk_gate_ops, 0);
++		if (IS_ERR(hw))
++			return dev_err_probe(dev, PTR_ERR(hw),
++					     "failed to register TDM%u WCLK\n",
++					     index);
++		priv->data.hws[clk_id + 1] = hw;
++		priv->reset_regs[rst_id] = reg;
++		priv->reset_regs[rst_id + 1] = reg;
++		priv->reset_regs[rst_id + 2] = reg;
++	}
++
++	return 0;
++}
 +
 +static int zx279133_lsp1_clk_probe(struct platform_device *pdev)
 +{
@@ -2919,6 +3053,10 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +				     "SSP0 WCLK registration failed\n");
 +	priv->data.hws[ZX279133_LSP1_CLK_SSP0_WCLK] = hw;
 +
++	ret = zx279133_lsp1_register_tdm(dev, priv, base);
++	if (ret)
++		return ret;
++
 +	priv->data.num = ZX279133_LSP1_NUM_CLKS;
 +	data = &priv->data;
 +	priv->rcdev.ops = &zx279133_lsp1_reset_ops;
@@ -3092,7 +3230,7 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +MODULE_LICENSE("GPL");
 --- /dev/null
 +++ b/include/dt-bindings/clock/zte,zx279133-lsp.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,33 @@
 +/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
 +#ifndef _DT_BINDINGS_CLOCK_ZTE_ZX279133_LSP_H
 +#define _DT_BINDINGS_CLOCK_ZTE_ZX279133_LSP_H
@@ -3120,11 +3258,15 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +#define ZX279133_LSP1_CLK_I2C1_WCLK	15
 +#define ZX279133_LSP1_CLK_SSP0_PCLK	16
 +#define ZX279133_LSP1_CLK_SSP0_WCLK	17
++#define ZX279133_LSP1_CLK_TDM0_PCLK	18
++#define ZX279133_LSP1_CLK_TDM0_WCLK	19
++#define ZX279133_LSP1_CLK_TDM1_PCLK	20
++#define ZX279133_LSP1_CLK_TDM1_WCLK	21
 +
 +#endif
 --- /dev/null
 +++ b/include/dt-bindings/clock/zte,zx279133-topcrm.h
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,43 @@
 +/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
 +#ifndef _DT_BINDINGS_CLOCK_ZTE_ZX279133_TOPCRM_H
 +#define _DT_BINDINGS_CLOCK_ZTE_ZX279133_TOPCRM_H
@@ -3165,11 +3307,12 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +#define ZX279133_TOPCRM_CLK_PCIE_CCI_ACLK	33
 +#define ZX279133_TOPCRM_CLK_PCIE_REF		34
 +#define ZX279133_TOPCRM_CLK_PCIE_40M		35
++#define ZX279133_TOPCRM_CLK_LSP1_49M152		36
 +
 +#endif
 --- /dev/null
 +++ b/include/dt-bindings/reset/zte,zx279133-lsp.h
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,20 @@
 +/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
 +#ifndef _DT_BINDINGS_RESET_ZTE_ZX279133_LSP_H
 +#define _DT_BINDINGS_RESET_ZTE_ZX279133_LSP_H
@@ -3182,6 +3325,12 @@ Subject: [PATCH] clk: add ZX279133 clock and reset definitions
 +#define ZX279133_LSP1_RESET_I2C0	2
 +#define ZX279133_LSP1_RESET_I2C1	3
 +#define ZX279133_LSP1_RESET_SSP0	4
++#define ZX279133_LSP1_RESET_TDM0_WCLK	5
++#define ZX279133_LSP1_RESET_TDM0_ACLK	6
++#define ZX279133_LSP1_RESET_TDM0_APB	7
++#define ZX279133_LSP1_RESET_TDM1_WCLK	8
++#define ZX279133_LSP1_RESET_TDM1_ACLK	9
++#define ZX279133_LSP1_RESET_TDM1_APB	10
 +
 +#endif
 --- /dev/null

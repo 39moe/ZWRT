@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config SND_SOC_ZX279133_TDM
+	tristate "ZTE ZX279133 telephony TDM controller"
+	depends on ARCH_ZTE || COMPILE_TEST
+	depends on OF && COMMON_CLK && RESET_CONTROLLER && HAS_DMA
+	select MFD_SYSCON
+	select REGMAP_MMIO
+	help
+	  Enable the two-lane PCM interface and its internal AXI DMA engine.
+	  The board must describe the PCM pin routing and provide a sound card
+	  and codec.
+	  This driver does not operate the analog telephone line.
+	  If built as a module, this is called snd-soc-zx279133-tdm.
+
+config SND_SOC_ZX279133_TDM_KUNIT_TEST
+	bool "KUnit tests for the ZX279133 TDM controller" if !KUNIT_ALL_TESTS
+	depends on KUNIT=y && SND_SOC_ZX279133_TDM=y
+	default KUNIT_ALL_TESTS
+	help
+	  Exercise the PCM lane layout, DMA queues, interrupt handling and
+	  ALSA parameter constraints with a simulated register bank.
+	  The tests do not require physical audio or telephone hardware.
+	  If unsure, say N.

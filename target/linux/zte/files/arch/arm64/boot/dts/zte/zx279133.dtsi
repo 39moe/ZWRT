@@ -466,13 +466,15 @@
 		};
 
 		lsp1_clk: clock-controller@14f00000 {
-			compatible = "zte,zx279133-lsp1-clk";
+			compatible = "zte,zx279133-lsp1-clk", "syscon";
 			reg = <0x0 0x14f00000 0x0 0x100>;
 			clocks = <&topcrm ZX279133_TOPCRM_CLK_LSP1_PCLK>,
 				 <&topcrm ZX279133_TOPCRM_CLK_LSP1_32K>,
 				 <&topcrm ZX279133_TOPCRM_CLK_LSP1_25M>,
-				 <&topcrm ZX279133_TOPCRM_CLK_LSP1_100M>;
-			clock-names = "pclk", "wclk32k", "wclk25m", "wclk100m";
+				 <&topcrm ZX279133_TOPCRM_CLK_LSP1_100M>,
+				 <&topcrm ZX279133_TOPCRM_CLK_LSP1_49M152>;
+			clock-names = "pclk", "wclk32k", "wclk25m", "wclk100m",
+				      "wclk49m152";
 			#clock-cells = <1>;
 			#reset-cells = <1>;
 		};
@@ -552,6 +554,36 @@
 			pinctrl-0 = <&ssp0_pins>;
 			#address-cells = <1>;
 			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		tdm0: pcm@14f07000 {
+			compatible = "zte,zx279133-tdm";
+			reg = <0x0 0x14f07000 0x0 0x1000>;
+			interrupts = <GIC_SPI 47 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&lsp1_clk ZX279133_LSP1_CLK_TDM0_PCLK>,
+				 <&lsp1_clk ZX279133_LSP1_CLK_TDM0_WCLK>;
+			clock-names = "pclk", "tdm";
+			resets = <&lsp1_clk ZX279133_LSP1_RESET_TDM0_WCLK>,
+				 <&lsp1_clk ZX279133_LSP1_RESET_TDM0_ACLK>,
+				 <&lsp1_clk ZX279133_LSP1_RESET_TDM0_APB>;
+			reset-names = "wclk", "aclk", "apb";
+			#sound-dai-cells = <0>;
+			status = "disabled";
+		};
+
+		tdm1: pcm@14f08000 {
+			compatible = "zte,zx279133-tdm";
+			reg = <0x0 0x14f08000 0x0 0x1000>;
+			interrupts = <GIC_SPI 48 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&lsp1_clk ZX279133_LSP1_CLK_TDM1_PCLK>,
+				 <&lsp1_clk ZX279133_LSP1_CLK_TDM1_WCLK>;
+			clock-names = "pclk", "tdm";
+			resets = <&lsp1_clk ZX279133_LSP1_RESET_TDM1_WCLK>,
+				 <&lsp1_clk ZX279133_LSP1_RESET_TDM1_ACLK>,
+				 <&lsp1_clk ZX279133_LSP1_RESET_TDM1_APB>;
+			reset-names = "wclk", "aclk", "apb";
+			#sound-dai-cells = <0>;
 			status = "disabled";
 		};
 

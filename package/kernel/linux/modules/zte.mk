@@ -54,3 +54,22 @@ define KernelPackage/leds-zx279133-ledboard/description
 endef
 
 $(eval $(call KernelPackage,leds-zx279133-ledboard))
+define KernelPackage/zte-zx279133-tdm
+  SUBMENU:=Sound Support
+  TITLE:=ZTE ZX279133 telephony PCM interface
+  DEPENDS:=@TARGET_zte_zx279133 +kmod-sound-soc-core +kmod-regmap-mmio
+  KCONFIG:=CONFIG_SND_SOC_ZX279133_TDM=m \
+	CONFIG_SND_SIMPLE_CARD=m \
+	CONFIG_SND_SIMPLE_CARD_UTILS=m
+  FILES:=$(LINUX_DIR)/sound/soc/zte/snd-soc-zx279133-tdm.ko \
+	$(LINUX_DIR)/sound/soc/generic/snd-soc-simple-card-utils.ko \
+	$(LINUX_DIR)/sound/soc/generic/snd-soc-simple-card.ko
+  AUTOLOAD:=$(call AutoProbe,snd-soc-zx279133-tdm snd-soc-simple-card)
+endef
+
+define KernelPackage/zte-zx279133-tdm/description
+ Two-channel digital PCM and ASoC simple card support for ZX279133 boards.
+ Requires board-specific clock, reset, pin routing and codec descriptions.
+endef
+
+$(eval $(call KernelPackage,zte-zx279133-tdm))

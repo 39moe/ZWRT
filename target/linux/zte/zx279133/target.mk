@@ -2,6 +2,7 @@ ARCH:=aarch64
 SUBTARGET:=zx279133
 BOARDNAME:=ZX279133 based boards
 CPU_TYPE:=cortex-a53
+FEATURES+=audio
 KERNELNAME:=Image dtbs
 
 # ZX279133 SoC-wide default hardware acceleration & diagnostics packages:

@@ -1,0 +1,39 @@
+Subject: [PATCH] sound: allow selecting modules needed by OpenWrt packages
+
+kmod-sound-core and kmod-ac97 contain snd-hwdep, snd-compress and the AC97
+modules. Their options have no prompt, so they stay off unless another
+driver selects them and the packages cannot be built. Give them a prompt,
+as hack-6.12/251-kconfig.patch does for the first two.
+---
+
+--- a/sound/core/Kconfig
++++ b/sound/core/Kconfig
+@@ -17,7 +17,7 @@
+ 	tristate
+ 
+ config SND_HWDEP
+-	tristate
++	tristate "Sound hardware support"
+ 
+ config SND_SEQ_DEVICE
+ 	tristate
+@@ -57,7 +57,7 @@
+ 
+ 
+ config SND_COMPRESS_OFFLOAD
+-	tristate
++	tristate "Compression offloading support"
+ 
+ config SND_COMPRESS_ACCEL
+ 	bool
+--- a/sound/drivers/Kconfig
++++ b/sound/drivers/Kconfig
+@@ -33,7 +33,7 @@
+ 	select SND_PCM
+ 
+ config SND_AC97_CODEC
+-	tristate
++	tristate "AC97 codec support"
+ 	select SND_PCM
+ 	select AC97_BUS
+ 	select SND_VMASTER
