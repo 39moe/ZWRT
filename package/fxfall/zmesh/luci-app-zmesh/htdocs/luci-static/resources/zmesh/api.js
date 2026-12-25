@@ -1390,7 +1390,7 @@ function openAgentlessAdoptModal(opts, onDone, onCancel) {
 					cancelBtn.disabled = true;
 					okBtn.disabled = true;
 					okBtn.classList.add('spinning');
-					return callMeshAction({
+					var adoptPayload = {
 						cmd: 'enroll_ext_ap',
 						proto: pr,
 						host: ipVal,
@@ -1398,9 +1398,11 @@ function openAgentlessAdoptModal(opts, onDone, onCancel) {
 						vendor: o0.vendor || '',
 						model: o0.model || '',
 						username: pr === 'owrt_ubus' ? String(data.adopt.username || 'root').trim() : '',
-						password: pr === 'owrt_ubus' ? String(data.adopt.password || '') : '',
-						port: pr === 'owrt_ubus' ? Number(data.adopt.port || 80) : 0
-					}).then(function(res) {
+						password: pr === 'owrt_ubus' ? String(data.adopt.password || '') : ''
+					};
+					if (pr === 'owrt_ubus')
+						adoptPayload.port = Number(data.adopt.port || 80);
+					return callMeshAction(adoptPayload).then(function(res) {
 						cancelBtn.disabled = false;
 						okBtn.disabled = false;
 						okBtn.classList.remove('spinning');

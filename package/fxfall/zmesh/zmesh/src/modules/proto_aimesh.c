@@ -685,7 +685,9 @@ static zmesh_err_t aimesh_decode(const struct zmesh_rx_frame *rx,
 		(void)snprintf(ev->node.name, sizeof(ev->node.name), "%.47s", lldp.sys_name);
 	if (lldp.sys_descr[0])
 		(void)snprintf(ev->node.fw_ver, sizeof(ev->node.fw_ver), "%.31s", lldp.sys_descr);
-	if (lldp.mgmt_ipv4[0])
+	if (lldp.mgmt_ipv4[0] &&
+	    strncmp(lldp.mgmt_ipv4, "127.", 4U) != 0 &&
+	    strcmp(lldp.mgmt_ipv4, "0.0.0.0") != 0)
 		(void)snprintf(ev->node.mgmt_ip, sizeof(ev->node.mgmt_ip), "%s", lldp.mgmt_ipv4);
 
 	ev->node.role = ZMESH_ROLE_AGENT;

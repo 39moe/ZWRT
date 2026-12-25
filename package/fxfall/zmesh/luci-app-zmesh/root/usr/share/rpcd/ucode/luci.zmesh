@@ -4022,12 +4022,13 @@ const methods = {
 						return { ok: false, error: '不支持的零注入接入协议类型' };
 					const user = trim('' + (p.username || p.user || ''));
 					const pwd = '' + (p.password ?? p.pass ?? '');
-					const port = +(p.port || 0);
+					const port_str = p.port != null ? trim('' + p.port) : '';
+					const port = +(port_str || 0);
 					if (length(user) > 0 && !valid_token(user))
 						return { ok: false, error: '无效的管理用户名' };
 					if (length(pwd) > 127)
 						return { ok: false, error: '管理密码长度不能超过 127 个字符' };
-					if (p.port != null && length(trim('' + p.port)) > 0 && (port < 1 || port > 65535))
+					if (length(port_str) > 0 && !(raw_proto != 'owrt_ubus' && port_str == '0') && (port < 1 || port > 65535))
 						return { ok: false, error: '端口号需在 1..65535 之间' };
 					const adopt_args = [ 'adopt', host ];
 					if (length(raw_proto) > 0) {
