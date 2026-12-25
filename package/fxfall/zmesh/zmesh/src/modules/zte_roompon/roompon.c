@@ -88,6 +88,7 @@
 #define RP_REBOOT_GRACE_S	15	/* frames in this time do not mean it is back */
 #define RP_REBOOT_MAX_S		120	/* not back by then: ask it once */
 #define RP_MAX_PUSHES		16
+#define RP_RADIO_READ_MS	3000	/* radio set to its read-back (own design) */
 /* Caps against a peer that floods or never reads (own design) */
 #define RP_MAX_STA		256	/* STA_INFO entries per slave */
 #define RP_MAX_STA_EV		(2 * RP_MAX_STA)	/* station changes not bridged yet */
@@ -234,6 +235,18 @@ struct rp_slave {
 	json_object *sta;	/* station MAC -> last report */
 	json_object *sta_ev;	/* station MAC -> joined (true) or left, for the node */
 	bool sta_lost;		/* the station list is void: drop its clients */
+	bool sta_listed;	/* sta holds a whole GET_STA_INFO list */
+	bool sta_fresh;		/* a new list came: refresh its clients */
+	json_object *radio;	/* "2.4G", "5G" -> last radio info entry */
+	bool radio_lost;	/* the radio info is void: the node must not show it */
+	bool radio_160;		/* it was seen with 160 MHz */
+	bool radio_due;		/* read the radios when no request is open */
+	struct rp_tmo radio_timer;
+	/* 2.4G, 5G: fields of radio settings that failed -> the value wanted */
+	json_object *radio_fail[2];
+	char radio_err[96];	/* why, of the last one */
+	bool radio_refused;	/* it was the slave that said no */
+	time_t radio_fail_at;	/* monotonic s */
 	json_object *sfu_info;	/* FSUList of MF GET_SFU_INFO or ZSCP GET_FSU_INFO */
 	json_object *alarms;	/* history: event 30 and 12 bodies, newest last */
 	json_object *alarms_active; /* ZSCP alarm name -> raised entry */
@@ -564,6 +577,7 @@ static struct rp_slave *slave_find_ip(struct in_addr ip)
 }
 
 static void slave_reg_cb(struct rp_tmo *t);
+static void slave_radio_cb(struct rp_tmo *t);
 static void slave_free(struct rp_slave *s);
 static bool slave_silent(const struct rp_slave *s);
 static void state_save(void);
@@ -626,6 +640,10 @@ static struct rp_slave *slave_get(const char *mac_str)
 	s->mesh_given = -1;
 	s->first_seen = time(NULL);
 	s->reg_timer.cb = slave_reg_cb;
+	s->radio = json_object_new_object();
+	s->radio_fail[0] = json_object_new_object();
+	s->radio_fail[1] = json_object_new_object();
+	s->radio_timer.cb = slave_radio_cb;
 	list_add_tail(&s->list, &slaves);
 	n_slaves++;
 	rp_log(LOG_NOTICE, "new stock slave %s", s->mac_str);
@@ -1384,6 +1402,144 @@ static void req_reply(struct rp_mf *m, json_object *resp, const char *err, bool 
 	ticket_done(m->ticket, RP_ST_OK, bb.head);
 }
 
+/* ---- radios: what the slave runs, and what became of the settings ---- */
+
+static const char *const radio_types[2] = { "2.4G", "5G" };
+
+static bool radio_auto(json_object *r)
+{
+	const char *v = jstr(r, "AutoChannelEnable");
+
+	return v && (!strcmp(v, "true") || !strcmp(v, "1"));
+}
+
+static bool radio_is_set(const struct rp_mf *m)
+{
+	return !strcmp(m->cmd, "SET_FU_RADIO_INFO") ||
+	       !strcmp(m->cmd, "SET_FSU_WLAN_RADIO_INFO");
+}
+
+/* The slave runs with the value a failed setting (a timeout) asked for. */
+static bool radio_has(json_object *r, const char *field, const char *want)
+{
+	const char *v = jstr(r, field);
+
+	if (!v)
+		return false;
+	if (!strcmp(field, "Channel"))
+		return strcmp(want, "0") ? !radio_auto(r) && !strcmp(v, want) : radio_auto(r);
+	if (!strcmp(field, "FrequencyWidth"))
+		return !strcmp(rp_width_mf(v), rp_width_mf(want));
+	return !strcmp(v, want);
+}
+
+/*
+ * GET_FU_RADIO_INFO (return_Parameter.radioInfo) and GET_FSU_WLAN_RADIO_INFO
+ * (result.FSUList.radioinfo), one entry per band: of the poll and of the
+ * calls from the page.
+ */
+static void radio_store(struct rp_slave *s, json_object *root)
+{
+	static const char *const fields[] = {
+		"Enable", "TransmitPower", "Channel", "FrequencyWidth",
+	};
+	json_object *in, *l;
+	size_t i, k;
+	int b;
+
+	if (!json_object_object_get_ex(root, "return_Parameter", &in) &&
+	    !json_object_object_get_ex(root, "result", &in))
+		return;
+	if (json_object_object_get_ex(in, "FSUList", &l)) {
+		in = l;
+		if (json_object_is_type(in, json_type_array))
+			in = json_object_array_get_idx(in, 0);
+	}
+	if (!json_object_object_get_ex(in, "radioInfo", &l) &&
+	    !json_object_object_get_ex(in, "radioinfo", &l))
+		return;
+	if (!json_object_is_type(l, json_type_array))
+		return;
+	for (i = 0; i < json_object_array_length(l); i++) {
+		json_object *r = json_object_array_get_idx(l, i);
+		const char *rt = rp_radio_type_norm(jstr(r, "RadioType"));
+		const char *wl = jstr(r, "FrequencyWidthList");
+
+		if (!rt || !strcmp(rt, "ALL") || !json_fits(r, RP_KEEP_STA))
+			continue;
+		b = strcmp(rt, "5G") ? 0 : 1;
+		if (b && (rp_width_mhz(jstr(r, "FrequencyWidth")) == 160 ||
+			  (wl && strstr(wl, "160M"))))
+			s->radio_160 = true;
+		json_object_object_add(s->radio, radio_types[b], json_object_get(r));
+		for (k = 0; k < ARRAY_SIZE(fields); k++) {
+			const char *want = jstr(s->radio_fail[b], fields[k]);
+
+			if (want && radio_has(r, fields[k], want))
+				json_object_object_del(s->radio_fail[b], fields[k]);
+		}
+	}
+}
+
+/* A new radio setting: failures of an earlier save are history (own design). */
+static void radio_set_begin(struct rp_slave *s)
+{
+	if (mono() - s->radio_fail_at <= 60)
+		return;
+	jset(&s->radio_fail[0], json_object_new_object());
+	jset(&s->radio_fail[1], json_object_new_object());
+}
+
+/*
+ * The last word on a radio setting. Failed fields are kept per band until
+ * the same field is set or the slave turns out to run with the value; the
+ * radios are read again either way.
+ */
+static void radio_set_done(struct rp_slave *s, struct rp_mf *m, bool ok, bool refused,
+			   const char *err)
+{
+	json_object *f = m->mfp ? m->mfp : m->zkv;
+	const char *rt = jstr(f, "RadioType");
+	int b;
+
+	if (!rt)
+		return;
+	if (ok) {
+		rp_log(LOG_INFO, "slave %s took the %s radio setting (%s)", s->mac_str, rt, m->cmd);
+	} else {
+		rp_log(LOG_WARNING, "%s radio setting for slave %s failed (%s): %s", rt,
+		       s->mac_str, m->cmd, err);
+		snprintf(s->radio_err, sizeof(s->radio_err), "%s", err);
+		s->radio_refused = refused;
+		s->radio_fail_at = mono();
+	}
+	for (b = 0; b < 2; b++) {
+		if (strcmp(rt, "ALL") && strcmp(rt, radio_types[b]))
+			continue;
+		json_object_object_foreach(f, k, v) {
+			if (!strcmp(k, "RadioType"))
+				continue;
+			if (ok)
+				json_object_object_del(s->radio_fail[b], k);
+			else
+				json_object_object_add(s->radio_fail[b], k, json_object_get(v));
+		}
+	}
+	rp_tmo_set(&s->radio_timer, RP_RADIO_READ_MS);
+}
+
+/* "pending", "failed" or NULL: the radio settings sent to this slave. */
+static const char *radio_set_state(const struct rp_slave *s)
+{
+	struct rp_mf *m;
+
+	list_for_each_entry(m, &mf_pending, list)
+		if (radio_is_set(m) && !memcmp(m->mac, s->mac, 6))
+			return "pending";
+	return json_object_object_length(s->radio_fail[0]) ||
+	       json_object_object_length(s->radio_fail[1]) ? "failed" : NULL;
+}
+
 /*
  * MF failed for a call that ZSCP can also answer: send it again over ZSCP
  * for the same caller (own design). A change already delivered over MF
@@ -1423,6 +1579,8 @@ static bool req_fallback(struct rp_slave *s, struct rp_mf *m, json_object *resp,
 	m->tag = pend_tag;
 	if (req_send(s, m)) {
 		req_reply(m, NULL, "ZSCP send failed", false, NULL, NULL, false);
+		if (radio_is_set(m))
+			radio_set_done(s, m, false, false, "ZSCP send failed");
 		req_free(m);
 		return true;
 	}
@@ -1431,7 +1589,8 @@ static bool req_fallback(struct rp_slave *s, struct rp_mf *m, json_object *resp,
 }
 
 static void sta_note(struct rp_slave *s, const char *key, bool joined);
-static void poll_clients(struct rp_slave *s);
+static bool poll_clients(struct rp_slave *s);
+static void poll_radio(struct rp_slave *s);
 
 /* A station on a LAN port, by the interface name of its report */
 static bool sta_wired(json_object *e)
@@ -1441,12 +1600,22 @@ static bool sta_wired(json_object *e)
 	return v && (!strncasecmp(v, "eth", 3) || !strncasecmp(v, "lan", 3));
 }
 
+/* 0 = 2.4G, 1 = 5G, -1 = unknown or wired */
+static int sta_band(json_object *e)
+{
+	return rp_sta_band(jstr(e, "RadioType"), jstr(e, "ConnectInterface"),
+			   jstr(e, "Interface"));
+}
+
 /*
- * GET_STA_INFO lists every station, STA_INFO reports only joins and leaves:
- * one that joined before this master ran, or whose report got lost, is known
- * from the list alone. A new Wi-Fi station is counted but not reported to the
- * node: the list may still hold one that has just roamed to another AP, and
- * the report would take it from there (see sta_note).
+ * GET_STA_INFO lists every Wi-Fi station, STA_INFO reports only joins and
+ * leaves: one that joined before this master ran, or whose report got lost,
+ * is known from the list alone. A new Wi-Fi station is counted but not
+ * reported to the node: the list may still hold one that has just roamed to
+ * another AP, and the report would take it from there (see sta_note); the
+ * host gets the list through update_client, which takes none. Stations on a
+ * LAN port are never in the list (the handler walks IGD.LD1.WLANn only) and
+ * leave only by STA_INFO or event 15.
  */
 static void sta_list_store(struct rp_slave *s, json_object *root)
 {
@@ -1467,6 +1636,9 @@ static void sta_list_store(struct rp_slave *s, json_object *root)
 		mac = jstr(in, "MAC");
 		if (!mac || rp_mac_parse(mac, sm))
 			continue;
+		/* on wireless backhaul the slave lists itself */
+		if (!memcmp(sm, s->mac, 6))
+			continue;
 		if (json_object_object_length(now) >= RP_MAX_STA)
 			break;
 		rp_mac_fmt17(sm, key);
@@ -1483,11 +1655,15 @@ static void sta_list_store(struct rp_slave *s, json_object *root)
 			sta_note(s, key, true);
 	}
 	json_object_object_foreach(s->sta, key, old) {
-		(void)old;
-		if (!json_object_object_get_ex(now, key, NULL))
+		if (json_object_object_get_ex(now, key, NULL))
+			continue;
+		if (sta_wired(old) && json_object_object_length(now) < RP_MAX_STA)
+			json_object_object_add(now, key, json_object_get(old));
+		else
 			sta_note(s, key, false);
 	}
 	jset(&s->sta, now);
+	s->sta_listed = s->sta_fresh = true;
 }
 
 /* An answer (resp) or a failure (err, resp NULL) for a pending request. */
@@ -1496,7 +1672,7 @@ static void req_finish(struct rp_mf *m, json_object *resp, const char *err)
 	struct rp_slave *s = slave_find(m->mac);
 	const char *result = NULL, *status = NULL;
 	char rbuf[24], sbuf[24], ebuf[96];
-	bool ok = false, partial = false, polled;
+	bool ok = false, partial = false, polled, stas;
 
 	if (resp) {
 		if (m->proto == CH_MF)
@@ -1535,11 +1711,18 @@ static void req_finish(struct rp_mf *m, json_object *resp, const char *err)
 	/* complete list only: a partial one says nothing about who left */
 	if (ok && s && !strcmp(m->cmd, "GET_STA_INFO"))
 		sta_list_store(s, resp);
+	if (ok && s && (!strcmp(m->cmd, "GET_FU_RADIO_INFO") ||
+			!strcmp(m->cmd, "GET_FSU_WLAN_RADIO_INFO")))
+		radio_store(s, resp);
+	if (s && radio_is_set(m))
+		radio_set_done(s, m, ok, resp != NULL, err);
 	polled = ok && s && !m->deferred && (!strcmp(m->cmd, "GET_SFU_INFO") ||
 					     !strcmp(m->cmd, "GET_FSU_INFO"));
+	stas = s && !m->deferred && !strcmp(m->cmd, "GET_STA_INFO");
 	req_free(m);
-	if (polled)
-		poll_clients(s);
+	/* the poll goes on: device info, stations, radios */
+	if ((polled && !poll_clients(s)) || stas || (s && s->radio_due))
+		poll_radio(s);
 }
 
 static void upgrade_record(struct rp_slave *s, const char *state, const char *seq,
@@ -1703,7 +1886,11 @@ static int mf_send(struct rp_slave *s, const char *cmd, json_object *fields,
 			if (!strcmp(k, "CmdType") || !strcmp(k, "SequenceId") ||
 			    !strcmp(k, "MAC"))
 				continue;
-			json_object_object_add(p, k, json_object_get(v));
+			if (!strcmp(cmd, "SET_FU_RADIO_INFO") && !strcmp(k, "FrequencyWidth"))
+				v = json_object_new_string(rp_width_mf(json_object_get_string(v)));
+			else
+				json_object_get(v);
+			json_object_object_add(p, k, v);
 		}
 	}
 	json_object_object_add(root, "Parameter", p);
@@ -1849,6 +2036,8 @@ static int req_start(struct rp_call *ctx, struct rp_slave *s, struct rp_mf *m, i
 	}
 	if (tmo_s <= 0)
 		tmo_s = m->proto == CH_MF ? cfg.mf_timeout : cfg.zscp_timeout;
+	if (radio_is_set(m))
+		radio_set_begin(s);
 	/* out_done may already have flagged a failed send. */
 	rp_tmo_set(&m->tmo, m->send_failed ? 1 : tmo_s * 1000);
 	return 0;
@@ -2563,7 +2752,7 @@ static void sta_event(struct rp_slave *s, json_object *root)
 	}
 	for (i = 0; i < json_object_array_length(l); i++) {
 		json_object *in = json_object_array_get_idx(l, i), *e, *old = NULL;
-		const char *mac, *act, *dt, *v;
+		const char *mac, *act, *dt, *v, *was;
 		uint8_t sm[6];
 		char key[18];
 		bool fresh;
@@ -2593,8 +2782,15 @@ static void sta_event(struct rp_slave *s, json_object *root)
 		fresh = dt && strtol(dt, NULL, 10) <= RP_STA_FRESH;
 		e = json_object_new_object();
 		json_object_object_add(e, "MAC", json_object_new_string(mac));
-		/* no signal level in this report: keep the one of the last list */
-		if (old && !fresh) {
+		/*
+		 * No signal level in this report: keep the one of the last list,
+		 * unless the station is on another interface now. The list has
+		 * SSID numbers instead of names: the same band will do there.
+		 */
+		v = jstr(in, "IF");
+		was = jstr(old, "Interface");
+		if (old && (!v || !was || !strcmp(v, was) ||
+			    (sta_band(old) >= 0 && sta_band(old) == rp_sta_band(NULL, NULL, v)))) {
 			json_object_object_foreach(old, ok, ov)
 				json_object_object_add(e, ok, json_object_get(ov));
 		}
@@ -3392,16 +3588,55 @@ static void poll_slave(struct rp_slave *s)
  * After a poll answer: ask for the station list too (own design). MF only,
  * the ZSCP list does not name the port.
  */
-static void poll_clients(struct rp_slave *s)
+static bool poll_clients(struct rp_slave *s)
 {
 	static const struct route r = { "poll", "GET_STA_INFO", NULL };
 	struct rp_mf *m;
 
 	if (cfg.force_channel == FORCE_ZSCP || !use_mf(s, &r) || poll_pending(s))
-		return;
+		return false;
 	m = req_new(s, CH_MF, r.mf);
-	if (m)
-		req_start(NULL, s, m, 0);
+	return m && !req_start(NULL, s, m, 0);
+}
+
+/*
+ * What the radios run with (own design): after the station list of a poll,
+ * and once after a radio setting. When another request is open, it goes out
+ * when that is done (req_finish).
+ */
+static void poll_radio(struct rp_slave *s)
+{
+	static const struct route r = { "poll", "GET_FU_RADIO_INFO", "GET_FSU_WLAN_RADIO_INFO" };
+	bool mf = use_mf(s, &r), zscp = slave_supports(s, RP_EV_ZSCP_OPEREQ);
+	json_object *f;
+	struct rp_mf *m;
+
+	s->radio_due = s->registered && (mf || zscp);
+	if (!s->radio_due || poll_pending(s))
+		return;
+	s->radio_due = false;
+	m = req_new(s, mf ? CH_MF : CH_ZSCP, mf ? r.mf : r.zscp);
+	if (!m)
+		return;
+	f = json_object_new_object();
+	json_object_object_add(f, "RadioType", json_object_new_string("ALL"));
+	if (!mf || zscp)
+		m->zkv = json_object_get(f);
+	if (mf && zscp)
+		snprintf(m->zcmd, sizeof(m->zcmd), "%s", r.zscp);
+	if (mf)
+		m->mfp = f;
+	else
+		json_object_put(f);
+	req_start(NULL, s, m, 0);
+}
+
+static void slave_radio_cb(struct rp_tmo *t)
+{
+	struct rp_slave *s = container_of(t, struct rp_slave, radio_timer);
+
+	if (s->online)
+		poll_radio(s);
 }
 
 static void poll_timer_cb(struct rp_tmo *t)
@@ -3452,6 +3687,12 @@ static void add_slave_summary(struct rp_slave *s, bool counts)
 	}
 	rp_bb_add_bool(&bb, "mf", slave_supports(s, RP_EV_MF_CMDREQ));
 	rp_bb_add_bool(&bb, "zscp", slave_supports(s, RP_EV_ZSCP_OPEREQ));
+	/* absent: the radio settings sent so far were taken */
+	if (radio_set_state(s)) {
+		rp_bb_add_string(&bb, "radio_set", radio_set_state(s));
+		if (!strcmp(radio_set_state(s), "failed"))
+			rp_bb_add_string(&bb, "radio_set_error", s->radio_err);
+	}
 	if (!counts)
 		return;
 	rp_bb_add_u32(&bb, "alarms_active", (uint32_t)json_object_object_length(s->alarms_active));
@@ -4172,17 +4413,42 @@ static int u_set_wifi(struct rp_call *ctx, const char *method, json_object *msg)
 }
 
 /*
+ * ZSCP form of a radio setting, with its names of the widths; NULL and *err
+ * when ZSCP cannot carry it.
+ */
+static json_object *radio_zkv(json_object *p, const char **err)
+{
+	const char *kv[2 * 16];
+	json_object *z;
+
+	if (pstr(p, "Standard")) {
+		*err = "over ZSCP only one band (2.4G or 5G), without Standard, can be set";
+		return NULL;
+	}
+	z = json_object_new_object();
+	json_object_object_foreach(p, k, v)
+		pset(z, k, strcmp(k, "FrequencyWidth") ? json_object_get_string(v) :
+		     rp_width_zscp(json_object_get_string(v)));
+	if (rp_zscp_check_radio_set(kv, obj_kv(z, kv, 16), err)) {
+		json_object_put(z);
+		return NULL;
+	}
+	return z;
+}
+
+/*
  * set_radio: MF SET_FU_RADIO_INFO (RadioType ALL takes only
  * Enable and TransmitPower). ZSCP SET_FSU_WLAN_RADIO_INFO takes one band
- * and spells Standard differently (b/g/n): the fallback carries
- * RadioType 2.4G/5G with Enable, TransmitPower, Channel and FrequencyWidth
- * when the slave's ZSCP checks would accept them. Behind allow_mf_set.
+ * and spells Standard (b/g/n) and the widths differently: the fallback
+ * carries RadioType 2.4G/5G with Enable, TransmitPower, Channel and
+ * FrequencyWidth when the slave's ZSCP checks would accept them. Behind
+ * allow_mf_set.
  */
 static int u_set_radio(struct rp_call *ctx, const char *method, json_object *msg)
 {
 	struct rp_slave *s;
-	json_object *p, *zkv = NULL;
-	const char *kv[2 * 16], *err, *rt;
+	json_object *p, *zkv;
+	const char *kv[2 * 16], *err = NULL, *rt;
 	size_t n;
 	int ret = 0;
 
@@ -4197,17 +4463,9 @@ static int u_set_radio(struct rp_call *ctx, const char *method, json_object *msg
 		json_object_put(p);
 		return mgmt_refuse(ctx, s, method, err, RP_ST_INVALID_ARGUMENT);
 	}
-	if (!pstr(p, "Standard")) {
-		zkv = json_object_get(p);
-		n = obj_kv(zkv, kv, 16);
-		if (rp_zscp_check_radio_set(kv, n, &err)) {
-			json_object_put(zkv);
-			zkv = NULL;
-		}
-	}
+	zkv = radio_zkv(p, &err);
 	rp_log(LOG_NOTICE, "set_radio to %s (the slave saves to flash)", s->mac_str);
-	return route_call(ctx, s, &r_set_radio, p, zkv, true,
-			  "over ZSCP only one band (2.4G or 5G), without Standard, can be set");
+	return route_call(ctx, s, &r_set_radio, p, zkv, true, err);
 }
 
 /* Drop the waiting upgrades (one at most), recorded as state with err. */
@@ -4456,6 +4714,10 @@ static void slave_free(struct rp_slave *s)
 		n_out_active--;
 	}
 	rp_tmo_cancel(&s->reg_timer);
+	rp_tmo_cancel(&s->radio_timer);
+	jset(&s->radio, NULL);
+	jset(&s->radio_fail[0], NULL);
+	jset(&s->radio_fail[1], NULL);
 	jset(&s->cap_slave, NULL);
 	jset(&s->cap_bin, NULL);
 	jset(&s->br0, NULL);
@@ -4864,6 +5126,172 @@ static struct zmesh_node_ir *node_of(const struct zmesh_mod_host_api *host,
 	return node_ours(nd) ? nd : NULL;
 }
 
+static bool mac_zero(const uint8_t mac[6])
+{
+	return !memcmp(mac, "\0\0\0\0\0", 6);
+}
+
+/*
+ * The node's radio of this band. Without one it is added with no RUID (a
+ * made-up one would go out in 1905 requests); once 1905 brings the real one,
+ * the added one goes.
+ */
+static struct zmesh_radio_ir *node_radio(struct zmesh_node_ir *nd, uint8_t band)
+{
+	struct zmesh_radio_ir *rd = NULL, *own = NULL, *r;
+	uint8_t i;
+
+	for (i = 0; i < nd->radio_count && i < ZMESH_MAX_RADIOS; i++) {
+		r = &nd->radios[i];
+		if (r->band != band)
+			continue;
+		if (mac_zero(r->ruid) && mac_zero(r->bssid)) {
+			if (!own)
+				own = r;
+		} else if (!rd) {
+			rd = r;
+		}
+	}
+	if (own && rd) {
+		nd->radio_count--;
+		memmove(own, own + 1, (size_t)(&nd->radios[nd->radio_count] - own) * sizeof(*own));
+		return rd > own ? rd - 1 : rd;
+	}
+	if (own || rd)
+		return own ? own : rd;
+	if (nd->radio_count >= ZMESH_MAX_RADIOS)
+		return NULL;
+	r = &nd->radios[nd->radio_count++];
+	memset(r, 0, sizeof(*r));
+	r->band = band;
+	return r;
+}
+
+/* Modes the slave has with its present Standard; it is not changed from here. */
+static uint32_t radio_modes(json_object *r, int gen, uint8_t band)
+{
+	static const char *const w[] = { "20M", "40M", "80M", "160M" };
+	const char *l = jstr(r, "FrequencyWidthList");	/* ZSCP only */
+	uint32_t m = 0;
+	unsigned int i;
+
+	/* without the list: every slave handler seen takes 160 MHz on 5G */
+	for (i = 0; gen >= 0 && i < (band && gen ? 4U : 2U); i++)
+		if (!l || strstr(l, w[i]))
+			m |= (uint32_t)ZMESH_MODE_BIT((unsigned int)gen, i);
+	return m;
+}
+
+/*
+ * Radio info into the node, on every tick: 1905 frames write their values
+ * into the same radio. Channel is the driver's channel also when it was
+ * chosen by the slave; with Enable 0 the slave does not ask the driver and
+ * the live fields are 0. MF makes CurrentChannelWidth from the configured
+ * width (0: 20 or 40 MHz), ZSCP takes the driver's. TransmitPower is a
+ * percentage, there is no dBm.
+ */
+static void node_radio_fill(struct rp_slave *s, struct zmesh_radio_ir *rd, json_object *r)
+{
+	static const char *const gens[] = { "HT", "VHT", "HE", "EHT" };
+	static const uint16_t bws[] = { 0, 20, 40, 80, 160 };
+	const char *v, *en = jstr(r, "Enable");
+	int gen = rp_std_gen(jstr(r, "Standard")), n, ch;
+	unsigned int mhz = rp_width_mhz(jstr(r, "FrequencyWidth"));
+
+	rd->present = true;
+	rd->valid = en ? ZMESH_RV_STATE : 0;
+	rd->disabled = en && !strcmp(en, "0");
+	rd->up = en && !rd->disabled;
+	rd->channel = 0;
+	rd->bw_mhz = 0;
+	rd->htmode[0] = '\0';
+	rd->chan_util_pct = 0;
+	rd->txpower = 0;
+	rd->sta_count = 0;
+	ch = (v = jstr(r, "Channel")) ? atoi(v) : 0;
+	if (ch < 0 || ch > 196)
+		ch = 0;
+	if (!rd->disabled) {
+		if (ch) {
+			rd->channel = (uint8_t)ch;
+			rd->valid |= ZMESH_RV_CHANNEL;
+		}
+		if ((v = jstr(r, "CurrentChannelWidth")) && (n = atoi(v)) >= 1 && n <= 4) {
+			rd->bw_mhz = bws[n];
+			rd->valid |= ZMESH_RV_BW;
+			if (gen >= 0)
+				snprintf(rd->htmode, sizeof(rd->htmode), "%s%u", gens[gen], bws[n]);
+		}
+		if ((v = jstr(r, "IdlePercent")) && *v && (n = atoi(v)) >= 0 && n <= 100) {
+			rd->chan_util_pct = (uint8_t)(100 - n);
+			rd->valid |= ZMESH_RV_UTIL;
+		}
+	}
+	if (s->sta_listed) {
+		rd->valid |= ZMESH_RV_STA;
+		json_object_object_foreach(s->sta, k, e) {
+			(void)k;
+			if (sta_band(e) == rd->band)
+				rd->sta_count++;
+			else if (sta_band(e) < 0 && !sta_wired(e))
+				rd->valid &= (uint16_t)~ZMESH_RV_STA;
+		}
+	}
+	rd->txpower_label[0] = rd->power_level[0] = '\0';
+	if ((v = jstr(r, "TransmitPower")) && *v) {
+		snprintf(rd->txpower_label, sizeof(rd->txpower_label), "%.6s%%", v);
+		/* the number as it is set from the node page, too */
+		snprintf(rd->power_level, sizeof(rd->power_level), "%.6s", v);
+	}
+	rd->modes = radio_modes(r, gen, rd->band);
+	/* the fixed channel of a disabled radio is not in the answer */
+	if (radio_auto(r))
+		rd->cfg_channel = 0;
+	else if (ch)
+		rd->cfg_channel = (uint8_t)ch;
+	rd->cfg_known = radio_auto(r) || ch || rd->cfg_known;
+	rd->cfg_txpower = 0;
+	rd->cfg_htmode[0] = '\0';
+	if (gen >= 0 && mhz)
+		snprintf(rd->cfg_htmode, sizeof(rd->cfg_htmode), "%s%u", gens[gen], mhz);
+}
+
+static void node_radios(struct rp_slave *s, struct zmesh_node_ir *nd)
+{
+	const char *st = radio_set_state(s);
+	struct zmesh_radio_ir *rd;
+	json_object *r;
+	uint8_t i;
+
+	/* the slave went away: nothing it said about its radios holds */
+	for (i = 0; s->radio_lost && i < nd->radio_count && i < ZMESH_MAX_RADIOS; i++) {
+		nd->radios[i].valid = 0;
+		nd->radios[i].cfg_known = false;
+	}
+	s->radio_lost = false;
+	for (i = 0; i < 2; i++) {
+		if (!json_object_object_get_ex(s->radio, radio_types[i], &r))
+			continue;
+		rd = node_radio(nd, i);
+		if (!rd)
+			continue;
+		node_radio_fill(s, rd, r);
+		if (!json_object_object_length(s->radio_fail[i]))
+			rd->cfg_err = ZMESH_RCFG_OK;
+		else if (!s->radio_refused)
+			rd->cfg_err = ZMESH_RCFG_ERR_WRITE;
+		else if (jstr(s->radio_fail[i], "Channel"))
+			rd->cfg_err = ZMESH_RCFG_ERR_CHANNEL;
+		else
+			rd->cfg_err = jstr(s->radio_fail[i], "FrequencyWidth") ?
+				      ZMESH_RCFG_ERR_MODE : ZMESH_RCFG_ERR_WRITE;
+	}
+	if (st)
+		snprintf(nd->tx_status, sizeof(nd->tx_status), "radio_%s", st);
+	else if (!strncmp(nd->tx_status, "radio_", 6))
+		nd->tx_status[0] = '\0';
+}
+
 static void node_annotate(const struct zmesh_mod_host_api *host, struct rp_slave *s,
 			  struct zmesh_node_ir *nd)
 {
@@ -4909,18 +5337,21 @@ static void node_annotate(const struct zmesh_mod_host_api *host, struct rp_slave
 
 /*
  * A station the slave reported (STA_INFO: MAC, Interface, PowerLevel,
- * up/downLinkNegotiationRate), as a client of its node. No band, IP or
- * host name in that report.
+ * up/downLinkNegotiationRate; GET_STA_INFO also RadioType), as a client of
+ * its node, through report_client or update_client. No IP or host name in
+ * those reports. The unit of PowerLevel is not verified: it counts as dBm
+ * only when it can be one.
  */
-static void node_client(const struct zmesh_mod_host_api *host, const uint8_t al[6],
-			const char *key, json_object *e)
+static void node_client(const struct zmesh_mod_host_api *host,
+			void (*give)(void *, const uint8_t *, const struct zmesh_client_ir *),
+			const uint8_t al[6], const char *key, json_object *e)
 {
 	struct zmesh_client_ir cli;
 	const char *v;
 	int n;
 
 	memset(&cli, 0, sizeof(cli));
-	if (!host->report_client || rp_mac_parse(key, cli.mac))
+	if (!give || rp_mac_parse(key, cli.mac))
 		return;
 	if (sta_wired(e)) {
 		snprintf(cli.conn_type, sizeof(cli.conn_type), "wired");
@@ -4929,6 +5360,8 @@ static void node_client(const struct zmesh_mod_host_api *host, const uint8_t al[
 	} else {
 		snprintf(cli.conn_type, sizeof(cli.conn_type), "wifi");
 		cli.source_bit = ZMESH_CLI_SRC_OEM_WIFI;
+		if (sta_band(e) >= 0)
+			snprintf(cli.band, sizeof(cli.band), "%s", radio_types[sta_band(e)]);
 		if ((v = jstr(e, "PowerLevel")) && (n = atoi(v)) <= -10 && n >= -100)
 			cli.signal_dbm = (int8_t)n;
 	}
@@ -4936,10 +5369,14 @@ static void node_client(const struct zmesh_mod_host_api *host, const uint8_t al[
 		cli.rx_mbps = (uint16_t)n;
 	if ((v = jstr(e, "downLinkNegotiationRate")) && (n = atoi(v)) > 0 && n < 65536)
 		cli.tx_mbps = (uint16_t)n;
-	host->report_client(host->host_ctx, al, &cli);
+	give(host->host_ctx, al, &cli);
 }
 
-/* What changed since the last tick, or every station for a new node (all). */
+/*
+ * What changed since the last tick, or every station for a new node (all).
+ * After a new station list the values of the Wi-Fi ones are refreshed, which
+ * never takes a station from another AP.
+ */
 static void node_clients(const struct zmesh_mod_host_api *host, struct rp_slave *s,
 			 const uint8_t al[6], bool all)
 {
@@ -4950,7 +5387,7 @@ static void node_clients(const struct zmesh_mod_host_api *host, struct rp_slave 
 	s->sta_lost = false;
 	if (all) {
 		json_object_object_foreach(s->sta, k, e)
-			node_client(host, al, k, e);
+			node_client(host, host->report_client, al, k, e);
 	} else {
 		json_object_object_foreach(s->sta_ev, k, joined) {
 			json_object *e;
@@ -4960,10 +5397,16 @@ static void node_clients(const struct zmesh_mod_host_api *host, struct rp_slave 
 				if (host->drop_client && !rp_mac_parse(k, m))
 					host->drop_client(host->host_ctx, al, m, oem);
 			} else if (json_object_object_get_ex(s->sta, k, &e)) {
-				node_client(host, al, k, e);
+				node_client(host, host->report_client, al, k, e);
 			}
 		}
+		if (s->sta_fresh) {
+			json_object_object_foreach(s->sta, wk, we)
+				if (!sta_wired(we))
+					node_client(host, host->update_client, al, wk, we);
+		}
 	}
+	s->sta_fresh = false;
 	if (json_object_object_length(s->sta_ev))
 		jset(&s->sta_ev, json_object_new_object());
 }
@@ -4988,6 +5431,11 @@ static void rp_nodes_sync(const struct zmesh_mod_host_api *host,
 			jset(&s->sta, json_object_new_object());
 			jset(&s->sta_ev, json_object_new_object());
 			s->sta_lost = true;
+			s->sta_listed = s->sta_fresh = false;
+		}
+		if ((!s->online || slave_silent(s)) && json_object_object_length(s->radio)) {
+			jset(&s->radio, json_object_new_object());
+			s->radio_lost = true;
 		}
 		/* looked up anew each time: unbinding moves the table */
 		nd = node_of(host, s, nodes, n, true, &created);
@@ -4995,6 +5443,7 @@ static void rp_nodes_sync(const struct zmesh_mod_host_api *host,
 			continue;
 		moved = created || memcmp(s->node_al, nd->al_mac, 6);
 		node_annotate(host, s, nd);
+		node_radios(s, nd);
 		node_clients(host, s, nd->al_mac, moved);
 	}
 }
@@ -5012,75 +5461,120 @@ static struct rp_slave *slave_of_node(const struct zmesh_node_ir *nd)
 }
 
 /*
- * RADIO_CFG / TXPOWER from the node page into MF SET_FU_RADIO_INFO, only
- * with allow_mf_set (as the set_radio call). Field values follow the MF
- * checks (rp_mf_check); their effect on the slave is not verified.
+ * FrequencyWidth of a radio action, *out NULL = not sent. ch: the channel it
+ * will run on as far as known, 0 = auto. The slave refuses the whole request
+ * when channel and width do not fit, also the width it already has.
+ */
+static zmesh_err_t radio_width(struct rp_slave *s, const struct zmesh_action_ir *act,
+			       json_object *cur, long ch, const char **out, const char **err)
+{
+	unsigned int mhz, known = rp_width_mhz(jstr(cur, "FrequencyWidth"));
+	int gen, cur_gen = rp_std_gen(jstr(cur, "Standard"));
+	const char *list;
+
+	*out = NULL;
+	if (!(act->set & ZMESH_SET_HTMODE)) {
+		if (!act->band || !(act->set & ZMESH_SET_CHANNEL) || ch <= 64)
+			return ZMESH_OK;
+		if (ch == 165)
+			*out = known == 20 ? NULL : "20M";
+		else if (!known || known == 160)
+			*out = "80M";
+		return ZMESH_OK;
+	}
+	if (!act->htmode[0] || !strcasecmp(act->htmode, "auto")) {
+		if (!act->band)
+			*out = "Auto20M40M";
+		else if (ch > 64)
+			*out = ch == 165 ? "20M" : "80M";
+		else if (s->radio_160 || known)
+			*out = s->radio_160 ? "160M" : "80M";
+		else	/* its own width stays, rather than a guess */
+			*err = "not known yet which widths the slave has";
+		return ZMESH_OK;
+	}
+	if (rp_htmode_parse(act->htmode, &gen, &mhz)) {
+		*err = "no such width";
+		return ZMESH_ERR_INVAL;
+	}
+	if (gen >= 0 && cur_gen >= 0 && gen != cur_gen) {
+		*err = "only the width can be set, not the Wi-Fi generation";
+		return ZMESH_ERR_INVAL;
+	}
+	*out = mhz == 20 ? "20M" : mhz == 40 ? "40M" : mhz == 80 ? "80M" : "160M";
+	list = jstr(cur, "FrequencyWidthList");
+	if (list && !strstr(list, *out)) {
+		*err = "the radio does not have this width";
+		return ZMESH_ERR_MODE;
+	}
+	return act->band && rp_radio_chan_width(ch, mhz, err) ? ZMESH_ERR_INVAL : ZMESH_OK;
+}
+
+/*
+ * RADIO_CFG / TXPOWER from the node page into MF SET_FU_RADIO_INFO (ZSCP
+ * when MF fails), only with allow_mf_set (as the set_radio call). Only the
+ * given fields (act->set) are sent: the slave leaves the others alone. ZMESH_OK
+ * means sent; the answer goes to the log and the node's tx_status.
  */
 static zmesh_err_t radio_action(struct rp_slave *s, const struct zmesh_action_ir *act)
 {
-	static const struct { const char *in, *out; } bw[] = {
-		{ "20", "20M" }, { "40", "40M" }, { "80", "80M" }, { "160", "160M" },
-	};
-	const char *rt, *kv[2 * 16], *err;
-	json_object *p;
+	const char *kv[2 * 16], *err = "nothing to set", *zerr, *w;
+	json_object *p, *cur = NULL;
+	zmesh_err_t rc;
 	struct rp_mf *m;
-	size_t n, i;
+	long ch = 0;
 
 	if (!cfg.allow_mf_set || !s->registered || !slave_supports(s, RP_EV_MF_CMDREQ))
 		return ZMESH_ERR_UNSUPPORTED;
-	if (act->band == 0)
-		rt = "2.4G";
-	else if (act->band == 1)
-		rt = "5G";
-	else
+	/* one radio per band, no 6G */
+	if (act->band > 1 || act->subband || !act->set)
 		return ZMESH_ERR_INVAL;
+	/* a percentage only, not dBm */
+	if (act->set & ZMESH_SET_TXPOWER)
+		return ZMESH_ERR_UNSUPPORTED;
+	json_object_object_get_ex(s->radio, radio_types[act->band], &cur);
 	p = json_object_new_object();
-	pset(p, "RadioType", rt);
-	if (act->kind == ZMESH_ACT_RADIO_CFG) {
-		char ch[8];
-
+	pset(p, "RadioType", radio_types[act->band]);
+	if (act->set & ZMESH_SET_DISABLED)
 		pset(p, "Enable", act->disabled ? "0" : "1");
-		snprintf(ch, sizeof(ch), "%u", act->channel);
-		pset(p, "Channel", ch);	/* 0 = auto */
-		if (act->htmode[0] && strcasecmp(act->htmode, "auto")) {
-			const char *w = NULL;
+	if (act->set & ZMESH_SET_CHANNEL) {
+		char num[8];
 
-			for (i = 0; i < ARRAY_SIZE(bw); i++)
-				if (strstr(act->htmode, bw[i].in))
-					w = bw[i].out;
-			if (!w) {
-				json_object_put(p);
-				return ZMESH_ERR_INVAL;
-			}
-			pset(p, "FrequencyWidth", w);
-		} else if (act->htmode[0]) {
-			pset(p, "FrequencyWidth", act->band ? "Auto20M40M80M" : "Auto20M40M");
-		}
+		ch = act->channel;	/* 0 = auto */
+		snprintf(num, sizeof(num), "%u", act->channel);
+		pset(p, "Channel", num);
+	} else if (cur && !radio_auto(cur) && jstr(cur, "Channel")) {
+		ch = atoi(jstr(cur, "Channel"));
 	}
-	if (act->power_level[0]) {
-		const char *pw = !strcmp(act->power_level, "high") ? "100" :
-				 !strcmp(act->power_level, "middle") ? "60" :
-				 !strcmp(act->power_level, "low") ? "20" : act->power_level;
-
-		pset(p, "TransmitPower", pw);
-	} else if (act->kind == ZMESH_ACT_TXPOWER) {
-		/* MF takes a percentage only, not dBm */
+	rc = radio_width(s, act, cur, ch, &w, &err);
+	if (rc == ZMESH_OK && w)
+		pset(p, "FrequencyWidth", w);
+	else if (rc == ZMESH_OK && (act->set & ZMESH_SET_HTMODE))
+		rp_log(LOG_NOTICE, "slave %s keeps its channel width: %s", s->mac_str, err);
+	if (act->set & ZMESH_SET_POWER_LEVEL)
+		pset(p, "TransmitPower", !strcmp(act->power_level, "high") ? "100" :
+		     !strcmp(act->power_level, "middle") ? "60" :
+		     !strcmp(act->power_level, "low") ? "20" : act->power_level);
+	if (rc == ZMESH_OK &&
+	    (json_object_object_length(p) < 2 ||
+	     rp_mf_check("SET_FU_RADIO_INFO", kv, obj_kv(p, kv, 16), 8, &err)))
+		rc = ZMESH_ERR_INVAL;
+	if (rc != ZMESH_OK) {
+		rp_log(LOG_WARNING, "%s radio setting for slave %s not sent: %s",
+		       radio_types[act->band], s->mac_str, err);
 		json_object_put(p);
-		return ZMESH_ERR_INVAL;
+		return rc;
 	}
-	n = obj_kv(p, kv, 16);
-	if (rp_mf_check("SET_FU_RADIO_INFO", kv, n, 8, &err)) {
-		rp_log(LOG_INFO, "radio setting for %s refused: %s", s->mac_str, err);
-		json_object_put(p);
-		return ZMESH_ERR_INVAL;
-	}
-	m = req_new(s, CH_MF, "SET_FU_RADIO_INFO");
+	m = req_new(s, CH_MF, r_set_radio.mf);
 	if (!m) {
 		json_object_put(p);
 		return ZMESH_ERR_NOMEM;
 	}
 	m->mfp = p;
 	m->is_set = true;
+	m->zkv = radio_zkv(p, &zerr);
+	if (m->zkv)
+		snprintf(m->zcmd, sizeof(m->zcmd), "%s", r_set_radio.zscp);
 	rp_log(LOG_NOTICE, "radio setting to %s from the node page (the slave saves to flash)",
 	       s->mac_str);
 	return req_start(NULL, s, m, 0) ? ZMESH_ERR_IO : ZMESH_OK;

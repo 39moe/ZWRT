@@ -320,7 +320,7 @@ void zmeshd_roam_notify_sta_left(struct zmeshd_roam_engine *eng,
 	if (!e || (owner_al && memcmp(e->owner_al, owner_al, 6U) != 0))
 		return;
 	for (b = 0U; b < 3U; ++b) {
-		if (zmesh_mac_is_zero(left_bssid) ||
+		if (!left_bssid || zmesh_mac_is_zero(left_bssid) ||
 		    memcmp(e->band_bssid_on_owner[b], left_bssid, 6U) == 0) {
 			memset(e->band_bssid_on_owner[b], 0, 6U);
 			e->band_seen_ms_on_owner[b] = 0ULL;
@@ -329,6 +329,8 @@ void zmeshd_roam_notify_sta_left(struct zmeshd_roam_engine *eng,
 		}
 	}
 	e->is_mlo_active = (active_bands >= 2U);
+	if (active_bands == 0U)
+		e->has_rssi = false;
 }
 
 bool zmeshd_roam_is_sta_weak_ready(const struct zmesh_sta_track_entry *e,

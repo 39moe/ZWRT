@@ -364,9 +364,9 @@ return view.extend({
 			var rows = clients.map(function(c) {
 				var sig = (c.signal !== null && c.signal !== undefined) ? (c.signal + ' dBm') : '-';
 				var spd = api.formatSpeedShort(c.port_speed_mbps || c.tx_mbps || c.rx_mbps);
-				var upM = Number(c.rx_mbps || 0) || Number(c.tx_mbps || 0);
-				var downM = Number(c.tx_mbps || 0) || Number(c.rx_mbps || 0);
-				var wifiRate = (upM || downM) ? ('↑ ' + upM + ' / ↓ ' + downM + ' Mbps') : _('IEEE 1905.1 Report');
+				var upM = Number(c.rx_mbps || 0) || '-';
+				var downM = Number(c.tx_mbps || 0) || '-';
+				var wifiRate = (upM !== '-' || downM !== '-') ? ('↑ ' + upM + ' / ↓ ' + downM + ' Mbps') : _('IEEE 1905.1 Report');
 				var rate = (c.conn_type === 'wired') ?
 					(spd ? ((_('Wired Direct') + ' ') + spd) : _('Wired Access')) :
 					((c.conn_type === 'lan') ?
@@ -417,7 +417,7 @@ return view.extend({
 
 		var isOemStock = api.isOemStockProto(node.proto);
 		var isTpStockRe = (node.role === 'agent' && node.proto === 'tplink-easymesh');
-		var isRemovable = (node.role === 'agent');
+		var isRemovable = (node.role === 'agent' && !node.is_fttr_onu);
 		var nodeUrl = (node.role === 'agent' && !isTpStockRe) ? api.formatHostUrl(node.ip, isOemStock ? '/' : '/cgi-bin/luci/') : '';
 		var delBtn = isRemovable ? E('button', {
 			'type': 'button',
@@ -595,12 +595,12 @@ return view.extend({
 				var isWired = (c.conn_type === 'wired' || c.conn_type === 'lan');
 				var isGuestIot = (c.vap_role === 'guest' || c.vap_role === 'iot');
 				var is2g = (!isWired && c.band === '2.4G');
-				var is5gMlo = (!isWired && !is2g);
+				var is5gMlo = (!isWired && !is2g && !!c.band);
 				if (isWired)
 					cntWired++;
 				else if (is2g)
 					cnt2g++;
-				else
+				else if (is5gMlo)
 					cnt5g++;
 				if (isGuestIot)
 					cntGuestIot++;
@@ -656,9 +656,9 @@ return view.extend({
 			api.decorateOUI(hostCell, c.mac, false);
 			var sig = (c.signal !== null && c.signal !== undefined) ? (c.signal + ' dBm') : '-';
 			var spd = api.formatSpeedShort(c.port_speed_mbps || c.tx_mbps || c.rx_mbps);
-			var upM = Number(c.rx_mbps || 0) || Number(c.tx_mbps || 0);
-			var downM = Number(c.tx_mbps || 0) || Number(c.rx_mbps || 0);
-			var wifiRateTxt = (upM || downM) ? ('↑ ' + upM + ' / ↓ ' + downM + ' Mbps') : '-';
+			var upM = Number(c.rx_mbps || 0) || '-';
+			var downM = Number(c.tx_mbps || 0) || '-';
+			var wifiRateTxt = (upM !== '-' || downM !== '-') ? ('↑ ' + upM + ' / ↓ ' + downM + ' Mbps') : '-';
 			var rateTxt = (c.conn_type === 'wired') ?
 				(spd ? ((_('Wired Direct') + ' ') + spd) : _('Wired Direct')) :
 				((c.conn_type === 'lan') ?
@@ -778,7 +778,7 @@ return view.extend({
 			return n.online !== false && n.capabilities && n.capabilities.led;
 		});
 		var csum = d.client_summary || {};
-		var sum5gMlo = Number(csum.wifi_5g || 0) + Number(csum.wifi_mlo || 0);
+		var sum5gMlo = Number(csum.wifi_5g || 0) + Number(csum.wifi_6g || 0) + Number(csum.wifi_mlo || 0);
 		var sum2g = Number(csum.wifi_2g || 0);
 		var sumWired = Number(csum.wired || 0);
 
@@ -914,7 +914,8 @@ return view.extend({
 						E('div', { 'class': 'zmesh-stat-k' }, _('Online Clients')),
 						E('div', { 'class': 'zmesh-stat-v' }, String(isEnabled ? (d.total_clients || 0) : 0) + (' ' + _('units'))),
 						(isEnabled && d.total_clients > 0) ? E('div', { 'class': 'zmesh-sub', 'style': 'font-size:11.5px;margin-top:2px;' },
-							'5G/MLO ' + sum5gMlo + ' · 2.4G ' + sum2g + (' ' + _('· Wired') + ' ') + sumWired) : ''
+							'5G/MLO ' + sum5gMlo + ' · 2.4G ' + sum2g +
+							(csum.wifi_unknown ? (' · Wi-Fi ' + csum.wifi_unknown) : '') + (' ' + _('· Wired') + ' ') + sumWired) : ''
 					])
 				])
 			]),

@@ -285,7 +285,7 @@ return view.extend({
 		var halRows = nodes.map(function(n) {
 			var r0 = (n.radios && n.radios[0]) || {};
 			var drv = String(n.driver || r0.driver || '');
-			var accelName = (drv === 'mtwifi') ? _('MTK WED Hardware Offload') : ((drv === 'ath11k' || drv === 'ath12k') ? _('QCA Hardware Offload') : _('Wireless Hardware Offload (WOE)'));
+			var accelName = (drv === 'mtwifi' || drv === 'mt76') ? _('MTK WED Hardware Offload') : ((drv === 'ath11k' || drv === 'ath12k') ? _('QCA Hardware Offload') : _('Wireless Hardware Offload (WOE)'));
 			var accel = (r0.woe && r0.woe.supported) ?
 				(r0.woe.active ? (accelName + (' ' + _('Enabled'))) : (accelName + (' ' + _('Not Enabled')))) :
 				(n.proto === 'zte-1905' ? _('ZTE Standard Forwarding') :

@@ -127,9 +127,21 @@ var callSetRadio = slaveCall('set_radio', [ 'mac', 'params', 'confirm' ]);
 var callUpgrade = slaveCall('upgrade', [ 'mac', 'path', 'autoreboot', 'confirm' ]);
 var callWanled = slaveCall('wanled', [ 'mac', 'state' ]);
 
-/* SET_FU_RADIO_INFO FrequencyWidth values (G1615 mf_mqtt handler 0x24120) */
+/*
+ * SET_FU_RADIO_INFO FrequencyWidth values (G1615 mf_mqtt handler 0x24120).
+ * 80M and 160M are the ZSCP names of the last two; the module sends each
+ * channel its own.
+ */
 var WIDTHS_24 = [ '20M', '40M', 'Auto20M40M' ];
-var WIDTHS_5 = WIDTHS_24.concat([ '80M', 'Auto20M40M80M', '160M', 'Auto20M40M80M160M' ]);
+var WIDTHS_5 = WIDTHS_24.concat([ 'Auto20M40M80M', 'Auto20M40M80M160M' ]);
+var WIDTH_NAMES = { '80M': 'Auto20M40M80M', '160M': 'Auto20M40M80M160M' };
+
+/* The unit of PowerLevel is not verified: dBm only when it can be one. */
+function powerLevel(v) {
+	if (v == null || v === '')
+		return '-';
+	return +v < 0 && +v >= -120 ? v + ' dBm' : String(v);
+}
 
 /* Find the first value under one of keys, depth first. */
 function findKey(o, keys, depth) {
@@ -333,13 +345,16 @@ return view.extend({
 				rows.push([ 'CPU', (sfu.CpuPercent || '-') + ' %' ]);
 				rows.push([ '内存', (sfu.MemPercent || '-') + ' %' ]);
 			}
+			if (info.radio_set)
+				rows.push([ '射频设置', info.radio_set === 'pending' ? '已下发，等待从光猫应答' :
+					'未生效：' + (info.radio_set_error || '-') ]);
 			var stations = info.stations || {};
 			var staRows = Object.keys(stations).map(function(k) {
 				var sta = stations[k];
 				return E('tr', { 'class': 'tr' }, [
 					E('td', { 'class': 'td' }, txt(k)),
 					E('td', { 'class': 'td' }, txt(sta.Interface || '-')),
-					E('td', { 'class': 'td' }, txt(sta.PowerLevel ? sta.PowerLevel + ' dBm' : '-')),
+					E('td', { 'class': 'td' }, txt(powerLevel(sta.PowerLevel))),
 					E('td', { 'class': 'td' }, txt((sta.downLinkNegotiationRate || '-') + ' / ' +
 						(sta.upLinkNegotiationRate || '-')))
 				]);
@@ -480,10 +495,12 @@ return view.extend({
 				throw new Error('应答中没有射频列表');
 
 			var rows = radios.map(function(r) {
+				/* Channel is the driver's channel also when the slave chose it */
+				var auto = String(r.AutoChannelEnable) === '1' || String(r.AutoChannelEnable) === 'true';
 				var cur = {
 					Enable: String(r.Enable != null ? r.Enable : ''),
-					Channel: String(r.Channel != null ? r.Channel : ''),
-					FrequencyWidth: String(r.FrequencyWidth || ''),
+					Channel: auto ? '0' : String(r.Channel != null ? r.Channel : ''),
+					FrequencyWidth: WIDTH_NAMES[r.FrequencyWidth] || String(r.FrequencyWidth || ''),
 					TransmitPower: String(r.TransmitPower != null ? r.TransmitPower : '')
 				};
 				var en = E('select', { 'class': 'cbi-input-select' }, [
@@ -509,8 +526,8 @@ return view.extend({
 					inputs: { Enable: en, Channel: ch, FrequencyWidth: bw, TransmitPower: tp },
 					row: E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td' }, [ E('strong', {}, txt(r.RadioType || '-')), E('br'),
-							(r.Standard || '') + (String(r.AutoChannelEnable) === '1' ||
-								String(r.AutoChannelEnable) === 'true' ? ' · 自动信道' : '') ]),
+							txt((r.Standard || '') + (auto ? ' · 自动信道' +
+								(+r.Channel > 0 ? '（当前 ' + r.Channel + '）' : '') : '')) ]),
 						E('td', { 'class': 'td' }, en),
 						E('td', { 'class': 'td' }, ch),
 						E('td', { 'class': 'td' }, bw),

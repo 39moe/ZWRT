@@ -265,9 +265,6 @@ msgstr "请检查输入字段格式"
 msgid "Steer to Selected Node"
 msgstr "引导漫游至所选节点"
 
-msgid "Client AP binding policy saved and dispatched"
-msgstr "终端接入点绑定策略已保存并下发"
-
 msgid "Client AP binding removed"
 msgstr "已解除终端接入点绑定"
 
@@ -1027,17 +1024,11 @@ msgstr "最多可添加 4 个附加无线网络，保存后同步至兼容的 Me
 msgid "5G High"
 msgstr "5G 高频"
 
-msgid "5G Low"
-msgstr "5G 低频"
-
 msgid "Auto"
 msgstr "自动"
 
 msgid "Default (Device High TX Power)"
 msgstr "默认（设备原厂高功率）"
-
-msgid "Default (Follow Auto)"
-msgstr "默认（跟随自动）"
 
 msgid "High (Max Coverage)"
 msgstr "高（强覆盖）"
@@ -1054,9 +1045,6 @@ msgstr "可选，填写后优先生效 (1~30 dBm)"
 msgid "Current:"
 msgstr "当前："
 
-msgid "· Ch"
-msgstr "· 信道"
-
 msgid "TX Power Level"
 msgstr "信号强度档位"
 
@@ -1065,9 +1053,6 @@ msgstr "自定义功率 (dBm)"
 
 msgid "Failed to save TX power level"
 msgstr "信号强度保存失败"
-
-msgid "TX power settings dispatched"
-msgstr "信号强度设置已下发"
 
 msgid "Apply Adjustment"
 msgstr "应用调节"
@@ -1081,15 +1066,6 @@ msgstr "单独调整该节点各频段的信号强度。当跨品牌节点无法
 msgid "Leave empty to follow mesh-wide main SSID"
 msgstr "留空则跟随全网统一主 SSID"
 
-msgid "5G-HIGH (High Band)"
-msgstr "5G-HIGH (高频)"
-
-msgid "5G-LOW (Low Band)"
-msgstr "5G-LOW (低频)"
-
-msgid "Follow Global / Keep Current ("
-msgstr "跟随全局 / 保持当前（"
-
 msgid "Auto Optimal (Auto)"
 msgstr "自动优选 (Auto)"
 
@@ -1102,17 +1078,8 @@ msgstr "自动频宽 (Auto)"
 msgid "Auto Power"
 msgstr "自动功率"
 
-msgid "Default ("
-msgstr "默认 ("
-
 msgid "Medium"
 msgstr "标准（中）"
-
-msgid "Low (Reduce Overlap)"
-msgstr "低（减小重叠）"
-
-msgid "Leave empty for default ("
-msgstr "留空保持默认 ("
 
 msgid "Leave empty to follow global (default 100 ms)"
 msgstr "留空跟随全局 (默认 100 ms)"
@@ -1123,9 +1090,6 @@ msgstr "关闭该频段"
 msgid "Channel Width"
 msgstr "频宽模式"
 
-msgid "TX Power (1~30 dBm)"
-msgstr "发射功率 (1~30 dBm)"
-
 msgid "Beacon Interval (40~1000 ms)"
 msgstr "Beacon 间隔 (40~1000 ms)"
 
@@ -1134,9 +1098,6 @@ msgstr "保存节点配置失败"
 
 msgid "Node room alias saved"
 msgstr "节点房间别名已保存"
-
-msgid "Node settings saved and synced"
-msgstr "节点配置已保存并同步生效"
 
 msgid "Save & Dispatch"
 msgstr "保存并下发"
@@ -2022,3 +1983,105 @@ msgstr "NPU 零 CPU 无线硬件卸载（已修改，待重启生效）"
 
 msgid "Settings saved. Reboot required for mt7915e WOE offload change to take effect."
 msgstr "高级配置已保存。mt7915e WOE 硬件卸载开关变更需重启后生效。"
+
+msgid "Client AP binding policy saved"
+msgstr "终端接入点绑定策略已保存"
+
+msgid "Default (automatic)"
+msgstr "默认（自动）"
+
+msgid "Not running"
+msgstr "未运行"
+
+msgid "Not set here (keep the setting of the node)"
+msgstr "不在此设置（保持节点自身设置）"
+
+msgid "Partly applied:"
+msgstr "部分设置未生效："
+
+msgid "Power"
+msgstr "功率"
+
+msgid "Saved"
+msgstr "已保存"
+
+msgid "Saved and applied to this unit"
+msgstr "已保存并应用到本机"
+
+msgid "Saved. The node is offline and takes it over when it is back"
+msgstr "已保存。节点当前离线，上线后自动生效"
+
+msgid "Saved. The node takes it over with the next Wi-Fi profile"
+msgstr "已保存。节点会在下次获取 Wi-Fi 配置时生效"
+
+msgid "Sent to the node"
+msgstr "已下发到节点"
+
+msgid "Set to: %s — not applied yet"
+msgstr "设定：%s（尚未生效）"
+
+msgid "Set to: %s — not applied yet: %s"
+msgstr "设定：%s（尚未生效：%s）"
+
+msgid "Set to: %s — not applied: %s"
+msgstr "设定：%s（未生效：%s）"
+
+msgid "Set to: %s — not confirmed by the node"
+msgstr "设定：%s（节点未确认）"
+
+msgid "Starting or waiting for the radar check"
+msgstr "正在启动或等待雷达检测"
+
+msgid "The Wi-Fi of this unit is not managed here: it is an agent, or a wired-only controller."
+msgstr "本机的 Wi-Fi 不在此管理：本机是从节点，或是只做有线的主路由。"
+
+msgid "The firmware of this node is too old to take radio settings from here. Upgrade the node first."
+msgstr "该节点的固件太旧，不能从这里设置射频，请先升级节点。"
+
+msgid "This device does not take radio settings from the controller."
+msgstr "该设备不支持由主路由设置射频。"
+
+msgid "This radio is switched off on the node itself; switch it on there."
+msgstr "该射频是在节点自身上关闭的，请到节点上打开。"
+
+msgid "To set the radios of this slave, first switch on “allow_mf_set” (allow changes of the slave settings) on the Stock FTTR Slaves page. If it is on already, the slave firmware has no such interface."
+msgstr "要设置该从光猫的射频，请先在“原厂从光猫”页打开“允许修改从光猫设置”（allow_mf_set）。如果已打开，说明从光猫固件没有这个接口。"
+
+msgid "not linked to an ONU: the node did not report its serial number"
+msgstr "未关联到光猫：节点没有上报序列号"
+
+msgid "the channel is not possible on this radio"
+msgstr "该射频不能使用这个信道"
+
+msgid "the node could not save it"
+msgstr "节点保存失败"
+
+msgid "the node has no such radio"
+msgstr "节点没有这个射频"
+
+msgid "the node refused it"
+msgstr "节点拒绝"
+
+msgid "the radio carries the wireless backhaul"
+msgstr "该射频正用于无线回程"
+
+msgid "the radio has not reported its channels"
+msgstr "射频还没有报告可用信道"
+
+msgid "the width is not possible on this radio"
+msgstr "该射频不能使用这个频宽"
+
+msgid "Radio Settings Refused"
+msgstr "从猫拒绝了射频设置"
+
+msgid "Settings Not Applied"
+msgstr "设置未生效"
+
+msgid "Wi-Fi Bands"
+msgstr "Wi-Fi 频段开关"
+
+msgid "Applies to this unit and all nodes. To switch a band off on one node only, use the Nodes page."
+msgstr "对本机和所有节点生效。只想关闭某一个节点的频段，请到「节点管理」设置。"
+
+msgid "This band is switched off for all nodes in Quick Setup."
+msgstr "该频段已在「快速设置」中对所有节点关闭。"

@@ -410,9 +410,63 @@ static void test_stateful_dispatch_and_1905_tlvs(void)
 		assert(nd.radio_count == 1U);
 		assert(nd.radios[0].present);
 		assert(nd.radios[0].band == 1U);
-		assert(nd.radios[0].bw_mhz == 80U);
-		assert(strcmp(nd.radios[0].htmode, "HE80") == 0);
+		/* 0x85 is what the radio can do, not what it does */
+		assert(nd.radios[0].bw_mhz == 0U && nd.radios[0].txpower == 0);
+		assert(!nd.radios[0].htmode[0]);
 		assert(strcmp(nd.radios[0].ssid, "ZMesh") == 0);
+	}
+
+	/* 0x8F and 0x94: the generation from 0x03 stays, 0x94 goes by BSSID */
+	{
+		const uint8_t t83[] = {
+			1U, 0x02, 0x10, 0x20, 0x30, 0x40, 0x51,
+			1U, 0x02, 0x10, 0x20, 0x30, 0x40, 0x52,
+			5U, 'Z', 'M', 'e', 's', 'h'
+		};
+		const uint8_t t03[] = {
+			0x02, 0x10, 0x20, 0x30, 0x40, 0x50, 1U,
+			0x02, 0x10, 0x20, 0x30, 0x40, 0x52, 0x01, 0x09, 10U,
+			0x02, 0x10, 0x20, 0x30, 0x40, 0x52, 0x00, 3U, 36U, 0U
+		};
+		const uint8_t t8f[] = {
+			0x02, 0x10, 0x20, 0x30, 0x40, 0x51, 1U, 128U, 36U, 20U
+		};
+		uint8_t t94[] = {
+			0x02, 0x10, 0x20, 0x30, 0x40, 0x52, 255U, 0U, 7U
+		};
+		memset(&nd, 0, sizeof(nd));
+		zmesh_cmdu_init(&w, buf, sizeof(buf), ZMESH_CMDU_TOPO_RESPONSE, 9U,
+				ZMESH_1905_FLAG_LAST_FRAG);
+		assert(zmesh_cmdu_put_tlv(&w, ZMESH_TLV_DEVICE_INFO, t03, sizeof(t03)) == ZMESH_OK);
+		assert(zmesh_cmdu_put_tlv(&w, ZMESH_TLV_AP_OPER_BSS, t83, sizeof(t83)) == ZMESH_OK);
+		assert(zmesh_cmdu_put_tlv(&w, 0x8FU, t8f, sizeof(t8f)) == ZMESH_OK);
+		assert(zmesh_cmdu_put_tlv(&w, ZMESH_TLV_AP_METRICS, t94, sizeof(t94)) == ZMESH_OK);
+		assert(zmesh_cmdu_finish(&w, &blen) == ZMESH_OK);
+		assert(zmesh_cmdu_parse(buf, blen, &hdr, &tlvs) == ZMESH_OK);
+		zmesh_1905_extract_topo_tlvs(&tlvs, &nd);
+		assert(nd.radio_count == 1U && nd.radios[0].channel == 36U);
+		assert(strcmp(nd.radios[0].htmode, "EHT80") == 0 && nd.radios[0].txpower == 20);
+		assert(nd.radios[0].chan_util_pct == 100U && nd.radios[0].sta_count == 7U);
+		/* Direct values, also 0; no radio is made up for an unknown BSSID */
+		t94[6] = 0U;
+		t94[8] = 0U;
+		assert(zmesh_1905_apply_ap_metrics(t94, sizeof(t94), &nd));
+		assert(nd.radios[0].chan_util_pct == 0U && nd.radios[0].sta_count == 0U);
+		t94[5] = 0x99U;
+		assert(!zmesh_1905_apply_ap_metrics(t94, sizeof(t94), &nd) && nd.radio_count == 1U);
+	}
+
+	/* 0xC8 is kbit/s, also below 20 Mbit/s */
+	{
+		const uint8_t tc8[29] = {
+			0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 1U,
+			0x02, 0x10, 0x20, 0x30, 0x40, 0x52,
+			0x00, 0x00, 0x17, 0x70, 0x00, 0x04, 0x93, 0xE0
+		};
+		uint16_t dl = 0U, ul = 0U;
+
+		assert(zmesh_1905_parse_ext_sta_link_metrics(tc8, sizeof(tc8), NULL, NULL, &dl, &ul));
+		assert(dl == 6U && ul == 300U);
 	}
 
 	/* Verify 0x96 Associated STA Link Metrics parsing */

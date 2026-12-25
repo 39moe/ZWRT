@@ -92,6 +92,20 @@ static void h_drop(void *ctx, const uint8_t al[6], const uint8_t sta[6], uint8_t
 		n_drops++;
 }
 
+/* what update_client was last given for a station of the 5G / 2.4G list below */
+static struct zmesh_client_ir upd5, upd2;
+static int n_updates;
+
+static void h_update(void *ctx, const uint8_t al[6], const struct zmesh_client_ir *c)
+{
+	(void)ctx; (void)al;
+	n_updates++;
+	if (c->mac[5] == 0xd5)
+		upd5 = *c;
+	else if (c->mac[5] == 0xd2)
+		upd2 = *c;
+}
+
 static void h_prune(void *ctx, const uint8_t al[6], uint8_t mask, uint64_t min_seen)
 {
 	(void)ctx; (void)al;
@@ -403,6 +417,7 @@ static void t_register_and_nodes(void)
 	act.kind = ZMESH_ACT_RADIO_CFG;
 	act.band = 1;
 	act.channel = 36;
+	act.set = ZMESH_SET_CHANNEL | ZMESH_SET_HTMODE;
 	CHECK(zte_roompon_exec_action(&host, nd, &act) == ZMESH_ERR_UNSUPPORTED);
 	memset(&other, 0, sizeof(other));
 	memcpy(other.al_mac, "\x02\x00\x00\x00\x00\x01", 6);
@@ -425,6 +440,7 @@ static void t_register_and_nodes(void)
 	CHECK(zte_roompon_exec_action(&host, nd, &act) == ZMESH_ERR_INVAL);
 	act.kind = ZMESH_ACT_TXPOWER;
 	act.htmode[0] = 0;
+	act.set = ZMESH_SET_POWER_LEVEL;
 	snprintf(act.power_level, sizeof(act.power_level), "middle");
 	CHECK(zte_roompon_exec_action(&host, nd, &act) == ZMESH_OK);
 	pump(200);
@@ -481,11 +497,11 @@ static void t_station_edges(void)
 }
 
 /* Event 15 takes the place of STA_INFO after our link info (event 14) */
-static int post_sta_event(const char *js)
+static int post_event(uint32_t ev, const char *js)
 {
 	struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(PORT) }, b = a;
 	size_t len = strlen(js);
-	uint8_t f[2048];
+	static uint8_t f[4096];
 	uint32_t v = htonl((uint32_t)(len + 11));
 	int fd = socket(AF_INET, SOCK_STREAM, 0), ok;
 
@@ -495,16 +511,21 @@ static int post_sta_event(const char *js)
 	memcpy(f, &v, 4);
 	f[4] = 2;
 	memcpy(f + 5, SLAVE, 6);
-	v = htonl(15);
+	v = htonl(ev);
 	memcpy(f + 11, &v, 4);
 	memcpy(f + 15, js, len);
 	ok = fd >= 0 && !bind(fd, (struct sockaddr *)&b, sizeof(b)) &&
 	     !connect(fd, (struct sockaddr *)&a, sizeof(a)) &&
 	     write(fd, f, len + 15) == (ssize_t)(len + 15);
-	pump(200);
+	pump(ev == 15 ? 200 : 50);
 	if (fd >= 0)
 		close(fd);
 	return ok ? 0 : -1;
+}
+
+static int post_sta_event(const char *js)
+{
+	return post_event(15, js);
 }
 
 static void t_station_event(void)
@@ -542,6 +563,330 @@ static void t_station_event(void)
 	zte_roompon_tick(&host, nodes, n_nodes);
 	call("{\"op\":\"list\"}");
 	CHECK(num("clients") == 0 && n_drops == 3);
+}
+
+/*
+ * The slave's side of the management channels: answers MF (event 31) and
+ * ZSCP (17) as the G1615 does (fake values). set_st: Status of an MF radio
+ * setting, "" = it does not answer.
+ */
+static const char *radio_js, *sta_js, *set_st;
+static char sent_mf[1024], sent_zscp[1024];	/* the last radio setting */
+static int n_mf_set, n_zscp_set, n_radio_get;
+
+/* the string after "key":" in js */
+static const char *field(const char *js, const char *key, char *out, size_t len)
+{
+	char k[64];
+	const char *p;
+
+	snprintf(k, sizeof(k), "\"%s\":\"", key);
+	p = strstr(js, k);
+	snprintf(out, len, "%.*s", p ? (int)strcspn(p + strlen(k), "\"") : 0,
+		 p ? p + strlen(k) : "");
+	return out;
+}
+
+static void slave_answer(uint32_t ev, const char *js)
+{
+	static char a[3000], b[2000];
+	char cmd[48], seq[16], id[24];
+	const char *st = "0", *extra = "";
+	bool set;
+
+	field(js, "CmdType", cmd, sizeof(cmd));
+	field(js, "SequenceId", seq, sizeof(seq));
+	set = !strncmp(cmd, "SET_", 4);
+	if (strstr(cmd, "RADIO_INFO") && !set)
+		n_radio_get++;
+	if (ev == 17) {
+		if (set) {
+			n_zscp_set++;
+			snprintf(sent_zscp, sizeof(sent_zscp), "%.1000s", js);
+		}
+		snprintf(a, sizeof(a), "{\"id\":\"%s\",\"errCode\":\"0\",\"result\":{\"FSUList\":"
+			 "{\"radioinfo\":%s},\"Status\":\"0\",\"CmdType\":\"%s\",\"SequenceId\":\"%s\"}}",
+			 field(js, "id", id, sizeof(id)), set ? "[]" : radio_js, cmd, seq);
+		post_event(16, a);
+		return;
+	}
+	if (set) {
+		n_mf_set++;
+		snprintf(sent_mf, sizeof(sent_mf), "%.1000s", js);
+		if (!*set_st)
+			return;
+		st = set_st;
+	} else if (!strcmp(cmd, "GET_STA_INFO")) {
+		extra = sta_js;
+	} else if (!strcmp(cmd, "GET_FU_RADIO_INFO")) {
+		snprintf(b, sizeof(b), "\"radioInfo\":%s,", radio_js);
+		extra = b;
+	}
+	snprintf(a, sizeof(a), "{\"Result\":\"%s\",\"return_Parameter\":{%s\"Status\":\"%s\","
+		 "\"CmdType\":\"%s\",\"SequenceId\":\"%s\"}}", st, extra, st, cmd, seq);
+	post_event(32, a);
+}
+
+/* Pumps for up to ms, answering on the slave's port; stops when *n is up */
+static void serve(int sfd, int ms, const int *n)
+{
+	uint64_t end = now_ms() + (uint64_t)ms;
+	int n0 = n ? *n : 0;
+
+	fcntl(sfd, F_SETFL, O_NONBLOCK);
+	while (now_ms() < end && (!n || *n == n0)) {
+		static char f[4096];
+		uint64_t stop = now_ms() + 1000;
+		size_t len = 0;
+		int fd = accept(sfd, NULL, NULL);
+
+		if (fd < 0) {
+			pump(20);
+			zte_roompon_tick(&host, nodes, n_nodes);
+			continue;
+		}
+		fcntl(fd, F_SETFL, O_NONBLOCK);
+		while (now_ms() < stop && len < sizeof(f) - 1) {
+			ssize_t r = read(fd, f + len, sizeof(f) - 1 - len);
+
+			if (r > 0)
+				len += (size_t)r;
+			else if (!r || errno != EAGAIN)
+				break;
+			if (len >= 5 && len >= 4U + (((size_t)(uint8_t)f[2] << 8) | (uint8_t)f[3]))
+				break;
+			if (r < 0)
+				pump(10);
+		}
+		close(fd);
+		if (len > 11 && (f[8] == 31 || f[8] == 17)) {
+			f[len - 2] = '\0';	/* sequence number */
+			slave_answer((uint8_t)f[8], f + 9);
+		}
+	}
+	pump(100);
+	zte_roompon_tick(&host, nodes, n_nodes);
+}
+
+#define RADIO(en, ch, aut, wid, code, idle) "{\"RadioType\":\"5G\",\"Enable\":\"" en "\"," \
+	"\"TransmitPower\":\"60\",\"Standard\":\"11ax\",\"Channel\":\"" ch "\"," \
+	"\"AutoChannelEnable\":\"" aut "\",\"FrequencyWidth\":\"" wid "\"," \
+	"\"CurrentChannelWidth\":\"" code "\",\"IdlePercent\":\"" idle "\"}]"
+#define RADIO24 "[{\"RadioType\":\"2.4G\",\"Enable\":\"1\",\"TransmitPower\":\"80\"," \
+	"\"Standard\":\"11ax\",\"Channel\":\"9\",\"AutoChannelEnable\":\"false\"," \
+	"\"FrequencyWidth\":\"20M\",\"CurrentChannelWidth\":\"1\",\"IdlePercent\":\"82\"},"
+
+static struct zmesh_radio_ir *radio_of(uint8_t band)
+{
+	uint8_t i;
+
+	for (i = 0; i < nodes[0].radio_count; i++)
+		if (nodes[0].radios[i].band == band)
+			return &nodes[0].radios[i];
+	return &nodes[0].radios[ZMESH_MAX_RADIOS - 1];
+}
+
+/* a radio setting of the 5G radio; the caller sets the fields */
+static zmesh_err_t radio_set(uint8_t set, uint8_t channel, const char *htmode)
+{
+	struct zmesh_action_ir act;
+
+	memset(&act, 0, sizeof(act));
+	act.kind = ZMESH_ACT_RADIO_CFG;
+	act.band = 1;
+	act.set = set;
+	act.channel = channel;
+	snprintf(act.htmode, sizeof(act.htmode), "%s", htmode);
+	snprintf(act.power_level, sizeof(act.power_level), "80");
+	return zte_roompon_exec_action(&host, &nodes[0], &act);
+}
+
+static bool sent_has(const char *js, const char *key, const char *val)
+{
+	char b[64];
+
+	return !strcmp(field(js, key, b, sizeof(b)), val);
+}
+
+static void t_radio(int sfd)
+{
+	static const char capz[] =
+		"{\"rpcMethod\":\"Post\",\"parameter\":{\"CmdType\":\"ROOMPON_SLAVE_REPORT_CAP\","
+		"\"MAC\":\"00:11:22:33:44:aa\",\"SlaveApiCapInStr\":[\"ID_FTTR_ZSCP_OPEREQ_M_TO_S\","
+		"\"ID_FTTR_MF_CMDREQ_M_TO_S\"],\"BinaryCmptlist\":[]}}";
+	struct zmesh_action_ir act;
+	struct zmesh_radio_ir *r;
+	int n;
+
+	host.update_client = h_update;
+	radio_js = RADIO24 RADIO("1", "48", "true", "Auto20M40M80M160M", "4", "60");
+	/* the slave itself (wireless backhaul) and two Wi-Fi stations, no wired one */
+	sta_js = "\"STAInfoList\":[{\"MAC\":\"0011223344AA\",\"PowerLevel\":\"-60\"},"
+		 "{\"MAC\":\"A1A2A3A4A5D5\",\"ConnectInterface\":\"SSID5\",\"PowerLevel\":\"-47\","
+		 "\"RadioType\":\"5G\",\"upLinkNegotiationRate\":\"866\"},"
+		 "{\"MAC\":\"A1A2A3A4A5D2\",\"ConnectInterface\":\"SSID1\",\"PowerLevel\":\"60\"}],";
+	set_st = "0";
+	write_conf(CONF(",\"allow_mf_set\":\"1\",\"poll_interval\":\"3\""));
+	pump(50);
+	CHECK(post(CAP) == 0 && post(BR0) == 0);
+	CHECK(post_sta_event("{\"StaList\":[{\"Mac\":\"a1:a2:a3:a4:a5:c1\",\"DT\":\"0\","
+			     "\"IF\":\"eth1\",\"Active\":\"1\"}]}") == 0);
+	CHECK(n_nodes == 1);
+	memset(nodes[0].radios, 0, sizeof(nodes[0].radios));
+	nodes[0].radio_count = 0;
+	n_reports = n_drops = n_updates = 0;
+	serve(sfd, 9000, &n_radio_get);
+	serve(sfd, 300, NULL);
+
+	/* stations: the wired one stays, the others are refreshed, not claimed */
+	call("{\"op\":\"list\"}");
+	CHECK(num("clients") == 3);
+	CHECK(n_drops == 0 && n_reports <= 1 && n_updates >= 2);
+	CHECK(upd5.signal_dbm == -47 && !strcmp(upd5.band, "5G") && upd5.rx_mbps == 866);
+	/* band from the SSID number; 60 is no dBm value */
+	CHECK(!strcmp(upd2.band, "2.4G") && upd2.signal_dbm == 0);
+
+	/* the radios as the slave runs them */
+	CHECK(nodes[0].radio_count == 2);
+	r = radio_of(1);
+	CHECK(r->channel == 48 && r->bw_mhz == 160 && !strcmp(r->htmode, "HE160") &&
+	      r->chan_util_pct == 40 && r->sta_count == 1 && r->up && !r->disabled && r->txpower == 0);
+	CHECK(r->valid == (ZMESH_RV_CHANNEL | ZMESH_RV_BW | ZMESH_RV_UTIL | ZMESH_RV_STA |
+			   ZMESH_RV_STATE));
+	CHECK(!strcmp(r->txpower_label, "60%") && !strcmp(r->power_level, "60"));
+	CHECK(r->cfg_known && r->cfg_channel == 0 && !strcmp(r->cfg_htmode, "HE160"));
+	CHECK(r->modes == (ZMESH_MODE_BIT(2, 0) | ZMESH_MODE_BIT(2, 1) | ZMESH_MODE_BIT(2, 2) |
+			   ZMESH_MODE_BIT(2, 3)));
+	r = radio_of(0);
+	CHECK(r->channel == 9 && r->bw_mhz == 20 && r->cfg_channel == 9 &&
+	      !strcmp(r->power_level, "80") && r->sta_count == 1);
+
+	/* 1905 brings the radio with its RUID: the added one goes, the values stay real */
+	r = &nodes[0].radios[nodes[0].radio_count++];
+	r->band = 1;
+	memcpy(r->ruid, "MAP5GL", 6);
+	r->bw_mhz = 80;
+	r->channel = 36;
+	zte_roompon_tick(&host, nodes, n_nodes);
+	r = radio_of(1);
+	CHECK(nodes[0].radio_count == 2 && !memcmp(r->ruid, "MAP5GL", 6) && r->bw_mhz == 160 &&
+	      r->channel == 48);
+	CHECK(radio_of(0)->channel == 9);
+
+	/* the polls from here on would mix with the settings */
+	write_conf(CONF(",\"allow_mf_set\":\"1\""));
+	pump(50);
+	CHECK(post(CAP) == 0 && post(BR0) == 0);
+	call("{\"op\":\"radio\",\"mac\":\"00:11:22:33:44:aa\"}");
+	serve(sfd, 3000, &n_radio_get);
+
+	/* what cannot be done is refused, not dropped */
+	n = n_mf_set;
+	CHECK(radio_set(0, 0, "") == ZMESH_ERR_INVAL);
+	CHECK(radio_set(ZMESH_SET_TXPOWER, 0, "") == ZMESH_ERR_UNSUPPORTED);
+	CHECK(radio_set(ZMESH_SET_HTMODE, 0, "EHT320") == ZMESH_ERR_INVAL);
+	CHECK(radio_set(ZMESH_SET_HTMODE, 0, "VHT80") == ZMESH_ERR_INVAL);
+	CHECK(radio_set(ZMESH_SET_CHANNEL | ZMESH_SET_HTMODE, 149, "HE160") == ZMESH_ERR_INVAL);
+	CHECK(radio_set(ZMESH_SET_CHANNEL | ZMESH_SET_HTMODE, 165, "HE40") == ZMESH_ERR_INVAL);
+	memset(&act, 0, sizeof(act));
+	act.kind = ZMESH_ACT_RADIO_CFG;
+	act.band = 1;
+	act.subband = 1;
+	act.set = ZMESH_SET_CHANNEL;
+	CHECK(zte_roompon_exec_action(&host, &nodes[0], &act) == ZMESH_ERR_INVAL);
+
+	/* the width alone: no Channel, no Enable, the name MF knows; refused */
+	set_st = "-3";
+	CHECK(radio_set(ZMESH_SET_HTMODE, 0, "HE80") == ZMESH_OK);
+	zte_roompon_tick(&host, nodes, n_nodes);
+	CHECK(!strcmp(nodes[0].tx_status, "radio_pending"));
+	serve(sfd, 3000, &n_mf_set);
+	CHECK(n_mf_set == n + 1 && sent_has(sent_mf, "FrequencyWidth", "Auto20M40M80M") &&
+	      !strstr(sent_mf, "Channel\"") && !strstr(sent_mf, "Enable"));
+	CHECK(!strcmp(nodes[0].tx_status, "radio_failed") &&
+	      radio_of(1)->cfg_err == ZMESH_RCFG_ERR_MODE && !strcmp(radio_of(1)->cfg_htmode, "HE160"));
+	call("{\"op\":\"list\"}");
+	CHECK(strstr(resp, "\"radio_set\":\"failed\"") && strstr(resp, "Status -3"));
+	/* another field taken: the width is still not */
+	set_st = "0";
+	CHECK(radio_set(ZMESH_SET_POWER_LEVEL, 0, "") == ZMESH_OK);
+	serve(sfd, 3000, &n_mf_set);
+	CHECK(sent_has(sent_mf, "TransmitPower", "80") && !strstr(sent_mf, "FrequencyWidth"));
+	CHECK(!strcmp(nodes[0].tx_status, "radio_failed"));
+	/* the same field taken; the radios are read back after a setting */
+	CHECK(radio_set(ZMESH_SET_HTMODE, 0, "HE80") == ZMESH_OK);
+	serve(sfd, 3000, &n_mf_set);
+	CHECK(!nodes[0].tx_status[0] && radio_of(1)->cfg_err == ZMESH_RCFG_OK);
+	radio_js = RADIO24 RADIO("1", "149", "false", "Auto20M40M80M", "3", "10");
+	serve(sfd, 6000, &n_radio_get);
+	r = radio_of(1);
+	CHECK(r->channel == 149 && r->cfg_channel == 149 && r->bw_mhz == 80 && r->chan_util_pct == 90);
+	/* the width must fit the fixed channel it runs on */
+	CHECK(radio_set(ZMESH_SET_HTMODE, 0, "HE160") == ZMESH_ERR_INVAL);
+	/* auto on it: 80 MHz, though it can do 160 */
+	CHECK(radio_set(ZMESH_SET_HTMODE, 0, "auto") == ZMESH_OK);
+	serve(sfd, 3000, &n_mf_set);
+	CHECK(sent_has(sent_mf, "FrequencyWidth", "Auto20M40M80M"));
+	CHECK(radio_set(ZMESH_SET_HTMODE | ZMESH_SET_CHANNEL, 0, "auto") == ZMESH_OK);
+	serve(sfd, 3000, &n_mf_set);
+	CHECK(sent_has(sent_mf, "FrequencyWidth", "Auto20M40M80M160M") &&
+	      sent_has(sent_mf, "Channel", "0"));
+	radio_js = RADIO24 RADIO("1", "48", "true", "Auto20M40M80M160M", "4", "60");
+	serve(sfd, 6000, &n_radio_get);
+	/* a high channel alone while it runs at 160 MHz: with a width it takes */
+	CHECK(radio_set(ZMESH_SET_CHANNEL, 149, "") == ZMESH_OK);
+	serve(sfd, 3000, &n_mf_set);
+	CHECK(sent_has(sent_mf, "Channel", "149") && sent_has(sent_mf, "FrequencyWidth", "Auto20M40M80M"));
+	CHECK(radio_set(ZMESH_SET_CHANNEL, 165, "") == ZMESH_OK);
+	serve(sfd, 3000, &n_mf_set);
+	CHECK(sent_has(sent_mf, "FrequencyWidth", "20M"));
+
+	/* a width that is not in the list of the radio */
+	radio_js = RADIO24 RADIO("1", "48", "true", "80M\",\"FrequencyWidthList\":\"20M,40M,80M", "3", "60");
+	serve(sfd, 6000, &n_radio_get);
+	CHECK(radio_of(1)->modes == (7U << 10));
+	n = n_mf_set;
+	CHECK(radio_set(ZMESH_SET_HTMODE, 0, "HE160") == ZMESH_ERR_MODE && n_mf_set == n);
+
+	/* no answer in time: failed, until the slave turns out to have it */
+	set_st = "";
+	radio_js = RADIO24 RADIO("0", "0", "false", "Auto20M40M80M", "0", "0");
+	serve(sfd, 6000, &n_radio_get);
+	act.subband = 0;
+	act.set = ZMESH_SET_DISABLED;
+	act.disabled = true;
+	CHECK(zte_roompon_exec_action(&host, &nodes[0], &act) == ZMESH_OK);
+	radio_js = RADIO24 RADIO("1", "48", "true", "Auto20M40M80M", "3", "60");
+	serve(sfd, 2600, NULL);
+	CHECK(sent_has(sent_mf, "Enable", "0") && !strstr(sent_mf, "Channel\""));
+	CHECK(!strcmp(nodes[0].tx_status, "radio_failed") && radio_of(1)->cfg_err == ZMESH_RCFG_ERR_WRITE);
+	radio_js = RADIO24 RADIO("0", "0", "false", "Auto20M40M80M", "0", "0");
+	serve(sfd, 6000, &n_radio_get);
+	r = radio_of(1);
+	CHECK(!nodes[0].tx_status[0] && r->cfg_err == ZMESH_RCFG_OK);
+	/* off: no live values, IdlePercent 0 is not 100 % load */
+	CHECK(r->disabled && !r->up && r->channel == 0 && r->chan_util_pct == 0 && !r->htmode[0] &&
+	      (r->valid & ~ZMESH_RV_STA) == ZMESH_RV_STATE);
+
+	/* MF refuses: over ZSCP with the width name ZSCP knows */
+	set_st = "-3";
+	CHECK(post(capz) == 0 && post(BR0) == 0);
+	n = n_zscp_set;
+	CHECK(radio_set(ZMESH_SET_HTMODE | ZMESH_SET_CHANNEL, 36, "HE160") == ZMESH_OK);
+	serve(sfd, 5000, &n_zscp_set);
+	CHECK(n_zscp_set == n + 1 && sent_has(sent_mf, "FrequencyWidth", "Auto20M40M80M160M") &&
+	      sent_has(sent_zscp, "FrequencyWidth", "160M") && sent_has(sent_zscp, "Channel", "36"));
+	CHECK(!nodes[0].tx_status[0]);
+	host.update_client = NULL;
+	set_st = "0";
+	CHECK(post_sta_event("{\"StaList\":[{\"Mac\":\"a1:a2:a3:a4:a5:c1\",\"Active\":\"0\"},"
+			     "{\"Mac\":\"a1:a2:a3:a4:a5:d5\",\"Active\":\"0\"},"
+			     "{\"Mac\":\"a1:a2:a3:a4:a5:d2\",\"Active\":\"0\"}]}") == 0);
+	serve(sfd, 4000, NULL);
+	write_conf(CONF(""));
+	pump(50);
+	CHECK(post(CAP) == 0 && post(BR0) == 0);
+	zte_roompon_tick(&host, nodes, n_nodes);
 }
 
 /* No image is streamed to a slave that does not tell its model */
@@ -869,6 +1214,7 @@ int main(void)
 	t_state_mode();
 	t_station_edges();
 	t_station_event();
+	t_radio(sfd);
 	t_upgrade_model();
 	t_oversized();
 	t_tickets();

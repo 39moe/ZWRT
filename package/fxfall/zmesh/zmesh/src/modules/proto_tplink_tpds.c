@@ -78,9 +78,12 @@ struct tp_sta_cache {
 	uint16_t rx_mbps;
 	bool     from_mapd;
 	bool     from_hosts;
-	bool     from_0x96;
+	uint64_t rssi_ms;        /* last RSSI of 0x96 or mapd, 0 = none */
 	uint64_t last_seen_ms;
 };
+
+#define TP_RSSI_FRESH_MS       25000ULL
+#define TP_RADIO_ANSWER_MS     15000ULL
 
 struct tp_peer_ctx {
 	bool     used;
@@ -103,6 +106,7 @@ struct tp_peer_ctx {
 	bool     rx_pn_ucast_init;
 	bool     rx_pn_mcast_init;
 	uint8_t  poll_step;
+	uint64_t radio_sent_ms;  /* radio setting without an answer yet, 0 = none */
 	uint8_t  led_caps;
 	bool     wlan_no_bs;
 	bool     mapd_no_guest;
@@ -3178,6 +3182,18 @@ static struct zmesh_radio_ir *tp_find_or_add_radio_by_band(struct zmesh_node_ir 
 	return &node->radios[i];
 }
 
+/* "HE80", "EHT320", "160": the width at the end, 0 when there is none */
+static uint16_t tp_width_of(const char *s)
+{
+	size_t l = strlen(s), p = l;
+	unsigned long w;
+
+	while (p > 0U && s[p - 1U] >= '0' && s[p - 1U] <= '9')
+		--p;
+	w = strtoul(s + p, NULL, 10);
+	return (w == 20UL || w == 40UL || w == 80UL || w == 160UL || w == 320UL) ? (uint16_t)w : 0U;
+}
+
 static void tp_apply_wlan_band_obj(struct zmesh_node_ir *node, uint8_t band,
 				   const struct tp_jval *obj)
 {
@@ -3207,8 +3223,22 @@ static void tp_apply_wlan_band_obj(struct zmesh_node_ir *node, uint8_t band,
 		}
 	}
 	if (tp_js_obj_get(obj, "channel", &v) && tp_js_as_int(&v, &iv)) {
-		if (iv > 0L && iv <= 255L)
-			r->channel = (uint8_t)iv;
+		/*
+		 * The setting, 0 = auto. A fixed channel stands for the real one,
+		 * with auto it is not known. No ZMESH_RV_CHANNEL: not measured.
+		 */
+		if (iv >= 0L && iv <= 255L) {
+			r->cfg_known = true;
+			r->cfg_channel = (uint8_t)iv;
+			if ((r->valid & ZMESH_RV_CHANNEL) == 0U)
+				r->channel = (uint8_t)iv;
+		}
+	} else if (tp_js_obj_get(obj, "channel", &v) && tp_js_as_str(&v, s, sizeof(s)) &&
+		   tp_strcasecmp(s, "auto") == 0) {
+		r->cfg_known = true;
+		r->cfg_channel = 0U;
+		if ((r->valid & ZMESH_RV_CHANNEL) == 0U)
+			r->channel = 0U;
 	}
 	if ((tp_js_obj_get(obj, "bandwidth", &v) || tp_js_obj_get(obj, "htmode", &v)) &&
 	    tp_js_as_str(&v, s, sizeof(s))) {
@@ -3229,11 +3259,15 @@ static void tp_apply_wlan_band_obj(struct zmesh_node_ir *node, uint8_t band,
 			r->bw_mhz = 160U;
 			tp_copy_str(r->htmode, sizeof(r->htmode), "HE160");
 		} else if (strcmp(s, "0") == 0 || tp_strcasecmp(s, "auto") == 0) {
-			if (!r->htmode[0])
-				tp_copy_str(r->htmode, sizeof(r->htmode), "auto");
+			/* The width in use is not reported */
+			tp_copy_str(r->htmode, sizeof(r->htmode), "auto");
+			r->bw_mhz = 0U;
 		} else {
 			tp_copy_str(r->htmode, sizeof(r->htmode), s);
+			r->bw_mhz = tp_width_of(s);
 		}
+		r->cfg_known = true;
+		tp_copy_str(r->cfg_htmode, sizeof(r->cfg_htmode), r->htmode);
 	}
 	if (tp_js_obj_get(obj, "enable", &v) && tp_js_as_str(&v, s, sizeof(s))) {
 		r->disabled = (strcmp(s, "0") == 0 || tp_strcasecmp(s, "off") == 0 ||
@@ -3314,8 +3348,10 @@ static void tp_ingest_mapd_entry(const struct zmesh_mod_host_api *host,
 	tp_copy_str(sc->vap_role, sizeof(sc->vap_role), vrole);
 
 	rssi = tp_parse_json_rssi(entry);
-	if (rssi < 0)
+	if (rssi < 0) {
 		sc->signal_dbm = rssi;
+		sc->rssi_ms = now_ms;
+	}
 	if ((tp_js_obj_get(entry, "tx_rate", &v) ||
 	     tp_js_obj_get(entry, "tx_mbps", &v) ||
 	     tp_js_obj_get(entry, "down_rate", &v)) &&
@@ -3495,7 +3531,9 @@ static void tp_ingest_host_entry(const struct zmesh_mod_host_api *host,
 		if (ipstr[0])
 			tp_copy_str(sc->ip, sizeof(sc->ip), ipstr);
 		rssi = tp_parse_json_rssi(h);
-		if (rssi < 0 && !sc->from_0x96)
+		/* 0x96 is asked for every 10 s and is more exact, as long as it comes */
+		if (rssi < 0 && (sc->rssi_ms == 0ULL || now_ms < sc->rssi_ms ||
+				 now_ms - sc->rssi_ms > TP_RSSI_FRESH_MS))
 			sc->signal_dbm = rssi;
 		if (tp_js_obj_get(h, "phy_mode", &v) && tp_js_as_str(&v, phystr, sizeof(phystr))) {
 			if (strcmp(phystr, "7") == 0)
@@ -3641,7 +3679,7 @@ static void tp_parse_tlv_0x96(const struct zmesh_mod_host_api *host,
 		dl_raw = tp_rd_be32(b0 + 10U);
 		ul_raw = tp_rd_be32(b0 + 14U);
 		ul_m = tp_norm_1905_rate_mbps(ul_raw);
-		dl_m = ul_m;
+		dl_m = tp_norm_1905_rate_mbps(dl_raw);
 
 		if (b0[10] == 0x00U && b0[11] == 0x00U &&
 		    dl_raw != ul_raw &&
@@ -3650,6 +3688,7 @@ static void tp_parse_tlv_0x96(const struct zmesh_mod_host_api *host,
 			int rssi = (q88 >= 0 ? (q88 + 128) : (q88 - 128)) / 256;
 			if (rssi >= -105 && rssi <= -15)
 				rssi_dbm = (int8_t)rssi;
+			dl_m = 0U; /* the field holds the RSSI, keep the polled rate */
 		} else if (b0[18] >= 1U && b0[18] <= 220U &&
 			   !(b0[10] == 0x00U && b0[11] == 0x00U)) {
 			int rssi = ((int)b0[18] / 2) - 110;
@@ -3660,16 +3699,20 @@ static void tp_parse_tlv_0x96(const struct zmesh_mod_host_api *host,
 
 		sc = tp_sta_cache_get(peer, sta_mac, true);
 		if (sc) {
+			/* The signal belongs to the old radio */
+			if (memcmp(sc->bssid, b0, 6U) != 0 && !zmesh_mac_is_zero(sc->bssid))
+				sc->signal_dbm = 0;
 			memcpy(sc->bssid, b0, 6U);
-			sc->from_0x96 = true;
 			sc->last_seen_ms = now_ms;
-			if (rssi_dbm < 0)
+			if (rssi_dbm < 0) {
 				sc->signal_dbm = rssi_dbm;
+				sc->rssi_ms = now_ms;
+			}
 			if (dl_m > 0U)
 				sc->tx_mbps = dl_m;
 			if (ul_m > 0U)
 				sc->rx_mbps = ul_m;
-			if (!sc->band[0] && node) {
+			if (node) {
 				for (ri = 0U; ri < node->radio_count && ri < ZMESH_MAX_RADIOS; ++ri) {
 					if (memcmp(node->radios[ri].bssid, b0, 6U) == 0) {
 						tp_copy_str(sc->band, sizeof(sc->band),
@@ -3687,6 +3730,18 @@ static void tp_parse_tlv_0x96(const struct zmesh_mod_host_api *host,
 /* =========================================================================
  * 9. Vendor Sub-TLV Handlers (0x53/0x55/0x57, 0x60/0x62, 0x6A)
  * ========================================================================= */
+
+/* Answer to a radio setting; none in time counts as a refusal */
+static void tp_radio_answer(struct tp_peer_ctx *peer, struct zmesh_node_ir *node, bool ok)
+{
+	peer->radio_sent_ms = 0ULL;
+	if (!node)
+		return;
+	if (!ok)
+		tp_copy_str(node->tx_status, sizeof(node->tx_status), "radio_failed");
+	else if (strcmp(node->tx_status, "radio_failed") == 0)
+		node->tx_status[0] = '\0';
+}
 
 static void tp_handle_sub6a_json(const struct zmesh_mod_host_api *host,
 				 struct tp_peer_ctx *peer,
@@ -3798,6 +3853,7 @@ static void tp_handle_sub6a_json(const struct zmesh_mod_host_api *host,
 		   (rid[4] == '2' || rid[4] == '5') && rid[5] == 'g' && rid[6] == '_' &&
 		   rid[7] >= '0' && rid[7] <= '2') {
 		if (tp_mem_contains(g_json_work, jlen, "\"error_code\":0", 14U)) {
+			tp_radio_answer(peer, node, true);
 			tp_send_wlan_get(host, peer);
 		} else {
 			const char *bname = (rid[4] == '2') ? "wlan_host_2g" : "wlan_host_5g";
@@ -3810,8 +3866,10 @@ static void tp_handle_sub6a_json(const struct zmesh_mod_host_api *host,
 		}
 	} else if (strcmp(rid, "pwr_s") == 0 ||
 		   strcmp(rid, "rcfg_2g") == 0 || strcmp(rid, "rcfg_5g") == 0) {
-		if (tp_mem_contains(g_json_work, jlen, "\"error_code\":0", 14U))
-			tp_send_wlan_get(host, peer);
+		tp_radio_answer(peer, node,
+				tp_mem_contains(g_json_work, jlen, "\"error_code\":0", 14U));
+		/* Show what the node has now, also after a refusal */
+		tp_send_wlan_get(host, peer);
 	} else if (strcmp(rid, "sta_mapd") == 0 || strcmp(rid, "sta_mapd_2") == 0) {
 		if (strcmp(rid, "sta_mapd") == 0 &&
 		    !tp_mem_contains(g_json_work, jlen, "wlan_sta_list_2g", 16U) &&
@@ -4988,6 +5046,10 @@ static void tplink_on_tick(const struct zmesh_mod_host_api *host,
 			continue;
 		}
 		has_active_tp = true;
+		if (p->radio_sent_ms != 0ULL && now_ms > p->radio_sent_ms &&
+		    (now_ms - p->radio_sent_ms) > TP_RADIO_ANSWER_MS)
+			tp_radio_answer(p, host->find_node ?
+					host->find_node(host->host_ctx, p->al_mac) : NULL, false);
 
 		if (!p->pw_ready)
 			continue;
@@ -5113,6 +5175,8 @@ static int tp_parse_power_level(const struct zmesh_action_ir *act)
 			return 2;
 		return -1;
 	}
+	if (act->txpower_dbm <= 0)
+		return -1;
 	if (act->txpower_dbm >= 18)
 		return 0;
 	if (act->txpower_dbm >= 12)
@@ -5143,6 +5207,65 @@ static int tp_parse_bw_code(const char *htmode)
 	    tp_strcasecmp(htmode, "EHT160") == 0)
 		return 4;
 	return -1;
+}
+
+/*
+ * Request for the given fields of a radio action. The node takes three power
+ * levels, and only one 5G radio. Switching a radio off is refused: the next
+ * wireless sync carries "enable":"1" for both bands.
+ */
+static zmesh_err_t tp_build_radio_json(const struct zmesh_action_ir *act,
+				       char *rid, size_t rid_sz, char *json, size_t json_sz)
+{
+	const uint8_t pwr = ZMESH_SET_TXPOWER | ZMESH_SET_POWER_LEVEL;
+	const uint8_t cfg = ZMESH_SET_CHANNEL | ZMESH_SET_HTMODE;
+	const char *band = (act->band == 0U) ? "2g" : "5g";
+	char chan[24] = "", bw[24] = "";
+	int n;
+
+	if (act->band > 1U || act->subband != 0U)
+		return ZMESH_ERR_UNSUPPORTED;
+
+	if (act->kind == ZMESH_ACT_TXPOWER) {
+		int lv;
+
+		if ((act->set & (uint8_t)~pwr) != 0U)
+			return ZMESH_ERR_UNSUPPORTED;
+		lv = tp_parse_power_level(act);
+		if (act->set == 0U || lv < 0 || lv > 2)
+			return ZMESH_ERR_INVAL;
+		(void)snprintf(rid, rid_sz, "pwr_%s_%d", band, lv);
+		n = snprintf(json, json_sz,
+			     "{\"method\":\"set\",\"wireless\":{\"wlan_host_%s\":{\"power\":\"%d\"}}}",
+			     band, lv);
+		return (n > 0 && (size_t)n < json_sz) ? ZMESH_OK : ZMESH_ERR_NOSPC;
+	}
+
+	if ((act->set & (uint8_t)~cfg) != 0U)
+		return ZMESH_ERR_UNSUPPORTED;
+	if (act->set == 0U)
+		return ZMESH_ERR_INVAL;
+	if ((act->set & ZMESH_SET_CHANNEL) != 0U) {
+		if (act->channel != 0U && zmesh_chan_bit(act->band, act->channel) < 0)
+			return ZMESH_ERR_INVAL;
+		(void)snprintf(chan, sizeof(chan), "\"channel\":\"%u\"", (unsigned)act->channel);
+	}
+	if ((act->set & ZMESH_SET_HTMODE) != 0U) {
+		int bw_code = tp_parse_bw_code(act->htmode);
+
+		if (bw_code < 0 || (act->band == 0U && bw_code > 2))
+			return ZMESH_ERR_INVAL;
+		/* The node reports no channels: at least the block must exist (36-161) */
+		if (act->band == 1U && (act->set & ZMESH_SET_CHANNEL) != 0U && act->channel != 0U &&
+		    bw_code > 1 && !zmesh_chan_width_ok((1ULL << 24) - 1ULL, 1U, act->channel,
+							(uint16_t)(10U << bw_code)))
+			return ZMESH_ERR_MODE;
+		(void)snprintf(bw, sizeof(bw), "%s\"bandwidth\":\"%d\"", chan[0] ? "," : "", bw_code);
+	}
+	(void)snprintf(rid, rid_sz, "rcfg_%s", band);
+	n = snprintf(json, json_sz,
+		     "{\"method\":\"set\",\"wireless\":{\"wlan_host_%s\":{%s%s}}}", band, chan, bw);
+	return (n > 0 && (size_t)n < json_sz) ? ZMESH_OK : ZMESH_ERR_NOSPC;
 }
 
 static zmesh_err_t tplink_exec_action(const struct zmesh_mod_host_api *host,
@@ -5189,55 +5312,17 @@ static zmesh_err_t tplink_exec_action(const struct zmesh_mod_host_api *host,
 		 * implemented, even if the action is requested directly. */
 		return ZMESH_ERR_UNSUPPORTED;
 
-	case ZMESH_ACT_TXPOWER: {
-		int lv;
-		const char *bname;
-		char rid[16], json[128];
-
-		if (act->band > 1U)
-			return ZMESH_ERR_INVAL;
-		lv = tp_parse_power_level(act);
-		if (lv < 0 || lv > 2)
-			return ZMESH_ERR_INVAL;
-		bname = (act->band == 0U) ? "wlan_host_2g" : "wlan_host_5g";
-		(void)snprintf(rid, sizeof(rid), "pwr_%s_%d",
-			       (act->band == 0U) ? "2g" : "5g", lv);
-		(void)snprintf(json, sizeof(json),
-			       "{\"method\":\"set\",\"wireless\":{\"%s\":{\"power\":\"%d\"}}}",
-			       bname, lv);
-		return (tp_send_passthrough_ds(host, peer->src_mac, rid, json) >= 0)
-		       ? ZMESH_OK : ZMESH_ERR_IO;
-	}
+	case ZMESH_ACT_TXPOWER:
 	case ZMESH_ACT_RADIO_CFG: {
-		int bw_code;
-		const char *bname;
-		char rid[16], fields[96], json[192];
-		size_t foff = 0U;
-		int n;
+		char rid[16], json[192];
+		zmesh_err_t rc = tp_build_radio_json(act, rid, sizeof(rid), json, sizeof(json));
 
-		if (act->band > 1U || act->channel > 196U)
-			return ZMESH_ERR_INVAL;
-		bw_code = tp_parse_bw_code(act->htmode);
-		n = snprintf(fields + foff, sizeof(fields) - foff,
-			     "\"channel\":\"%u\"", (unsigned)act->channel);
-		if (n > 0 && (size_t)n < sizeof(fields) - foff)
-			foff += (size_t)n;
-		if (bw_code >= 0) {
-			n = snprintf(fields + foff, sizeof(fields) - foff,
-				     "%s\"bandwidth\":\"%d\"",
-				     (foff > 0U) ? "," : "", bw_code);
-			if (n > 0 && (size_t)n < sizeof(fields) - foff)
-				foff += (size_t)n;
-		}
-		if (foff == 0U)
-			return ZMESH_ERR_INVAL;
-		bname = (act->band == 0U) ? "wlan_host_2g" : "wlan_host_5g";
-		(void)snprintf(rid, sizeof(rid), "rcfg_%s", (act->band == 0U) ? "2g" : "5g");
-		(void)snprintf(json, sizeof(json),
-			       "{\"method\":\"set\",\"wireless\":{\"%s\":{%s}}}",
-			       bname, fields);
-		return (tp_send_passthrough_ds(host, peer->src_mac, rid, json) >= 0)
-		       ? ZMESH_OK : ZMESH_ERR_IO;
+		if (rc != ZMESH_OK)
+			return rc;
+		if (tp_send_passthrough_ds(host, peer->src_mac, rid, json) < 0)
+			return ZMESH_ERR_IO;
+		peer->radio_sent_ms = tp_now_ms(host);
+		return ZMESH_OK;
 	}
 	case ZMESH_ACT_WIRELESS_SYNC:
 		return (tp_send_wireless_config_peer(host, peer, false, false) >= 0)

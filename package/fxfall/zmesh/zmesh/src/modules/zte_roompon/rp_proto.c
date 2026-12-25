@@ -657,6 +657,101 @@ const char *rp_radio_type_norm(const char *v)
 	return NULL;
 }
 
+const char *rp_width_mf(const char *v)
+{
+	if (v && !strcmp(v, "80M"))
+		return "Auto20M40M80M";
+	if (v && !strcmp(v, "160M"))
+		return "Auto20M40M80M160M";
+	return v;
+}
+
+const char *rp_width_zscp(const char *v)
+{
+	if (v && !strcmp(v, "Auto20M40M80M"))
+		return "80M";
+	if (v && !strcmp(v, "Auto20M40M80M160M"))
+		return "160M";
+	return v;
+}
+
+unsigned int rp_width_mhz(const char *v)
+{
+	static const struct { const char *name; unsigned int mhz; } w[] = {
+		{ "20M", 20 }, { "40M", 40 }, { "Auto20M40M", 40 }, { "80M", 80 },
+		{ "160M", 160 },
+	};
+	size_t i;
+
+	v = rp_width_zscp(v);
+	for (i = 0; v && i < sizeof(w) / sizeof(w[0]); i++)
+		if (!strcmp(v, w[i].name))
+			return w[i].mhz;
+	return 0;
+}
+
+int rp_radio_chan_width(long c, unsigned int mhz, const char **err)
+{
+	if (c == 165 && mhz > 20) {
+		*err = "channel 165 only with 20M";
+		return -1;
+	}
+	if (c > 64 && mhz >= 160) {
+		*err = "160M only on channels up to 64";
+		return -1;
+	}
+	return 0;
+}
+
+int rp_std_gen(const char *v)
+{
+	if (!v)
+		return -1;
+	if (strstr(v, "be"))
+		return 3;
+	if (strstr(v, "ax"))
+		return 2;
+	if (strstr(v, "ac"))
+		return 1;
+	return strchr(v, 'n') ? 0 : -1;
+}
+
+int rp_htmode_parse(const char *v, int *gen, unsigned int *mhz)
+{
+	static const char *const gens[] = { "HT", "VHT", "HE", "EHT" };
+	size_t l = strcspn(v, "0123456789"), i;
+	unsigned long n;
+	char *end;
+
+	*gen = -1;
+	for (i = 0; l && i < sizeof(gens) / sizeof(gens[0]); i++)
+		if (strlen(gens[i]) == l && !strncasecmp(v, gens[i], l))
+			*gen = (int)i;
+	n = strtoul(v + l, &end, 10);
+	if ((l && *gen < 0) || *end || (n != 20 && n != 40 && n != 80 && n != 160))
+		return -1;
+	*mhz = (unsigned int)n;
+	return 0;
+}
+
+int rp_sta_band(const char *radio, const char *ssid_if, const char *ifname)
+{
+	const char *v = rp_radio_type_norm(radio);
+	int n;
+
+	if (v && strcmp(v, "ALL"))
+		return strcmp(v, "5G") ? 0 : 1;
+	if (!ssid_if)
+		ssid_if = ifname;	/* a kept GET_STA_INFO entry */
+	if (ssid_if && !strncasecmp(ssid_if, "SSID", 4)) {
+		n = atoi(ssid_if + 4);
+		return n >= 1 && n <= 8 ? (n - 1) / 4 : -1;
+	}
+	if (ifname && !strncasecmp(ifname, "wlan", 4) && ifname[4] >= '0' && ifname[4] <= '7')
+		return (ifname[4] - '0') / 4;
+	return -1;
+}
+
 int rp_zscp_check_radio_set(const char *const *kv, size_t nkv, const char **err)
 {
 	static const char *const allowed[] = {
@@ -725,14 +820,8 @@ int rp_zscp_check_radio_set(const char *const *kv, size_t nkv, const char **err)
 			*err = "Channel not accepted by the slave for this band";
 			return -1;
 		}
-		if (bw && c == 165 && strcmp(bw, "20M")) {
-			*err = "channel 165 only with 20M";
+		if (rp_radio_chan_width(c, rp_width_mhz(bw), err))
 			return -1;
-		}
-		if (bw && c > 64 && !strcmp(bw, "160M")) {
-			*err = "160M only on channels up to 64";
-			return -1;
-		}
 	}
 	return 0;
 }
@@ -914,6 +1003,10 @@ int rp_mf_check(const char *cmd, const char *const *kv, size_t nkv, int ssid_max
 			*err = "Channel must be a number (0 = auto)";
 			return -1;
 		}
+		if (v && !strcmp(rt, "5G"))
+			return rp_radio_chan_width(strtol(v, NULL, 10),
+						   rp_width_mhz(kv_get(kv, nkv, "FrequencyWidth")),
+						   err);
 		return 0;
 	}
 	if (!strcmp(cmd, "SET_FU_WIFI_TIMER")) {

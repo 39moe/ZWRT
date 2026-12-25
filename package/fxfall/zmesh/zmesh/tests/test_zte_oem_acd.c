@@ -210,7 +210,7 @@ static void test_abi(void)
 	struct zmeshd_ir_ctx ctx;
 	struct zmesh_mod_desc d = *zmesh_mod_zte_oem_desc();
 
-	assert(ZMESH_MOD_ABI_VERSION == 3U);
+	assert(ZMESH_MOD_ABI_VERSION == 4U);
 	assert(d.abi_version == ZMESH_MOD_ABI_VERSION);
 	zmeshd_ir_init(&ctx);
 	d.abi_version = 1U;

@@ -25,6 +25,60 @@ json_escape() {
 	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
+# Radio settings of single nodes for zmeshd.json, only the options that are set
+_zmesh_append_node_radio() {
+	local _sec="$1" _m _b _v _e
+	config_get _m "$_sec" al_mac
+	[ -n "$_m" ] || config_get _m "$_sec" node_id
+	case "$_m" in
+		*[!0-9A-Fa-f:]*) return 0 ;;
+		??:??:??:??:??:??) ;;
+		*) return 0 ;;
+	esac
+	for _b in 2g 5g 5gh 6g; do
+		_e=""
+		config_get _v "$_sec" "band_${_b}_channel"
+		[ "$_v" = "auto" ] && _v=0
+		case "$_v" in
+			""|*[!0-9]*|????*) ;;
+			*) _e="${_e}, \"channel\": \"$_v\"" ;;
+		esac
+		config_get _v "$_sec" "band_${_b}_htmode"
+		case "$_v" in
+			*[!A-Z0-9]*) ;;
+			HT[1-9]*|VHT[1-9]*|HE[1-9]*|EHT[1-9]*)
+				_e="${_e}, \"htmode\": \"$_v\"" ;;
+		esac
+		config_get _v "$_sec" "band_${_b}_txpower"
+		case "$_v" in
+			""|0|*[!0-9]*|???*) ;;
+			*) _e="${_e}, \"txpower\": \"$_v\"" ;;
+		esac
+		config_get _v "$_sec" "band_${_b}_power_level"
+		case "$_v" in
+			high|middle|low) _e="${_e}, \"power_level\": \"$_v\"" ;;
+		esac
+		config_get _v "$_sec" "band_${_b}_disabled"
+		[ "$_v" = "1" ] && _e="${_e}, \"disabled\": true"
+		[ -n "$_e" ] || continue
+		node_radio_json="${node_radio_json:+$node_radio_json, }{\"al_mac\": \"$_m\", \"band\": \"$_b\"$_e}"
+	done
+	return 0
+}
+
+node_radio_cfg_json() {
+	local node_radio_json="" _b _v
+
+	# Bands switched off for the whole mesh
+	for _b in 2g 5g; do
+		config_get _v global "band_${_b}_disabled"
+		[ "$_v" = "1" ] || continue
+		node_radio_json="${node_radio_json:+$node_radio_json, }{\"al_mac\": \"*\", \"band\": \"$_b\", \"disabled\": true}"
+	done
+	config_foreach _zmesh_append_node_radio node
+	printf '%s' "$node_radio_json"
+}
+
 generate_json_config() {
 	local role bridge ssid psk enc ubus_pass mod_dir profile_dir hook_dir
 	local smart_connect mlo_enable band_steering roam_11k roam_11v roam_11r
@@ -214,7 +268,8 @@ generate_json_config() {
   "mesh_key": "$(json_escape "$mesh_key")",
   "mod_dir": "$(json_escape "$mod_dir")",
   "profile_dir": "$(json_escape "$profile_dir")",
-  "hook_dir": "$(json_escape "$hook_dir")"
+  "hook_dir": "$(json_escape "$hook_dir")",
+  "node_radio_cfg": [$(node_radio_cfg_json)]
 }
 EOF
 		chmod 600 "${CONF_JSON}.tmp.$$" 2>/dev/null || true

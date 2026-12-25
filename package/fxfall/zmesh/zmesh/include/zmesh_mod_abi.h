@@ -26,16 +26,19 @@ extern "C" {
  * v3: struct zmesh_mod_host_api gained run_dir, conf_gen, mgmt_only,
  * fttr_master, mesh_enabled and drop_client; struct zmesh_proto_ops gained
  * ipc_call, fill_pollfds and on_pollfds.
+ * v4: struct zmesh_radio_ir gained the measured and configured radio state,
+ * struct zmesh_action_ir set and subband; struct zmesh_mod_host_api gained
+ * update_client.
  *
  * validate_desc() refuses modules of every other version: zmeshd reads the
- * v3 ops out of the module, and a v3 module reads the v3 host members.
+ * ops out of the module, and the module reads the host members.
  *
  * Layout rule: new members of zmesh_mod_host_api, zmesh_proto_ops and the
  * structs they point to are appended at the end, never inserted or
  * reordered, and every such change bumps this version. zmeshd_ir.c locks
  * the LP64 offsets.
  */
-#define ZMESH_MOD_ABI_VERSION   3U
+#define ZMESH_MOD_ABI_VERSION   4U
 #define ZMESH_MOD_ENTRY_SYMBOL  "zmesh_mod_get_desc"
 
 typedef enum {
@@ -197,6 +200,13 @@ struct zmesh_mod_host_api {
 	 */
 	void (*drop_client)(void *host_ctx, const uint8_t node_al[6],
 			    const uint8_t sta_mac[6], uint8_t source_mask);
+	/*
+	 * v4: fresh signal, rates and band of a station. It is only refreshed
+	 * on the node that has it, or added there when no other node and no
+	 * local AP has it. Never a roam, nothing is sent.
+	 */
+	void (*update_client)(void *host_ctx, const uint8_t node_al[6],
+			      const struct zmesh_client_ir *cli);
 };
 
 /*

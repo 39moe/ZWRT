@@ -135,6 +135,8 @@ return view.extend({
 		}
 		scInput.addEventListener('change', syncSmartConnectUi);
 
+		var band2gChk = E('input', { 'type': 'checkbox', 'checked': cfg.band_2g_disabled ? null : 'checked' });
+		var band5gChk = E('input', { 'type': 'checkbox', 'checked': cfg.band_5g_disabled ? null : 'checked' });
 		var hiddenChk = E('input', { 'type': 'checkbox', 'checked': cfg.hidden ? 'checked' : null });
 
 		var mloChk = E('input', { 'type': 'checkbox', 'checked': cfg.mlo_enable !== false ? 'checked' : null });
@@ -273,6 +275,7 @@ return view.extend({
 			});
 			[
 				archSel, oemDirectChk, ssidInput, keyInput, showPwd, encSel, scInput,
+				band2gChk, band5gChk,
 				ssid5gInput, key5gInput, showPwd5g, enc5gSel,
 				ssid5ghInput, key5ghInput, showPwd5gh, enc5ghSel,
 				hiddenChk, mloChk, wifi5CompatChk, iotEn, iotSsid, iotKey,
@@ -310,6 +313,8 @@ return view.extend({
 					ssid_5gh: ssid5ghInput.value,
 					key_5gh: key5ghInput.value,
 					encryption_5gh: enc5ghSel.value,
+					band_2g_disabled: !band2gChk.checked,
+					band_5g_disabled: !band5gChk.checked,
 					hidden: hiddenChk.checked,
 					smart_connect: scInput.checked,
 					mlo_enable: mloChk.checked,
@@ -326,6 +331,8 @@ return view.extend({
 					saveBtn.removeAttribute('disabled');
 					if (r && r.ok === false)
 						ui.addTimeLimitedNotification(null, E('p', {}, [ String(r.error || '') ]), 4000, 'danger');
+					else if (r && r.warning)
+						ui.addTimeLimitedNotification(null, E('p', {}, _('Partly applied:') + ' ' + r.warning), 6000, 'warning');
 					else if (!wantOn)
 						ui.addTimeLimitedNotification(null, E('p', {}, _('Mesh service disabled; background daemon stopped')), 3000, 'notice');
 					else
@@ -388,6 +395,16 @@ return view.extend({
 					])
 				]),
 				E('div', { 'class': 'zmesh-form' }, [
+					E('div', { 'class': 'zmesh-row' }, [
+						E('label', {}, _('Wi-Fi Bands')),
+						E('div', { 'style': 'display:flex;flex-direction:column;gap:6px;' }, [
+							E('div', { 'style': 'display:flex;gap:18px;' }, [
+								E('label', { 'style': 'display:inline-flex;align-items:center;gap:6px;' }, [ band2gChk, '2.4G' ]),
+								E('label', { 'style': 'display:inline-flex;align-items:center;gap:6px;' }, [ band5gChk, '5G' ])
+							]),
+							E('div', { 'class': 'zmesh-sub' }, _('Applies to this unit and all nodes. To switch a band off on one node only, use the Nodes page.'))
+						])
+					]),
 					E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Smart Connect (Dual-Band Merge)')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [

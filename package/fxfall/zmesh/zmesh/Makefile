@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zmesh
 PKG_VERSION:=1.1.0
-PKG_RELEASE:=20
+PKG_RELEASE:=22
 PKG_LICENSE:=GPL-2.0-only
 PKG_FILE_DEPENDS:=$(CURDIR)/include $(CURDIR)/src $(CURDIR)/files
 
@@ -110,7 +110,7 @@ endef
 define Package/zmeshd
   $(call Package/zmesh/Default)
   TITLE:=ZMesh Controller Daemon (zmeshd)
-  DEPENDS:=+ip-bridge +zmeshd-ir
+  DEPENDS:=+ip-bridge +zmeshd-ir +ucode-mod-nl80211
   EXTRA_DEPENDS:=zmeshd-ir (=$(ZMESH_REL))
 endef
 
@@ -277,6 +277,7 @@ define Package/zmeshd/install
 		$(1)/etc/config \
 		$(1)/etc/init.d \
 		$(1)/etc/hotplug.d/button \
+		$(1)/etc/hotplug.d/ieee80211 \
 		$(1)/etc/uci-defaults \
 		$(1)/lib/upgrade/keep.d
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/zmeshd $(1)/usr/sbin/zmeshd
@@ -285,6 +286,7 @@ define Package/zmeshd/install
 	$(INSTALL_BIN) ./files/zmeshd.init $(1)/etc/init.d/zmeshd
 	$(INSTALL_BIN) ./files/zmesh-backhaul.init $(1)/etc/init.d/zmesh-backhaul
 	$(INSTALL_BIN) ./files/50-zmesh-wps $(1)/etc/hotplug.d/button/50-zmesh-wps
+	$(INSTALL_BIN) ./files/20-zmesh-local-wifi $(1)/etc/hotplug.d/ieee80211/20-zmesh-local-wifi
 	$(INSTALL_BIN) ./files/90-zmesh-migrate $(1)/etc/uci-defaults/90-zmesh-migrate
 	$(INSTALL_BIN) ./files/sync-local-wifi.uc $(1)/usr/libexec/zmesh/sync-local-wifi
 	$(INSTALL_BIN) ./files/10-bridge-fdb.sh $(1)/usr/libexec/zmesh/hooks.d/roam.d/10-bridge-fdb.sh

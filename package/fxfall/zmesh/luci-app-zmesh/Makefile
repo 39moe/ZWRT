@@ -2,12 +2,12 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI support for ZMesh (OpenWrt 25.12)
-LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode +zmeshd +zmesh-ctl
+LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode +ucode-mod-nl80211 +zmeshd +zmesh-ctl
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-zmesh
 PKG_VERSION:=1.1.0
-PKG_RELEASE:=10
+PKG_RELEASE:=12
 PKG_LICENSE:=GPL-2.0-only
 PKG_MAINTAINER:=fxfall <https://github.com/fxfall/zmesh>
 PKG_URL:=https://github.com/fxfall/zmesh

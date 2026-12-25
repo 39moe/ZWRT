@@ -38,8 +38,8 @@ _Static_assert(sizeof(void *) != 8U ||
 	       "ABI v3: the v2 part of zmesh_mod_host_api moved");
 _Static_assert(sizeof(void *) != 8U ||
 	       (offsetof(struct zmesh_mod_host_api, run_dir) == 504U &&
-		sizeof(struct zmesh_mod_host_api) == 528U),
-	       "ABI v3 struct zmesh_mod_host_api size changed from 528 bytes");
+		sizeof(struct zmesh_mod_host_api) == 536U),
+	       "ABI v4 struct zmesh_mod_host_api size changed from 536 bytes");
 _Static_assert(sizeof(struct zmesh_host_fronthaul) == 2770U,
 	       "ABI v3 struct zmesh_host_fronthaul size changed from 2770 bytes");
 

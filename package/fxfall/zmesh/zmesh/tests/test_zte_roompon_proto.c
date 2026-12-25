@@ -385,6 +385,15 @@ static void t_mf_check(void)
 	OK("SET_FU_RADIO_INFO", "RadioType", "2.4G", "Standard", "11be", "FrequencyWidth", "40M");
 	BAD("SET_FU_RADIO_INFO", "RadioType", "2.4G", "FrequencyWidth", "80M");
 	BAD("SET_FU_RADIO_INFO", "RadioType", "2.4G", "FrequencyWidth", "160M");
+	/* channel against width, as the slave checks them */
+	OK("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "149", "FrequencyWidth", "80M");
+	OK("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "149");
+	OK("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "165", "FrequencyWidth", "20M");
+	OK("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "0", "FrequencyWidth", "160M");
+	BAD("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "149", "FrequencyWidth", "160M");
+	BAD("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "149",
+	    "FrequencyWidth", "Auto20M40M80M160M");
+	BAD("SET_FU_RADIO_INFO", "RadioType", "5G", "Channel", "165", "FrequencyWidth", "40M");
 	OK("SET_FU_WIFI_TIMER", "StartTime", "8:00", "EndTime", "24:00", "Enable", "1",
 	   "ControlCycle", "Day");
 	BAD("SET_FU_WIFI_TIMER", "StartTime", "25:00", "EndTime", "8:00", "Enable", "1");
@@ -399,6 +408,37 @@ static void t_mf_check(void)
 	CHECK(err != NULL);
 #undef OK
 #undef BAD
+}
+
+static void t_radio_values(void)
+{
+	int gen;
+	unsigned int mhz;
+
+	CHECK(!strcmp(rp_width_mf("80M"), "Auto20M40M80M"));
+	CHECK(!strcmp(rp_width_mf("160M"), "Auto20M40M80M160M"));
+	CHECK(!strcmp(rp_width_mf("Auto20M40M"), "Auto20M40M"));
+	CHECK(!strcmp(rp_width_zscp("Auto20M40M80M"), "80M"));
+	CHECK(!strcmp(rp_width_zscp("Auto20M40M80M160M"), "160M"));
+	CHECK(!strcmp(rp_width_zscp("Auto20M40M"), "Auto20M40M"));
+	CHECK(!rp_width_mf(NULL) && !rp_width_zscp(NULL));
+	CHECK(rp_width_mhz("Auto20M40M") == 40 && rp_width_mhz("Auto20M40M80M") == 80 &&
+	      rp_width_mhz("160M") == 160 && rp_width_mhz(NULL) == 0 && rp_width_mhz("x") == 0);
+	CHECK(rp_std_gen("11ax") == 2 && rp_std_gen("a/n/ac/ax") == 2 &&
+	      rp_std_gen("11be") == 3 && rp_std_gen("11ac") == 1 &&
+	      rp_std_gen("11bgn") == 0 && rp_std_gen("b/g") == -1 && rp_std_gen(NULL) == -1);
+	CHECK(!rp_htmode_parse("HE80", &gen, &mhz) && gen == 2 && mhz == 80);
+	CHECK(!rp_htmode_parse("EHT160", &gen, &mhz) && gen == 3 && mhz == 160);
+	CHECK(!rp_htmode_parse("40", &gen, &mhz) && gen == -1 && mhz == 40);
+	/* EHT320 was taken for 20 MHz */
+	CHECK(rp_htmode_parse("EHT320", &gen, &mhz) && rp_htmode_parse("HE33", &gen, &mhz) &&
+	      rp_htmode_parse("XX80", &gen, &mhz) && rp_htmode_parse("HE", &gen, &mhz) &&
+	      rp_htmode_parse("", &gen, &mhz) && rp_htmode_parse("HE80x", &gen, &mhz));
+	CHECK(rp_sta_band("5G", "SSID1", "wlan0") == 1 && rp_sta_band("2.4G", NULL, NULL) == 0);
+	CHECK(rp_sta_band(NULL, "SSID4", NULL) == 0 && rp_sta_band(NULL, "SSID5", NULL) == 1 &&
+	      rp_sta_band("", NULL, "SSID8") == 1 && rp_sta_band(NULL, "SSID9", NULL) == -1);
+	CHECK(rp_sta_band(NULL, NULL, "wlan3") == 0 && rp_sta_band(NULL, NULL, "wlan4") == 1 &&
+	      rp_sta_band(NULL, NULL, "eth1") == -1 && rp_sta_band(NULL, NULL, NULL) == -1);
 }
 
 static void t_perf(void)
@@ -430,6 +470,7 @@ int main(void)
 	t_zscp_ssid_check();
 	t_zscp_radio_check();
 	t_mf_check();
+	t_radio_values();
 	t_perf();
 	if (fails) {
 		fprintf(stderr, "%d failure(s)\n", fails);

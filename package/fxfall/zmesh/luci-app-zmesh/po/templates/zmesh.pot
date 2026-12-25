@@ -257,9 +257,6 @@ msgstr ""
 msgid "Steer to Selected Node"
 msgstr ""
 
-msgid "Client AP binding policy saved and dispatched"
-msgstr ""
-
 msgid "Client AP binding removed"
 msgstr ""
 
@@ -1019,16 +1016,10 @@ msgstr ""
 msgid "5G High"
 msgstr ""
 
-msgid "5G Low"
-msgstr ""
-
 msgid "Auto"
 msgstr ""
 
 msgid "Default (Device High TX Power)"
-msgstr ""
-
-msgid "Default (Follow Auto)"
 msgstr ""
 
 msgid "High (Max Coverage)"
@@ -1046,9 +1037,6 @@ msgstr ""
 msgid "Current:"
 msgstr ""
 
-msgid "· Ch"
-msgstr ""
-
 msgid "TX Power Level"
 msgstr ""
 
@@ -1056,9 +1044,6 @@ msgid "Custom TX Power (dBm)"
 msgstr ""
 
 msgid "Failed to save TX power level"
-msgstr ""
-
-msgid "TX power settings dispatched"
 msgstr ""
 
 msgid "Apply Adjustment"
@@ -1073,15 +1058,6 @@ msgstr ""
 msgid "Leave empty to follow mesh-wide main SSID"
 msgstr ""
 
-msgid "5G-HIGH (High Band)"
-msgstr ""
-
-msgid "5G-LOW (Low Band)"
-msgstr ""
-
-msgid "Follow Global / Keep Current ("
-msgstr ""
-
 msgid "Auto Optimal (Auto)"
 msgstr ""
 
@@ -1094,16 +1070,7 @@ msgstr ""
 msgid "Auto Power"
 msgstr ""
 
-msgid "Default ("
-msgstr ""
-
 msgid "Medium"
-msgstr ""
-
-msgid "Low (Reduce Overlap)"
-msgstr ""
-
-msgid "Leave empty for default ("
 msgstr ""
 
 msgid "Leave empty to follow global (default 100 ms)"
@@ -1115,9 +1082,6 @@ msgstr ""
 msgid "Channel Width"
 msgstr ""
 
-msgid "TX Power (1~30 dBm)"
-msgstr ""
-
 msgid "Beacon Interval (40~1000 ms)"
 msgstr ""
 
@@ -1125,9 +1089,6 @@ msgid "Failed to save node settings"
 msgstr ""
 
 msgid "Node room alias saved"
-msgstr ""
-
-msgid "Node settings saved and synced"
 msgstr ""
 
 msgid "Save & Dispatch"
@@ -1917,4 +1878,106 @@ msgid "NPU zero-CPU Wi-Fi offload (pending reboot to apply change)"
 msgstr ""
 
 msgid "Settings saved. Reboot required for mt7915e WOE offload change to take effect."
+msgstr ""
+
+msgid "Client AP binding policy saved"
+msgstr ""
+
+msgid "Default (automatic)"
+msgstr ""
+
+msgid "Not running"
+msgstr ""
+
+msgid "Not set here (keep the setting of the node)"
+msgstr ""
+
+msgid "Partly applied:"
+msgstr ""
+
+msgid "Power"
+msgstr ""
+
+msgid "Saved"
+msgstr ""
+
+msgid "Saved and applied to this unit"
+msgstr ""
+
+msgid "Saved. The node is offline and takes it over when it is back"
+msgstr ""
+
+msgid "Saved. The node takes it over with the next Wi-Fi profile"
+msgstr ""
+
+msgid "Sent to the node"
+msgstr ""
+
+msgid "Set to: %s — not applied yet"
+msgstr ""
+
+msgid "Set to: %s — not applied yet: %s"
+msgstr ""
+
+msgid "Set to: %s — not applied: %s"
+msgstr ""
+
+msgid "Set to: %s — not confirmed by the node"
+msgstr ""
+
+msgid "Starting or waiting for the radar check"
+msgstr ""
+
+msgid "The Wi-Fi of this unit is not managed here: it is an agent, or a wired-only controller."
+msgstr ""
+
+msgid "The firmware of this node is too old to take radio settings from here. Upgrade the node first."
+msgstr ""
+
+msgid "This device does not take radio settings from the controller."
+msgstr ""
+
+msgid "This radio is switched off on the node itself; switch it on there."
+msgstr ""
+
+msgid "To set the radios of this slave, first switch on “allow_mf_set” (allow changes of the slave settings) on the Stock FTTR Slaves page. If it is on already, the slave firmware has no such interface."
+msgstr ""
+
+msgid "not linked to an ONU: the node did not report its serial number"
+msgstr ""
+
+msgid "the channel is not possible on this radio"
+msgstr ""
+
+msgid "the node could not save it"
+msgstr ""
+
+msgid "the node has no such radio"
+msgstr ""
+
+msgid "the node refused it"
+msgstr ""
+
+msgid "the radio carries the wireless backhaul"
+msgstr ""
+
+msgid "the radio has not reported its channels"
+msgstr ""
+
+msgid "the width is not possible on this radio"
+msgstr ""
+
+msgid "Radio Settings Refused"
+msgstr ""
+
+msgid "Settings Not Applied"
+msgstr ""
+
+msgid "Wi-Fi Bands"
+msgstr ""
+
+msgid "Applies to this unit and all nodes. To switch a band off on one node only, use the Nodes page."
+msgstr ""
+
+msgid "This band is switched off for all nodes in Quick Setup."
 msgstr ""

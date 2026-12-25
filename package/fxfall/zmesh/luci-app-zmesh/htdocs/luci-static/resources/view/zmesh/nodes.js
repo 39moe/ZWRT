@@ -10,7 +10,7 @@
 function normBandKey(r) {
 	if (r && r.subband === '5gh')
 		return '5gh';
-	var raw = String((r && r.band) || '2g').toLowerCase();
+	var raw = String((r && r.band) || '').toLowerCase();
 	if (raw === '2.4g' || raw === '2g')
 		return '2g';
 	if (raw === '5g')
@@ -18,6 +18,176 @@ function normBandKey(r) {
 	if (raw === '6g')
 		return '6g';
 	return raw;
+}
+
+function bandLabel(r) {
+	var b = normBandKey(r);
+	return (b === '5gh') ? _('5G High') : (b === '2g' ? '2.4G' : b.toUpperCase());
+}
+
+function nz(v) {
+	return v !== null && v !== undefined && v !== '';
+}
+
+/* What the radio does now; a value the node did not report is "-" */
+function liveText(r) {
+	if (r.disabled)
+		return _('Disabled');
+	if (r.starting)
+		return _('Starting or waiting for the radar check');
+	if (r.up === false)
+		return _('Not running');
+	var pwr = r.txpower_label ? _(r.txpower_label) : (nz(r.txpower) ? (r.txpower + ' dBm') : '-');
+	return 'CH ' + (r.channel || '-') + ' · ' + (r.htmode || (r.bw_mhz ? (r.bw_mhz + ' MHz') : '-')) + ' · ' + pwr +
+		(nz(r.chan_util_pct) ? (' · ' + _('Load') + ' ' + r.chan_util_pct + '%') : '');
+}
+
+var LEVEL_NAMES = { high: 'High', middle: 'Medium', low: 'Low' };
+
+function levelText(lv) {
+	return LEVEL_NAMES[lv] ? _(LEVEL_NAMES[lv]) : (lv + '%');
+}
+
+/* The settings stored for the radio, '' when there are none or they are in effect */
+function wishText(r) {
+	var q = r.requested || {};
+	var parts = [];
+	var width = String(q.htmode || '').match(/(\d+)$/);
+	/* Without a state from the node: show what differs from the live values */
+	var all = (r.cfg_state === 'pending' || r.cfg_state === 'rejected');
+	if (r.cfg_state === 'applied')
+		return '';
+	if (q.channel && (all || (q.channel !== 'auto' && String(r.channel) !== q.channel)))
+		parts.push(q.channel === 'auto' ? _('Auto Optimal (Auto)') : ('CH ' + q.channel));
+	if (q.htmode && (all || !width || Number(width[1]) !== Number(r.bw_mhz)))
+		parts.push(q.htmode);
+	if (q.txpower && (all || Number(r.txpower) !== q.txpower))
+		parts.push(q.txpower + ' dBm');
+	else if (!q.txpower && q.power_level && (all || String(r.power_level || '') !== q.power_level))
+		parts.push(_('Power') + ' ' + levelText(q.power_level));
+	if (q.disabled && (all || !r.disabled))
+		parts.push(_('Disabled'));
+	var txt = parts.join(' · ');
+	if (r.cfg_state === 'rejected') {
+		var why = {
+			channel: _('the channel is not possible on this radio'),
+			mode: _('the width is not possible on this radio'),
+			backhaul: _('the radio carries the wireless backhaul'),
+			write: _('the node could not save it'),
+			noradio: _('the node has no such radio')
+		}[r.cfg_error] || _('the node refused it');
+		return _('Set to: %s — not applied: %s').format(txt || '-', why);
+	}
+	if (!txt)
+		return '';
+	if (r.cfg_state === 'pending' && r.cfg_error === 'caps')
+		return _('Set to: %s — not applied yet: %s').format(txt, _('the radio has not reported its channels'));
+	return (r.cfg_state === 'pending' ? _('Set to: %s — not applied yet') : _('Set to: %s — not confirmed by the node')).format(txt);
+}
+
+/* Why the radios of a node cannot be set from here, '' when they can */
+function radioBlockReason(node, isLocal) {
+	if ((node.capabilities || {}).radio_cfg)
+		return '';
+	if (isLocal)
+		return _('The Wi-Fi of this unit is not managed here: it is an agent, or a wired-only controller.');
+	if (node.proto === 'zte-1905')
+		return _('To set the radios of this slave, first switch on “allow_mf_set” (allow changes of the slave settings) on the Stock FTTR Slaves page. If it is on already, the slave firmware has no such interface.');
+	if (node.proto === 'zmesh-ext')
+		return _('The firmware of this node is too old to take radio settings from here. Upgrade the node first.');
+	return _('This device does not take radio settings from the controller.');
+}
+
+/* Is there a block of this width with this primary channel? As chan_width_ok() in luci.zmesh */
+function channelFits(band, ch, htmode) {
+	var n = Number(ch), m = String(htmode || '').match(/(\d+)$/), w = m ? Number(m[1]) : 0;
+	if (!n || w <= 20)
+		return true;
+	if (band === '2g')
+		return n !== 14 && w <= 40;
+	if (band === '6g')
+		return (w === 40) ? n <= 229 : n <= 221;
+	if (w <= 80)
+		return n < 165;
+	return w === 160 && (n <= 64 || (n >= 100 && n <= 128));
+}
+
+/* Power level and/or dBm of one radio, as the protocol takes it */
+function powerControls(node, r, curOv, k) {
+	var isTp = (node.proto === 'tplink-easymesh');
+	var isStock = (node.proto === 'zte-1905');
+	var cur = curOv[k + '_power_level'] || '';
+	var opts = isStock ? [ '100', '80', '60', '40', '20' ] : [ 'high', 'middle', 'low' ];
+	/* Stored by an older version */
+	if (isStock && LEVEL_NAMES[cur])
+		opts.push(cur);
+	var names = {
+		high: _('High (Max Coverage)'),
+		middle: _('Medium (Balanced)'),
+		low: _('Low (Reduce Overlap for Roaming)')
+	};
+	var lv = E('select', { 'class': 'zmesh-select' }, [
+		E('option', { 'value': '', 'selected': !cur ? 'selected' : null },
+			(isTp || isStock) ? _('Default (Device High TX Power)') : _('Not set here (keep the setting of the node)'))
+	].concat(opts.map(function(o) {
+		return E('option', { 'value': o, 'selected': cur === o ? 'selected' : null }, [ names[o] || (o + '%') ]);
+	})));
+	/* The uci of an OpenWrt node only knows dBm */
+	var rows = (node.proto === 'owrt-ubus') ? [] :
+		[ E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('TX Power Level')), lv ]) ];
+	var dbm = null;
+	if (!isTp && !isStock) {
+		dbm = E('input', {
+			'class': 'zmesh-input',
+			'type': 'number',
+			'min': '1',
+			'max': '30',
+			'value': curOv[k + '_txpower'] ? String(curOv[k + '_txpower']) : '',
+			'placeholder': _('Optional; takes precedence if specified (1~30 dBm)')
+		});
+		lv.addEventListener('change', function() {
+			if (lv.value)
+				dbm.value = '';
+		});
+		dbm.addEventListener('input', function() {
+			if (dbm.value)
+				lv.value = '';
+		});
+		rows.push(E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Custom TX Power (dBm)')), dbm ]));
+	}
+	return {
+		rows: rows,
+		fill: function(payload) {
+			payload[k + '_power_level'] = lv.value;
+			if (dbm)
+				payload[k + '_txpower'] = dbm.value.trim();
+		}
+	};
+}
+
+function radioHead(r) {
+	var wish = wishText(r);
+	return [
+		E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;gap:8px;' }, [
+			E('strong', {}, [ bandLabel(r) + (' ' + _('Band')) ]),
+			E('span', { 'class': 'zmesh-sub' }, [ (_('Current:') + ' ') + liveText(r) ])
+		]),
+		wish ? E('div', { 'class': 'zmesh-sub' }, [ wish ]) : ''
+	];
+}
+
+/* Tell what really happened to saved radio settings */
+function notifySaved(res) {
+	if (res && res.warning) {
+		ui.addTimeLimitedNotification(null, E('p', {}, [ _('Partly applied:') + ' ' + String(res.warning) ]), 10000, 'warning');
+		return;
+	}
+	var msg = (res && res.local) ? _('Saved and applied to this unit') :
+		((res && res.queued) ? ((res.online === false) ?
+			_('Saved. The node is offline and takes it over when it is back') :
+			_('Saved. The node takes it over with the next Wi-Fi profile')) :
+			((res && res.remote_dispatched) ? _('Sent to the node') : _('Saved')));
+	ui.addTimeLimitedNotification(null, E('p', {}, msg), 5000, 'notice');
 }
 
 return view.extend({
@@ -38,52 +208,15 @@ return view.extend({
 	openSignalPowerModal: function(node, ov, container) {
 		var self = this;
 		var curOv = ov || {};
-		var isTp = (node.proto === 'tplink-easymesh');
-		var radios = Array.isArray(node.radios) ? node.radios : [];
+		var radios = (Array.isArray(node.radios) ? node.radios : []).filter(normBandKey);
 		if (!radios.length)
 			return;
 
-		var bandControls = {};
+		var controls = [];
 		var radioBlocks = radios.map(function(r) {
-			var b = normBandKey(r);
-			var k = 'band_' + b;
-			var bandLabel = (b === '5gh') ? _('5G High') : ((r.subband === '5gl') ? _('5G Low') : (b === '2g' ? '2.4G' : b.toUpperCase()));
-			var curLevel = curOv[k + '_power_level'] || (isTp ? (r.power_level || '') : '');
-			var curDbm = (!isTp && curOv[k + '_txpower']) ? String(curOv[k + '_txpower']) : '';
-			var livePwr = r.txpower_label ? r.txpower_label : ((r.txpower && Number(r.txpower) > 0) ? (r.txpower + ' dBm') : _('Auto'));
-
-			var lvSel = E('select', { 'class': 'zmesh-select' }, [
-				E('option', { 'value': '', 'selected': !curLevel ? 'selected' : null }, isTp ? _('Default (Device High TX Power)') : _('Default (Follow Auto)')),
-				E('option', { 'value': 'high', 'selected': curLevel === 'high' ? 'selected' : null }, _('High (Max Coverage)')),
-				E('option', { 'value': 'middle', 'selected': curLevel === 'middle' ? 'selected' : null }, _('Medium (Balanced)')),
-				E('option', { 'value': 'low', 'selected': curLevel === 'low' ? 'selected' : null }, _('Low (Reduce Overlap for Roaming)'))
-			]);
-
-			var dbmIn = null;
-			if (!isTp) {
-				dbmIn = E('input', {
-					'class': 'zmesh-input',
-					'type': 'number',
-					'min': '1',
-					'max': '30',
-					'value': curDbm,
-					'placeholder': _('Optional; takes precedence if specified (1~30 dBm)')
-				});
-				lvSel.addEventListener('change', function() {
-					if (lvSel.value && dbmIn.value)
-						dbmIn.value = '';
-				});
-			}
-
-			bandControls[k] = { lv: lvSel, dbm: dbmIn };
-			return E('div', { 'class': 'zmesh-node-card', 'style': 'margin-top:8px;' }, [
-				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;gap:8px;' }, [
-					E('strong', {}, [ bandLabel + (' ' + _('Band')) ]),
-					E('span', { 'class': 'zmesh-sub' }, [ (_('Current:') + ' ') + livePwr + (r.channel ? ((' ' + _('· Ch') + ' ') + r.channel) : '') ])
-				]),
-				E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('TX Power Level')), lvSel ]),
-				dbmIn ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Custom TX Power (dBm)')), dbmIn ]) : ''
-			]);
+			var pc = powerControls(node, r, curOv, 'band_' + normBandKey(r));
+			controls.push(pc);
+			return E('div', { 'class': 'zmesh-node-card', 'style': 'margin-top:8px;' }, radioHead(r).concat(pc.rows));
 		});
 
 		var errEl = E('div', { 'class': 'alert-message danger', 'style': 'display:none;margin-bottom:10px;' });
@@ -97,10 +230,7 @@ return view.extend({
 					node_id: node.node_id,
 					power_only: true
 				};
-				Object.keys(bandControls).forEach(function(k) {
-					payload[k + '_power_level'] = bandControls[k].lv.value;
-					payload[k + '_txpower'] = bandControls[k].dbm ? bandControls[k].dbm.value.trim() : '';
-				});
+				controls.forEach(function(pc) { pc.fill(payload); });
 				cancelBtn.setAttribute('disabled', 'disabled');
 				saveBtn.setAttribute('disabled', 'disabled');
 				saveBtn.classList.add('spinning');
@@ -114,7 +244,7 @@ return view.extend({
 						return;
 					}
 					ui.hideModal();
-					ui.addTimeLimitedNotification(null, E('p', {}, _('TX power settings dispatched')), 3000, 'notice');
+					notifySaved(res);
 					self.reloadView(container);
 					window.setTimeout(function() {
 						if (container && container.isConnected)
@@ -144,14 +274,14 @@ return view.extend({
 		], 'cbi-modal', 'zmesh-modal-sm');
 	},
 
-	openNodeEditor: function(node, ov, container) {
+	openNodeEditor: function(node, ov, container, isLocal) {
 		var self = this;
 		var curOv = ov || {};
 		var is1905 = (node.proto === 'zte-1905' || node.proto === 'tplink-easymesh' || node.proto === 'easymesh');
-		var isTp = (node.proto === 'tplink-easymesh');
 		var isExtAp = (node.proto === 'ext-ap');
-		var radios = Array.isArray(node.radios) ? node.radios : [];
-		var aliasOnly = !!(isExtAp || !radios.length);
+		var radios = (Array.isArray(node.radios) ? node.radios : []).filter(normBandKey);
+		var blocked = (isExtAp || !radios.length) ? '' : radioBlockReason(node, isLocal);
+		var aliasOnly = !!(isExtAp || !radios.length || blocked);
 
 		var aliasIn = E('input', {
 			'class': 'zmesh-input',
@@ -160,63 +290,81 @@ return view.extend({
 			'placeholder': (_('Default:') + ' ') + (node.alias || node.hostname || node.node_id) + _('(leave empty to restore default)')
 		});
 		var ssidOvIn = E('input', { 'class': 'zmesh-input', 'value': curOv.ssid_override || '', 'placeholder': _('Leave empty to follow mesh-wide main SSID') });
-		var bandControls = {};
+		var controls = [];
 
-		var radioBlocks = aliasOnly ? [] : radios.map(function(r) {
+		var radioBlocks = radios.map(function(r) {
 			var b = normBandKey(r);
 			var k = 'band_' + b;
-			var bandLabel = (b === '5gh') ? _('5G-HIGH (High Band)') : ((r.subband === '5gl') ? _('5G-LOW (Low Band)') : b.toUpperCase());
-			var disChk = E('input', { 'type': 'checkbox', 'checked': (curOv[k + '_disabled'] === '1' || r.disabled) ? 'checked' : null });
+			var card = radioHead(r);
+			if (blocked)
+				return E('div', { 'class': 'zmesh-node-card', 'style': 'margin-top:8px;' }, card);
 
-			var curChOv = curOv[k + '_channel'] || '';
-			var chOpts = [
-				E('option', { 'value': '', 'selected': !curChOv ? 'selected' : null }, [ _('Follow Global / Keep Current (') + (r.channel || 'auto') + ')' ])
-			];
-			var seenCh = {};
-			(r.supported_channels || [ 'auto' ]).forEach(function(ch) {
-				var cs = String(ch);
-				if (seenCh[cs])
-					return;
-				seenCh[cs] = true;
-				chOpts.push(E('option', { 'value': cs, 'selected': String(curChOv) === cs ? 'selected' : null },
-					[ cs === 'auto' ? _('Auto Optimal (Auto)') : ((_('Channel') + ' ') + cs) ]));
+			/* This unit and ZMesh agents get the settings as a wish; others are switched directly */
+			var declarative = !!(isLocal || node.proto === 'zmesh-ext');
+			var storedOff = (curOv[k + '_disabled'] === '1');
+			var disChk = (is1905 || r.mesh_off) ? null : E('input', { 'type': 'checkbox',
+				'checked': (storedOff || (!declarative && r.disabled)) ? 'checked' : null });
+
+			/* Taking a setting off a device that is switched directly means its default */
+			var noneText = function(cur) {
+				return (!declarative && cur) ? _('Default (automatic)') : _('Not set here (keep the setting of the node)');
+			};
+			var curCh = String(curOv[k + '_channel'] || '');
+			var chans = (r.supported_channels || [ 'auto' ]).map(String);
+			if (curCh && chans.indexOf(curCh) < 0)
+				chans.push(curCh);
+			var chSel = E('select', { 'class': 'zmesh-select' }, [
+				E('option', { 'value': '', 'selected': !curCh ? 'selected' : null }, noneText(curCh))
+			].concat(chans.map(function(cs) {
+				return E('option', { 'value': cs, 'selected': curCh === cs ? 'selected' : null },
+					[ cs === 'auto' ? _('Auto Optimal (Auto)') : ((_('Channel') + ' ') + cs) ]);
+			})));
+
+			var curHt = String(curOv[k + '_htmode'] || '');
+			var modes = (r.supported_htmodes || []).filter(function(ht) { return ht && !(declarative && ht === 'auto'); });
+			if (curHt && curHt !== 'auto' && modes.indexOf(curHt) < 0)
+				modes.push(curHt);
+			var htSel = E('select', { 'class': 'zmesh-select' });
+			var fillModes = function(sel) {
+				dom.content(htSel, [
+					E('option', { 'value': '', 'selected': !sel ? 'selected' : null }, noneText(curHt))
+				].concat(modes.filter(function(ht) {
+					return channelFits(b, chSel.value, ht);
+				}).map(function(ht) {
+					return E('option', { 'value': ht, 'selected': sel === ht ? 'selected' : null },
+						[ ht === 'auto' ? _('Auto Bandwidth (Auto)') : ht ]);
+				})));
+			};
+			fillModes(curHt);
+			chSel.addEventListener('change', function() {
+				fillModes(channelFits(b, chSel.value, htSel.value) ? htSel.value : '');
 			});
-			var chSel = E('select', { 'class': 'zmesh-select' }, chOpts);
 
-			var curHtOv = curOv[k + '_htmode'] || '';
-			var htOpts = [
-				E('option', { 'value': '', 'selected': !curHtOv ? 'selected' : null }, [ _('Follow Global / Keep Current (') + (r.htmode || 'HE80') + ')' ])
-			];
-			(r.supported_htmodes || [ r.htmode ]).forEach(function(ht) {
-				if (!ht)
-					return;
-				htOpts.push(E('option', { 'value': ht, 'selected': curHtOv === ht ? 'selected' : null },
-					[ ht === 'auto' ? _('Auto Bandwidth (Auto)') : ht ]));
+			var pc = powerControls(node, r, curOv, k);
+			var biIn = isLocal ? E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '40', 'max': '1000', 'value': curOv[k + '_beacon_int'] ? String(curOv[k + '_beacon_int']) : '', 'placeholder': _('Leave empty to follow global (default 100 ms)') }) : null;
+
+			controls.push({
+				fill: function(payload) {
+					if (disChk)
+						payload[k + '_disabled'] = disChk.checked;
+					payload[k + '_channel'] = chSel.value;
+					payload[k + '_htmode'] = htSel.value;
+					pc.fill(payload);
+					if (biIn)
+						payload[k + '_beacon_int'] = biIn.value.trim();
+				}
 			});
-			var htSel = E('select', { 'class': 'zmesh-select' }, htOpts);
-
-			var pwrDefTxt = r.txpower_label ? r.txpower_label : ((r.txpower && Number(r.txpower) > 0) ? (r.txpower + ' dBm') : _('Auto Power'));
-			var curLv = curOv[k + '_power_level'] || (isTp ? (r.power_level || '') : '');
-			var pwrLvSel = isTp ? E('select', { 'class': 'zmesh-select' }, [
-				E('option', { 'value': '', 'selected': !curLv ? 'selected' : null }, [ _('Default (') + pwrDefTxt + ')' ]),
-				E('option', { 'value': 'high', 'selected': curLv === 'high' ? 'selected' : null }, _('High (Max Coverage)')),
-				E('option', { 'value': 'middle', 'selected': curLv === 'middle' ? 'selected' : null }, _('Medium')),
-				E('option', { 'value': 'low', 'selected': curLv === 'low' ? 'selected' : null }, _('Low (Reduce Overlap)'))
-			]) : null;
-			var pwrIn = !isTp ? E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '1', 'max': '30', 'value': curOv[k + '_txpower'] ? String(curOv[k + '_txpower']) : '', 'placeholder': _('Leave empty for default (') + pwrDefTxt + ')' }) : null;
-			var biIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '40', 'max': '1000', 'value': curOv[k + '_beacon_int'] ? String(curOv[k + '_beacon_int']) : '', 'placeholder': _('Leave empty to follow global (default 100 ms)') });
-
-			bandControls[k] = { dis: disChk, ch: chSel, ht: htSel, pwr: pwrIn, lv: pwrLvSel, bi: biIn };
-			return E('div', { 'class': 'zmesh-node-card', 'style': 'margin-top:8px;' }, [
-				E('strong', {}, [ bandLabel + (' ' + _('Band')) ]),
-				!is1905 ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Disable Radio Band')), disChk ]) : '',
+			return E('div', { 'class': 'zmesh-node-card', 'style': 'margin-top:8px;' }, card.concat([
+				disChk ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Disable Radio Band')), disChk ]) : '',
+				(r.mesh_off && !is1905) ? E('div', { 'class': 'zmesh-sub' },
+					_('This band is switched off for all nodes in Quick Setup.')) : '',
+				(declarative && r.disabled && !storedOff && !r.mesh_off) ? E('div', { 'class': 'zmesh-sub' },
+					_('This radio is switched off on the node itself; switch it on there.')) : '',
 				E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel')), chSel ]),
-				(!is1905 || isTp || node.proto === 'zte-1905') ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel Width')), htSel ]) : '',
-				isTp
-					? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Signal Strength')), pwrLvSel ])
-					: E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('TX Power (1~30 dBm)')), pwrIn ]),
-				!is1905 ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Beacon Interval (40~1000 ms)')), biIn ]) : ''
-			]);
+				E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel Width')), htSel ])
+			], pc.rows, [
+				biIn ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Beacon Interval (40~1000 ms)')), biIn ]) : ''
+			]));
 		});
 
 		var errEl = E('div', { 'class': 'alert-message danger', 'style': 'display:none;margin-bottom:10px;' });
@@ -231,19 +379,9 @@ return view.extend({
 					alias_only: aliasOnly
 				};
 				if (!aliasOnly) {
-					payload.ssid_override = ssidOvIn.value;
-					Object.keys(bandControls).forEach(function(k) {
-						payload[k + '_disabled'] = bandControls[k].dis.checked;
-						payload[k + '_channel'] = bandControls[k].ch.value;
-						payload[k + '_htmode'] = bandControls[k].ht.value;
-						if (bandControls[k].lv) {
-							payload[k + '_power_level'] = bandControls[k].lv.value;
-							payload[k + '_txpower'] = '';
-						} else if (bandControls[k].pwr) {
-							payload[k + '_txpower'] = bandControls[k].pwr.value.trim();
-						}
-						payload[k + '_beacon_int'] = bandControls[k].bi.value.trim();
-					});
+					if (isLocal)
+						payload.ssid_override = ssidOvIn.value;
+					controls.forEach(function(c) { c.fill(payload); });
 				}
 				saveModalBtn.setAttribute('disabled', 'disabled');
 				api.saveNodeOverride(payload).then(function(res) {
@@ -254,7 +392,10 @@ return view.extend({
 						return;
 					}
 					ui.hideModal();
-					ui.addTimeLimitedNotification(null, E('p', {}, aliasOnly ? _('Node room alias saved') : _('Node settings saved and synced')), 3000, 'notice');
+					if (aliasOnly)
+						ui.addTimeLimitedNotification(null, E('p', {}, _('Node room alias saved')), 3000, 'notice');
+					else
+						notifySaved(res);
 					self.reloadView(container);
 				}).catch(function(err) {
 					saveModalBtn.removeAttribute('disabled');
@@ -274,13 +415,14 @@ return view.extend({
 						E('label', {}, _('Node Name / Location Alias')),
 						aliasIn
 					]),
-					(!is1905 && !isExtAp) ? E('div', { 'class': 'zmesh-row' }, [
+					(isLocal && !aliasOnly) ? E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Per-Node SSID (leave empty for main SSID)')),
 						ssidOvIn
 					]) : ''
 				]),
 				isExtAp ? E('div', { 'class': 'zmesh-sub', 'style': 'margin-top:8px;' },
 					_('Note: This node is connected as a third-party wired AP. Configure the same Wi-Fi SSID and passphrase in its stock Web UI to enable roaming.')) : '',
+				blocked ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn', 'style': 'margin-top:8px;' }, [ E('span', {}, blocked) ]) : '',
 				E('div', {}, radioBlocks),
 				E('div', { 'class': 'button-row' }, [
 					E('button', { 'type': 'button', 'class': 'btn cbi-button-neutral zmesh-btn', 'click': ui.hideModal }, _('Cancel')),
@@ -518,7 +660,10 @@ return view.extend({
 				ui.addTimeLimitedNotification(null, E('p', {}, [ String(r.error || _('%s failed').format(label)) ]), 4000, 'danger');
 				return r;
 			}
-			ui.addTimeLimitedNotification(null, E('p', {}, [ (_('Executed:') + ' ') + label ]), 2500, 'notice');
+			if (r && r.warning)
+				ui.addTimeLimitedNotification(null, E('p', {}, [ String(r.warning) ]), 8000, 'warning');
+			else
+				ui.addTimeLimitedNotification(null, E('p', {}, [ (_('Executed:') + ' ') + label ]), 2500, 'notice');
 			self.reloadView(container);
 			return r;
 		});
@@ -565,8 +710,13 @@ return view.extend({
 			} else if (isUbusUnauth) {
 				badges.push(api.pill('warn', _('ubus Auth Required')));
 			} else {
-				var txTone = n.blocked ? 'err' : (!isOnline ? 'muted' : (n.tx_status === 'rolled_back' ? 'warn' : 'ok'));
-				var txText = n.blocked ? _('Isolated') : (!isOnline ? _('Offline') : (n.tx_status === 'rolled_back' ? _('Config Rolled Back') : (n.tx_status === 'applying' ? _('Syncing...') : _('Synced'))));
+				var txWarn = {
+					rolled_back: _('Config Rolled Back'),
+					radio_failed: _('Radio Settings Refused'),
+					apply_failed: _('Settings Not Applied')
+				}[n.tx_status];
+				var txTone = n.blocked ? 'err' : (!isOnline ? 'muted' : (txWarn ? 'warn' : 'ok'));
+				var txText = n.blocked ? _('Isolated') : (!isOnline ? _('Offline') : (txWarn || ((n.tx_status === 'applying' || n.tx_status === 'radio_pending') ? _('Syncing...') : _('Synced'))));
 				badges.push(api.pill(txTone, txText));
 			}
 
@@ -579,12 +729,13 @@ return view.extend({
 			} else {
 				detailLine = (n.radios || []).map(function(r) {
 					var bKey = normBandKey(r);
-					var bTag = (bKey === '5gh') ? '5G-H' : ((r.subband === '5gl') ? '5G-L' : (bKey === '2g' ? '2.4G' : bKey.toUpperCase()));
-					var utilStr = (r.chan_util_pct && Number(r.chan_util_pct) > 0) ? (' · ' + _('Load') + ' ' + r.chan_util_pct + '%') : '';
-					var pwrStr = r.txpower_label ? _(r.txpower_label) : ((r.txpower && Number(r.txpower) > 0) ? (r.txpower + 'dBm') : _('Auto Power'));
-					return bTag + ': ' + (r.disabled ? _('Disabled') : ('CH ' + r.channel + ' · ' + r.htmode + ' · ' + pwrStr + utilStr));
+					return ((bKey === '5gh') ? '5G-H' : (bKey === '2g' ? '2.4G' : (bKey.toUpperCase() || '?'))) + ': ' + liveText(r);
 				}).join('  |  ') || _('Waiting for wireless radio capability report...');
 			}
+			var wishLines = (n.radios || []).map(function(r) {
+				var w = wishText(r);
+				return w ? E('div', { 'class': 'zmesh-sub' }, [ bandLabel(r) + ': ' + w ]) : null;
+			}).filter(Boolean);
 
 			var caps = n.capabilities || {};
 			var canLed = (caps.led !== undefined) ? !!caps.led : (!isExtAp && !isTpEasyMesh);
@@ -605,11 +756,13 @@ return view.extend({
 				if (n.distance_m !== undefined && n.distance_m !== null)
 					parts.push(Number(n.distance_m).toFixed(1) + ' m');
 				fttrMetaLine = parts.join(' · ');
+			} else if (n.fttr_unmatched) {
+				fttrMetaLine = _('FTTR Optical') + ' · ' + _('not linked to an ONU: the node did not report its serial number');
 			}
 
 			var actions = [];
 			if (isExtAp) {
-				actions.push(E('button', { 'type': 'button', 'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-primary', 'click': function() { self.openNodeEditor(n, overrides[nidKey], container); } }, _('Edit Alias')));
+				actions.push(E('button', { 'type': 'button', 'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-primary', 'click': function() { self.openNodeEditor(n, overrides[nidKey], container, isLocal); } }, _('Edit Alias')));
 				if (nodeAdminUrl)
 					actions.push(E('a', { 'class': 'zmesh-btn zmesh-btn-sm', 'href': nodeAdminUrl, 'target': '_blank', 'rel': 'noopener' }, _('Open Web UI')));
 				if (!isLocal) {
@@ -652,9 +805,9 @@ return view.extend({
 				actions.push(E('button', {
 					'type': 'button',
 					'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-primary',
-					'click': function() { self.openNodeEditor(n, overrides[nidKey], container); }
+					'click': function() { self.openNodeEditor(n, overrides[nidKey], container, isLocal); }
 				}, _('Node Settings')));
-				if (n.role !== 'master' && Array.isArray(n.radios) && n.radios.length > 0) {
+				if (caps.radio_cfg && Array.isArray(n.radios) && n.radios.length > 0) {
 					actions.push(E('button', {
 						'type': 'button',
 						'class': 'zmesh-btn zmesh-btn-sm',
@@ -696,19 +849,21 @@ return view.extend({
 							'href': L.url('admin/network/zte-fttr')
 						}, _('Optical Details')));
 					}
-					actions.push(E('button', {
-						'type': 'button',
-						'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-danger',
-						'click': function() {
-							var isOn = (n.online !== false);
-							var tip = isOn ?
-								(_('Confirm removing node [') + dispName + _('] and its pairing and radio settings records?')) :
-								(_('Confirm removing offline node [') + dispName + _('] configuration records?'));
-							api.confirmModal(_('Delete Node'), tip, _('Delete Node'), function() {
-								return self.sendNodeCmd(n, 'remove_node', (_('Delete Node') + ' ') + dispName, container);
-							});
-						}
-					}, _('Delete Node')));
+					/* An ONU without an agent comes from the optical list */
+					if (!n.is_fttr_onu)
+						actions.push(E('button', {
+							'type': 'button',
+							'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-danger',
+							'click': function() {
+								var isOn = (n.online !== false);
+								var tip = isOn ?
+									(_('Confirm removing node [') + dispName + _('] and its pairing and radio settings records?')) :
+									(_('Confirm removing offline node [') + dispName + _('] configuration records?'));
+								api.confirmModal(_('Delete Node'), tip, _('Delete Node'), function() {
+									return self.sendNodeCmd(n, 'remove_node', (_('Delete Node') + ' ') + dispName, container);
+								});
+							}
+						}, _('Delete Node')));
 				}
 			}
 
@@ -729,6 +884,7 @@ return view.extend({
 				portStrip,
 				fttrMetaLine ? E('div', { 'class': 'zmesh-sub', 'style': 'font-family:var(--zmesh-mono);' }, [ String(fttrMetaLine) ]) : '',
 				E('div', { 'style': 'font-size:12.2px;font-family:var(--zmesh-mono);' }, [ String(detailLine) ]),
+				E('div', {}, wishLines),
 				E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;' }, actions)
 			]);
 		});
