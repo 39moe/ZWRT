@@ -437,7 +437,7 @@ has_symmetric_10g_optics() {
 	if [ -r "$CALIB_STATE" ]; then
 		chip="$(sed -n 's/^calib_chip=//p' "$CALIB_STATE" 2>/dev/null | tr -d ' \t\r' | head -n 1 || true)"
 		case "$chip" in
-			GN28L98*|HN28L99*|UX3362*) return 0 ;;
+			GN28L96*|GN28L98*|HN28L99*|UX3362*) return 0 ;;
 		esac
 	fi
 	return 1

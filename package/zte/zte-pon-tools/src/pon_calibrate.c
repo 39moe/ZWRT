@@ -1438,6 +1438,12 @@ static bool probe_live_bosa_i2c(int bus, int *chip_sel_out, int *mcu_mode_out)
 				    bosa_read(fd, bus, 0x51U, 0x89U, &v, 1U) == 0)
 					mcu = (v & 0x01U) ? 1 : 0;
 			}
+		} else if (memcmp(id, "GN28L96", 7U) == 0) {
+			/* OEM GN28L96.ko::init_module @ 0x29d4..0x2ac8 */
+			sel = 4; /* GN28L96 */
+			if (bosa_select_page(fd, bus, 0x81U, 5000U) == 0 &&
+			    bosa_read(fd, bus, 0x51U, 0x89U, &v, 1U) == 0)
+				mcu = (v & 0x01U) ? 1 : 0;
 		} else if (memcmp(id, "GN28L97", 7U) == 0) {
 			sel = 3; /* GN28L97 */
 			if (bosa_select_page(fd, bus, 0x81U, 5000U) == 0 &&
@@ -1693,6 +1699,43 @@ static void write_calib_state_file(const char *status, const char *chip,
 		fputs(body, stdout);
 }
 
+/*
+ * Align with OEM GN28L96.ko::init_module @ 0x2cb8..0x2ce8:
+ * For EEPROM self-load BOSAs, switch 0x51:0x7f back to the A2 status/DDM page
+ * (0x80 for UX3360/UX3361, 0x00 for Semtech GN28L95/96/97), clear Soft_TX_DIS
+ * (0x51:0x6e BIT(6)) if asserted and wait settle, then read 0x51:0x60..0x69
+ * and persist calib_status=already_calibrated (calib_format=eeprom).
+ */
+static void finish_eeprom_selfload_bosa(int bus, int chip_sel,
+					const char *chip_name,
+					const char *part_idx,
+					const char *part_name,
+					const char *src_disp,
+					const char *req_mode,
+					const uint8_t apd_head[4],
+					uint8_t a2_60[10])
+{
+	uint8_t a2_page = (chip_sel == 0 || chip_sel == 2) ? 0x80U : 0x00U;
+	int efd = bosa_i2c_open(bus);
+
+	if (efd >= 0) {
+		uint8_t reg6e = 0;
+
+		(void)bosa_select_page(efd, bus, a2_page, 5000U);
+		if (bosa_read(efd, bus, 0x51U, 0x6eU, &reg6e, 1U) == 0 &&
+		    (reg6e & 0x40U) != 0U) {
+			(void)bosa_write_delay(efd, bus, 0x51U, 0x6eU,
+					       (uint8_t)(reg6e & ~0x40U),
+					       5000U, NULL);
+		}
+		(void)bosa_read(efd, bus, 0x51U, 0x60U, a2_60, 10U);
+		bosa_i2c_close(efd);
+	}
+	write_calib_state_file("already_calibrated", chip_name, "eeprom",
+			       part_idx, part_name, src_disp, req_mode, false,
+			       bus, 0, apd_head, a2_60, true);
+}
+
 static void mount_all_calib_sources(struct calib_mount mounts[MAX_CALIB_MOUNTS],
 				    size_t *nmnts_out)
 {
@@ -1922,17 +1965,11 @@ int zte_pon_calibrate_main(int argc, char **argv)
 
 		(void)probe_live_bosa_i2c(bus, &live_chip_sel, &live_mcu_mode);
 		if (live_chip_sel >= 0 && live_mcu_mode == 0) {
-			int efd = bosa_i2c_open(bus);
-
-			if (efd >= 0) {
-				(void)bosa_read(efd, bus, 0x51U, 0x60U, a2_60, 10U);
-				bosa_i2c_close(efd);
-			}
-			write_calib_state_file("already_calibrated",
-					       chip_name_from_sel(live_chip_sel),
-					       "eeprom", "none", "none",
-					       "i2c-eeprom", req_mode, false,
-					       bus, 0, apd_head, a2_60, true);
+			finish_eeprom_selfload_bosa(
+				bus, live_chip_sel,
+				chip_name_from_sel(live_chip_sel),
+				"none", "none", "i2c-eeprom",
+				req_mode, apd_head, a2_60);
 			goto out_cleanup;
 		}
 		fprintf(stderr, "zte-pon-calibrate: no valid JFFS2 calibration MTD partition available\n");
@@ -1999,19 +2036,14 @@ int zte_pon_calibrate_main(int argc, char **argv)
 	}
 
 	if (eeprom_chip) {
-		int efd = bosa_i2c_open(bus);
-		if (efd >= 0) {
-			(void)bosa_read(efd, bus, 0x51U, 0x60U, a2_60, 10U);
-			bosa_i2c_close(efd);
-		}
 		int cm = cfg.cfg_mnt_idx >= 0 ? cfg.cfg_mnt_idx : 0;
-		write_calib_state_file("already_calibrated", eeprom_chip, "eeprom",
-				       mounts[cm].part_idx, mounts[cm].part_name,
-				       format_calib_source_display(
-					       cfg.cfg_path[0] ? cfg.cfg_path : mounts[cm].dir,
-					       mounts[cm].dir),
-				       req_mode, false,
-				       bus, 0, apd_head, a2_60, true);
+		finish_eeprom_selfload_bosa(
+			bus, cfg.chip_sel, eeprom_chip,
+			mounts[cm].part_idx, mounts[cm].part_name,
+			format_calib_source_display(
+				cfg.cfg_path[0] ? cfg.cfg_path : mounts[cm].dir,
+				mounts[cm].dir),
+			req_mode, apd_head, a2_60);
 		goto out_cleanup;
 	}
 
@@ -2061,8 +2093,7 @@ int zte_pon_calibrate_main(int argc, char **argv)
 			    !find_gn_ascii_in_mounts(mounts, nmnts, 4, &tgt) &&
 			    !find_gn_ascii_in_mounts(mounts, nmnts, 3, &tgt) &&
 			    !find_gn_ascii_in_mounts(mounts, nmnts, 1, &tgt)) {
-				if (!g_mock_i2c_write)
-					(void)find_bin_in_mounts(mounts, nmnts, want_epon, bin_filt, &tgt);
+				(void)find_bin_in_mounts(mounts, nmnts, want_epon, bin_filt, &tgt);
 			}
 		}
 	}
@@ -2078,17 +2109,11 @@ int zte_pon_calibrate_main(int argc, char **argv)
 			(void)probe_live_bosa_i2c(bus, &live_chip_sel, &live_mcu_mode);
 		}
 		if (live_chip_sel >= 0 && live_mcu_mode == 0) {
-			int efd = bosa_i2c_open(bus);
-			if (efd >= 0) {
-				(void)bosa_read(efd, bus, 0x51U, 0x60U, a2_60, 10U);
-				bosa_i2c_close(efd);
-			}
-			write_calib_state_file("already_calibrated",
-					       chip_name_from_sel(live_chip_sel),
-					       "eeprom", mounts[0].part_idx,
-					       mounts[0].part_name, "i2c-eeprom",
-					       req_mode, false,
-					       bus, 0, apd_head, a2_60, true);
+			finish_eeprom_selfload_bosa(
+				bus, live_chip_sel,
+				chip_name_from_sel(live_chip_sel),
+				mounts[0].part_idx, mounts[0].part_name,
+				"i2c-eeprom", req_mode, apd_head, a2_60);
 			goto out_cleanup;
 		}
 		fprintf(stderr,

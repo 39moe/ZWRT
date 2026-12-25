@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Host unit tests for ZTE ZXHN G100 (ZX279132) PON user-space adaptation:
+ *   - BUG-G100-PON-01: tag 512 17-byte board barcode + tag 2182 12-char GPON SN
+ *   - BUG-G100-PON-02: GN28L96 live I2C probe + EEPROM Soft_TX_DIS clear +
+ *                      1,344 B bob_ux3326.bin safely ignored
+ *
+ * Uses strictly synthetic test vectors (no real device credentials).
+ */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <assert.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "zte_core.h"
+#include "zte_pond.h"
+
+typedef int (*zc_i2c_read_fn)(int bus, uint8_t addr, uint8_t reg,
+			      uint8_t *out, uint16_t len);
+typedef int (*zc_i2c_write_fn)(int bus, uint8_t addr, uint8_t reg, uint8_t val);
+
+void zc_pon_calib_set_i2c_mock(zc_i2c_read_fn rfn, zc_i2c_write_fn wfn);
+
+/* ── Synthetic TAGH0201 builder ─────────────────────────────────────────────── */
+
+struct tag_builder {
+	uint8_t buf[512];
+	size_t len;
+};
+
+static void tb_init(struct tag_builder *tb)
+{
+	memset(tb, 0, sizeof(*tb));
+	memcpy(tb->buf, "TAGH0201", 8);
+	tb->len = 20;
+}
+
+static void tb_add_str(struct tag_builder *tb, uint16_t tag, const char *val)
+{
+	uint16_t vlen = (uint16_t)strlen(val);
+
+	assert(tb->len + 6U + vlen <= sizeof(tb->buf));
+	tb->buf[tb->len + 0] = (uint8_t)(tag & 0xffU);
+	tb->buf[tb->len + 1] = (uint8_t)(tag >> 8);
+	tb->buf[tb->len + 2] = (uint8_t)(vlen & 0xffU);
+	tb->buf[tb->len + 3] = (uint8_t)(vlen >> 8);
+	tb->buf[tb->len + 4] = (uint8_t)(vlen & 0xffU);
+	tb->buf[tb->len + 5] = (uint8_t)(vlen >> 8);
+	memcpy(tb->buf + tb->len + 6, val, vlen);
+	tb->len += 6U + vlen;
+}
+
+static void test_bug_g100_pon_01_paramtag(void)
+{
+	struct tag_builder tb;
+	struct zte_factory_info fi;
+
+	/* Case 1: G100 - tag 512 is 17-char barcode, no 2176/2177, tag 2182 is 12-char GPON SN */
+	tb_init(&tb);
+	tb_add_str(&tb, 512, "01G100TEST0000123");
+	tb_add_str(&tb, 2182, "ZTEG12345678");
+	memset(&fi, 0, sizeof(fi));
+	assert(zte_parse_paramtag_buf(tb.buf, tb.len, &fi) == 0);
+	assert(fi.valid);
+	assert(strcmp(fi.sn, "ZTEG12345678") == 0);
+	assert(strcmp(fi.vendor_id, "ZTEG") == 0);
+	assert(strcmp(fi.vssn, "12345678") == 0);
+
+	/* Case 2: F7005MV3 - tag 512 already holds valid 12-char GPON SN; tag 2182 must NOT overwrite */
+	tb_init(&tb);
+	tb_add_str(&tb, 512, "ZTEG11223344");
+	tb_add_str(&tb, 2182, "ZTEG99887766");
+	memset(&fi, 0, sizeof(fi));
+	assert(zte_parse_paramtag_buf(tb.buf, tb.len, &fi) == 0);
+	assert(fi.valid);
+	assert(strcmp(fi.sn, "ZTEG11223344") == 0);
+	assert(strcmp(fi.vendor_id, "ZTEG") == 0);
+	assert(strcmp(fi.vssn, "11223344") == 0);
+
+	/* Case 3: G7615 CU - tag 512 is barcode, valid 2176+2177 must keep priority over tag 2182 */
+	tb_init(&tb);
+	tb_add_str(&tb, 512, "01G100TEST0000123");
+	tb_add_str(&tb, 2176, "ZTEG");
+	tb_add_str(&tb, 2177, "AABBCCDD");
+	tb_add_str(&tb, 2182, "ZTEG99887766");
+	memset(&fi, 0, sizeof(fi));
+	assert(zte_parse_paramtag_buf(tb.buf, tb.len, &fi) == 0);
+	assert(fi.valid);
+	assert(strcmp(fi.sn, "ZTEGAABBCCDD") == 0);
+	assert(strcmp(fi.vendor_id, "ZTEG") == 0);
+	assert(strcmp(fi.vssn, "AABBCCDD") == 0);
+}
+
+/* ── Mock GN28L96 EEPROM I2C state ─────────────────────────────────────────── */
+
+static struct {
+	uint8_t page;
+	uint8_t reg6e;
+	uint8_t a2_60[10];
+	int reg6e_writes;
+	uint8_t reg6e_write_page;
+	uint8_t reg6e_written_val;
+} g_bosa;
+
+static void mock_bosa_reset(void)
+{
+	static const uint8_t sample_a2[10] = {
+		0x21, 0x00, 0x80, 0xe8, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66
+	};
+
+	memset(&g_bosa, 0, sizeof(g_bosa));
+	g_bosa.page = 0xffU; /* start off A2 page to verify explicit switch to 0x00 */
+	g_bosa.reg6e = 0x42U; /* BIT(6) Soft_TX_DIS asserted + BIT(1) preserved */
+	memcpy(g_bosa.a2_60, sample_a2, sizeof(sample_a2));
+}
+
+static int mock_i2c_read(int bus, uint8_t addr, uint8_t reg,
+			 uint8_t *out, uint16_t len)
+{
+	(void)bus;
+	if (addr != 0x51U)
+		return -ENXIO;
+
+	if (g_bosa.page == 0xffU && reg == 0x80U && len == 7U) {
+		memcpy(out, "GN28L96", 7U);
+		return 0;
+	}
+	if (g_bosa.page == 0x81U && reg == 0x89U && len == 1U) {
+		out[0] = 0x00U; /* BIT(0) == 0 -> EEPROM self-load mode */
+		return 0;
+	}
+	if (g_bosa.page == 0x00U && reg == 0x6eU && len == 1U) {
+		out[0] = g_bosa.reg6e;
+		return 0;
+	}
+	if (g_bosa.page == 0x00U && reg == 0x60U && len == 10U) {
+		memcpy(out, g_bosa.a2_60, 10U);
+		return 0;
+	}
+	memset(out, 0, len);
+	return 0;
+}
+
+static int mock_i2c_write(int bus, uint8_t addr, uint8_t reg, uint8_t val)
+{
+	(void)bus;
+	if (addr != 0x51U)
+		return -ENXIO;
+
+	if (reg == 0x7fU) {
+		g_bosa.page = val;
+		return 0;
+	}
+	if (reg == 0x6eU) {
+		g_bosa.reg6e = val;
+		g_bosa.reg6e_writes++;
+		g_bosa.reg6e_write_page = g_bosa.page;
+		g_bosa.reg6e_written_val = val;
+		return 0;
+	}
+	return 0;
+}
+
+static void read_file_all(const char *path, char *buf, size_t sz)
+{
+	FILE *fp = fopen(path, "r");
+	size_t nr;
+
+	assert(fp != NULL);
+	nr = fread(buf, 1, sz - 1, fp);
+	buf[nr] = '\0';
+	fclose(fp);
+}
+
+static void test_bug_g100_pon_02_gn28l96_eeprom(void)
+{
+	char tmpl[] = "/tmp/test-g100-pon-XXXXXX";
+	char *root = mkdtemp(tmpl);
+	char dir_var[256], dir_run[256], dir_lock[256], dir_mnt[256];
+	char ux_path[300], st_path[300];
+	char state_buf[1024];
+	uint8_t dummy_ux[1344];
+	FILE *fp;
+	char *argv[] = { "zte-pon-calibrate", "--bus", "0", NULL };
+
+	assert(root != NULL);
+	snprintf(dir_var, sizeof(dir_var), "%s/var", root);
+	snprintf(dir_run, sizeof(dir_run), "%s/var/run", root);
+	snprintf(dir_lock, sizeof(dir_lock), "%s/var/lock", root);
+	snprintf(dir_mnt, sizeof(dir_mnt), "%s/mtd3_mock", root);
+	assert(mkdir(dir_var, 0755) == 0);
+	assert(mkdir(dir_run, 0755) == 0);
+	assert(mkdir(dir_lock, 0755) == 0);
+	assert(mkdir(dir_mnt, 0755) == 0);
+
+	/* Populate only 1,344 B downstream FTTR bob_ux3326.bin (no 1024/1028 B uplink bin) */
+	snprintf(ux_path, sizeof(ux_path), "%s/bob_ux3326.bin", dir_mnt);
+	memset(dummy_ux, 0x5a, sizeof(dummy_ux));
+	fp = fopen(ux_path, "wb");
+	assert(fp != NULL);
+	assert(fwrite(dummy_ux, 1, sizeof(dummy_ux), fp) == sizeof(dummy_ux));
+	fclose(fp);
+
+	assert(setenv("ZTE_CORE_MOCK_ROOT", root, 1) == 0);
+	assert(setenv("ZTE_CALIB_MOCK_DIR", dir_mnt, 1) == 0);
+	unsetenv("ZTE_CALIB_MOCK_PARAM_DIR");
+
+	/* Pass 1: mounted dir has only 1,344 B bob_ux3326.bin -> ignored, falls back to live I2C */
+	mock_bosa_reset();
+	zc_pon_calib_set_i2c_mock(mock_i2c_read, mock_i2c_write);
+	assert(zte_pon_calibrate_main(3, argv) == 0);
+
+	assert(g_bosa.page == 0x00U);
+	assert(g_bosa.reg6e_writes == 1);
+	assert(g_bosa.reg6e_write_page == 0x00U);
+	assert(g_bosa.reg6e_written_val == 0x02U);
+	assert(g_bosa.reg6e == 0x02U);
+
+	snprintf(st_path, sizeof(st_path), "%s%s", root, ZTE_PON_CALIB_STATE);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "calib_status=already_calibrated\n") != NULL);
+	assert(strstr(state_buf, "calib_chip=GN28L96\n") != NULL);
+	assert(strstr(state_buf, "calib_format=eeprom\n") != NULL);
+	assert(strstr(state_buf, "calib_a2_60=0x21 0x00 0x80 0xe8 0x11 0x22 0x33 0x44 0x55 0x66\n") != NULL);
+
+	/* Pass 2: nmnts == 0 EEPROM path -> also clears Soft_TX_DIS and writes state */
+	unsetenv("ZTE_CALIB_MOCK_DIR");
+	mock_bosa_reset();
+	assert(zte_pon_calibrate_main(3, argv) == 0);
+	assert(g_bosa.page == 0x00U);
+	assert(g_bosa.reg6e_writes == 1);
+	assert(g_bosa.reg6e == 0x02U);
+
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "calib_status=already_calibrated\n") != NULL);
+	assert(strstr(state_buf, "calib_chip=GN28L96\n") != NULL);
+	assert(strstr(state_buf, "calib_format=eeprom\n") != NULL);
+
+	zc_pon_calib_set_i2c_mock(NULL, NULL);
+	unsetenv("ZTE_CORE_MOCK_ROOT");
+
+	(void)unlink(st_path);
+	(void)unlink(ux_path);
+	(void)rmdir(dir_mnt);
+	(void)rmdir(dir_lock);
+	(void)rmdir(dir_run);
+	(void)rmdir(dir_var);
+	(void)rmdir(root);
+}
+
+int main(void)
+{
+	test_bug_g100_pon_01_paramtag();
+	test_bug_g100_pon_02_gn28l96_eeprom();
+	printf("test_g100_pon: ALL PASS\n");
+	return 0;
+}

@@ -1,0 +1,33 @@
+From: Fall Fall <fallfx@outlook.com>
+Subject: [PATCH] net: phy: sfp: add 2500base-X quirk for SOURCEPHOTONICS SPMRSR1IDFBHW
+
+The module EEPROM reports 1250MBd but it runs 2500base-X (ZTE G100 SFP).
+
+--- a/drivers/net/phy/sfp.c
++++ b/drivers/net/phy/sfp.c
+@@ -493,6 +493,13 @@
+ 	sfp_quirk_disable_autoneg(id, caps);
+ }
+ 
++static void sfp_quirk_2500basex_noan(const struct sfp_eeprom_id *id,
++				     struct sfp_module_caps *caps)
++{
++	sfp_quirk_2500basex(id, caps);
++	sfp_quirk_disable_autoneg(id, caps);
++}
++
+ static void sfp_quirk_ubnt_uf_instant(const struct sfp_eeprom_id *id,
+ 				      struct sfp_module_caps *caps)
+ {
+@@ -601,6 +608,11 @@
+ 	SFP_QUIRK("Lantech", "8330-265D", sfp_quirk_2500basex,
+ 		  sfp_fixup_ignore_los),
+ 
++	// Source Photonics SPMRSR1IDFBHW is a 2.5G BiDi module (live-verified
++	// at 2500base-X on ZTE G100) but its EEPROM reports 1250MBd.
++	// Run it without in-band AN: the host XPCS has no 2500base-X AN.
++	SFP_QUIRK_S("SOURCEPHOTONICS", "SPMRSR1IDFBHW", sfp_quirk_2500basex_noan),
++
+ 	SFP_QUIRK_S("UBNT", "UF-INSTANT", sfp_quirk_ubnt_uf_instant),
+ 
+ 	// Walsun HXSX-ATR[CI]-1 don't identify as copper, and use the

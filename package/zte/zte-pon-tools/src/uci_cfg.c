@@ -1236,7 +1236,9 @@ int zte_parse_paramtag_buf(const uint8_t *buf, size_t len,
 	if (!out->vssn[0] && strlen(raw_2182) == 8U)
 		snprintf(out->vssn, sizeof(out->vssn), "%.*s",
 			 (int)(sizeof(out->vssn) - 1), raw_2182);
-	else if (!out->sn[0] && is_valid_gpon_sn12(raw_2182))
+	else if ((!out->sn[0] || !is_valid_gpon_sn12(out->sn)) &&
+		 !is_valid_vendor_vssn(out->vendor_id, out->vssn) &&
+		 is_valid_gpon_sn12(raw_2182))
 		snprintf(out->sn, sizeof(out->sn), "%.*s",
 			 (int)(sizeof(out->sn) - 1), raw_2182);
 	if ((strncasecmp(out->vendor_id, "SKYW", 4U) == 0 ||
@@ -1792,20 +1794,15 @@ static bool dt_read_be32_u32(const char *path, uint32_t *out)
 	return *out != 0U;
 }
 
-int zte_find_gpon_i2c_bus(void)
+static int dt_find_i2c_bus_by_phandle(const char * const *dt_paths,
+				      size_t npaths, int skip_bus)
 {
-	static const char * const dt_paths[] = {
-		"/sys/firmware/devicetree/base/soc/ethernet@19000000/pon/zte,gpon-i2c",
-		"/sys/firmware/devicetree/base/soc/nppt@19000000/pon/zte,gpon-i2c",
-		"/proc/device-tree/soc/ethernet@19000000/pon/zte,gpon-i2c",
-		"/proc/device-tree/soc/nppt@19000000/pon/zte,gpon-i2c",
-	};
 	uint32_t want_ph = 0;
 	DIR *dir;
 	struct dirent *de;
 	size_t i;
 
-	for (i = 0; i < sizeof(dt_paths) / sizeof(dt_paths[0]); i++) {
+	for (i = 0; i < npaths; i++) {
 		if (dt_read_be32_u32(dt_paths[i], &want_ph))
 			break;
 	}
@@ -1827,6 +1824,8 @@ int zte_find_gpon_i2c_bus(void)
 		idx = strtol(de->d_name + 4, &end, 10);
 		if (!end || *end != '\0' || idx < 0 || idx > INT_MAX)
 			continue;
+		if ((int)idx == skip_bus)
+			continue;
 		if ((size_t)snprintf(ph_path, sizeof(ph_path),
 				     "/sys/bus/i2c/devices/%s/of_node/phandle",
 				     de->d_name) >= sizeof(ph_path))
@@ -1840,15 +1839,43 @@ int zte_find_gpon_i2c_bus(void)
 	return -1;
 }
 
+int zte_find_gpon_i2c_bus(void)
+{
+	static const char * const dt_paths[] = {
+		"/sys/firmware/devicetree/base/soc/ethernet@19000000/pon/zte,gpon-i2c",
+		"/sys/firmware/devicetree/base/soc/nppt@19000000/pon/zte,gpon-i2c",
+		"/proc/device-tree/soc/ethernet@19000000/pon/zte,gpon-i2c",
+		"/proc/device-tree/soc/nppt@19000000/pon/zte,gpon-i2c",
+	};
+
+	return dt_find_i2c_bus_by_phandle(dt_paths,
+					  sizeof(dt_paths) / sizeof(dt_paths[0]),
+					  -1);
+}
+
 int zte_find_pon_i2c_bus(void)
 {
+	static const char * const pri_dt_paths[] = {
+		"/sys/firmware/devicetree/base/soc/ethernet@19000000/pon/zte,pri-i2c",
+		"/sys/firmware/devicetree/base/soc/nppt@19000000/pon/zte,pri-i2c",
+		"/proc/device-tree/soc/ethernet@19000000/pon/zte,pri-i2c",
+		"/proc/device-tree/soc/nppt@19000000/pon/zte,pri-i2c",
+	};
 	int gpon_bus = zte_find_gpon_i2c_bus();
-	DIR *dir = opendir("/sys/bus/i2c/devices");
+	int pri_bus = dt_find_i2c_bus_by_phandle(
+		pri_dt_paths, sizeof(pri_dt_paths) / sizeof(pri_dt_paths[0]),
+		gpon_bus);
+	DIR *dir;
 	struct dirent *de;
 	char alias_rel[128] = "", alias_full[256] = "";
 	char alias_real[PATH_MAX] = "";
 	bool have_alias = false;
 	int best_idx = -1, best_score = 0, fallback = -1;
+
+	if (pri_bus >= 0)
+		return pri_bus;
+
+	dir = opendir("/sys/bus/i2c/devices");
 
 	if (!dir)
 		return -1;
