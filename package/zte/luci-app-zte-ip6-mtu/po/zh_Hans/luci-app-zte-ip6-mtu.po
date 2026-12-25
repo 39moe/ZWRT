@@ -1,0 +1,86 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-zte-ip6-mtu 1.0.0\n"
+"Language: zh_Hans\n"
+
+msgid "A TCP handshake with a reduced MSS is used, because ICMPv6 echo is filtered by many upstream networks."
+msgstr "采用降低 MSS 的 TCP 握手进行测量，因为许多上游网络会过滤 ICMPv6 回显。"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Applying a value restarts the link, so the connection drops for a few seconds."
+msgstr "应用数值会重启链路，连接会中断数秒。"
+
+msgid "Applying…"
+msgstr "应用中…"
+
+msgid "Current MTU"
+msgstr "当前 MTU"
+
+msgid "Global IPv6 address"
+msgstr "全局 IPv6 地址"
+
+msgid "IPv6 path MTU"
+msgstr "IPv6 路径 MTU"
+
+msgid "Interface"
+msgstr "接口"
+
+msgid "Measure"
+msgstr "测量"
+
+msgid "Measured path MTU"
+msgstr "实测路径 MTU"
+
+msgid "Measurement notes"
+msgstr "测量说明"
+
+msgid "Measuring…"
+msgstr "测量中…"
+
+msgid "Method"
+msgstr "探测方式"
+
+msgid "No interface with a global IPv6 address was found."
+msgstr "未找到拥有全局 IPv6 地址的接口。"
+
+msgid "Only interfaces that carry a global IPv6 address are listed."
+msgstr "此处仅列出拥有全局 IPv6 地址的接口。"
+
+msgid "The MTU applied by the PPPoE setup was measured on a single link and is used for every deployment. Where the provider clamps the path the value is too large, long segments are dropped and transfers stall until the retransmission timer fires. Measure the real path MTU here and apply it."
+msgstr "PPPoE 设置所应用的 MTU 只在某一条链路上测量过，却被用于所有部署。当运营商对路径做了限制时该值偏大，长报文会被丢弃，传输要等到重传定时器超时才会恢复。在此测量真实的路径 MTU 并应用。"
+
+msgid "The MTU could not be applied."
+msgstr "无法应用 MTU。"
+
+msgid "The link was restarted with an MTU of %d bytes."
+msgstr "链路已以 %d 字节的 MTU 重启。"
+
+msgid "The measurement is skipped when the path does not answer; the current MTU is then left in place rather than guessed."
+msgstr "路径无响应时跳过测量，保持当前 MTU 不变，而不是凭空猜测一个值。"
+
+msgid "The path MTU could not be measured."
+msgstr "无法测量路径 MTU。"
+
+msgid "The path MTU was applied."
+msgstr "路径 MTU 已应用。"
+
+msgid "The path did not answer."
+msgstr "路径无响应。"
+
+msgid "Uplink interfaces"
+msgstr "上联接口"
+
+msgid "measuring…"
+msgstr "测量中…"
+
+msgid "the path did not answer"
+msgstr "路径无响应"
+
+msgid "Read-only account"
+msgstr "只读账户"
