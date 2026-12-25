@@ -44,8 +44,9 @@
 #define FTTR_T3_RANGED		0x11U
 #define FTTR_T3_PRERANGED_LEGACY	0x28U
 #define FTTR_T3_RANGED_LEGACY	0x20U
-/* The native 1.244G receiver (G7615V2) locks with a longer one, both before and
- * after ranging. With guard time and delimiter it still fits FTTR_BURST_GAP.
+/* The native 1.244G receiver with its older setup (G7615V2) locks with a longer
+ * one, both before and after ranging; with the stock setup it has the pair
+ * above. With guard time and delimiter it still fits FTTR_BURST_GAP.
  */
 #define FTTR_T3_NATIVE		0x77U
 /*
@@ -294,6 +295,7 @@ enum fttr_lease_state {
 #define ZX201_REG_UPPPFDT5		0x03022bU /* GPON GURX PLOAMu info2: [4:0]=ind */
 #define ZX201_REG_UPPPFDTS		0x03022cU /* GPON GURX PLOAMu FIFO status/ack: BIT0=updts */
 #define ZX201_REG_RSSI_TRIG		0x03022dU /* pon_power (mod=5 raw=0x108b4) */
+#define ZX201_REG_URX_HUNT_TIME		0x03021bU /* urxr2urc_hunt_time: setidle_use_en, sn_delwin_en, eop_pre_time */
 #define ZX201_REG_URX_PLM_CRC_FIL_EN	0x03022fU /* plm_crc_fil_en: BIT0 drops CRC-error PLOAMu from FIFO */
 #define ZX201_REG_PLOAMU_ERR		0x030233U /* plm_crc_err_cnt */
 #define ZX201_REG_PLOAMU_OK		0x030234U /* plm_crc_ok_cnt */
@@ -713,9 +715,9 @@ struct fttr_cfg {
 	bool onu_optical_fix;	/* correct ANI-G levels of vendors known to send dBuW (default on) */
 };
 
-/* Setup of the 2x receiver, see zx201_urx_apply_rate() */
+/* Setup of the receiver, see zx201_urx_apply_rate() and zx201_urx_apply_native() */
 enum fttr_urx_profile {
-	FTTR_URX_AUTO = 0,	/* in cfg: stock; in effect: not a 2x receiver */
+	FTTR_URX_AUTO = 0,	/* in cfg: stock, native receiver: board default; in effect: native receiver with the older values */
 	FTTR_URX_LEGACY,
 	FTTR_URX_STOCK,
 };
@@ -803,6 +805,7 @@ struct fttr_ctx {
 	uint8_t dba_fail_streak;	/* static DBA: consecutive BWmap commit failures */
 	int64_t dba_recover_mono;	/* static DBA: last DBA-only recovery attempt */
 	bool urx_2x;		/* 1.244G upstream received with 2x oversampling */
+	bool native_stock;	/* board whose native receiver was tested with the stock setup */
 	bool bip_watch_valid;
 	uint32_t bip_watch_prev;
 	uint32_t bip_watch_prev_sop;
@@ -965,6 +968,7 @@ void zx201_olt_open_service(struct fttr_ctx *ctx, struct fttr_onu *o);
 void zx201_olt_auth_policy_changed(struct fttr_ctx *ctx);
 int zx201_olt_reauth(struct fttr_ctx *ctx, int onu_id);
 void zx201_olt_drift_tick(struct fttr_ctx *ctx);
+const char *zx201_native_profile(const struct fttr_ctx *ctx);
 int zx201_olt_eqd_nudge(struct fttr_ctx *ctx, int onu_id, int bits);
 const char *zx201_dba_reason_name(uint8_t reason);
 const char *zx201_dba_reg_name(unsigned int i);
