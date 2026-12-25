@@ -105,6 +105,7 @@ struct zwrt_iface_cfg {
 	bool ieee80211r;
 	char ieee80211k[4];     /* "" when absent, as the next one */
 	char bss_transition[4];
+	char acl[20];           /* our zmesh_acl, see acl_mark() */
 	bool disabled;
 };
 
@@ -359,6 +360,8 @@ static void parse_wireless_uci(size_t *n_radios, size_t *n_ifaces)
 				(void)snprintf(vi->mobility_domain, sizeof(vi->mobility_domain), "%.7s", rest);
 			else if (strcmp(tok2, "ft_psk_generate_local") == 0)
 				(void)snprintf(vi->ft_psk_gen, sizeof(vi->ft_psk_gen), "%.3s", rest);
+			else if (strcmp(tok2, "zmesh_acl") == 0)
+				(void)snprintf(vi->acl, sizeof(vi->acl), "%.19s", rest);
 			else if (strcmp(tok2, "disabled") == 0)
 				vi->disabled = (strcmp(rest, "1") == 0);
 		}
@@ -2009,6 +2012,61 @@ static size_t put_sandbox_opt(size_t off, const char *name, const char *val)
 				      "\toption %s '%s'\n", name, q);
 }
 
+/* zmesh_acl on an AP whose MAC filter is the controller's: which list, "" for none */
+static void acl_mark(const struct zmesh_wsc_acl *acl, char out[20])
+{
+	uint32_t h = 2166136261U;
+	size_t i;
+
+	out[0] = '\0';
+	if (acl->policy == ZMESH_WSC_ACL_OFF || acl->count == 0U)
+		return;
+	for (i = 0U; i < (size_t)acl->count * 6U; ++i)
+		h = (h ^ acl->macs[i / 6U][i % 6U]) * 16777619U;
+	(void)snprintf(out, 20U, "%u-%u-%08lx", (unsigned)acl->policy,
+		       (unsigned)acl->count, (unsigned long)h);
+}
+
+static void uci_rename_opt(const char *sec, const char *from, const char *to)
+{
+	char expr[96];
+	char *av[5] = { "uci", "-q", "rename", expr, NULL };
+
+	(void)snprintf(expr, sizeof(expr), "wireless.%.31s.%s=%s", sec, from, to);
+	(void)run_exec_sync(av); /* not there: fine */
+}
+
+/* The MAC list on one AP; the user's own filter is kept as zmesh_acl_* */
+static void write_acl(const struct zwrt_iface_cfg *vi, const struct zmesh_wsc_acl *acl)
+{
+	char mode_k[64], list_k[64], mark_k[64], mark[20], mac[18];
+	uint8_t i;
+
+	(void)snprintf(mode_k, sizeof(mode_k), "wireless.%.31s.macfilter", vi->uci_name);
+	(void)snprintf(list_k, sizeof(list_k), "wireless.%.31s.maclist", vi->uci_name);
+	(void)snprintf(mark_k, sizeof(mark_k), "wireless.%.31s.zmesh_acl", vi->uci_name);
+	acl_mark(acl, mark);
+	if (vi->acl[0]) {
+		uci_del_k(mode_k);
+		uci_del_k(list_k);
+	} else {
+		uci_rename_opt(vi->uci_name, "macfilter", "zmesh_acl_macfilter");
+		uci_rename_opt(vi->uci_name, "maclist", "zmesh_acl_maclist");
+	}
+	if (!mark[0]) {
+		uci_del_k(mark_k);
+		uci_rename_opt(vi->uci_name, "zmesh_acl_macfilter", "macfilter");
+		uci_rename_opt(vi->uci_name, "zmesh_acl_maclist", "maclist");
+		return;
+	}
+	uci_set_kv(mode_k, acl->policy == ZMESH_WSC_ACL_ALLOW ? "allow" : "deny");
+	for (i = 0U; i < acl->count; ++i) {
+		zmesh_format_mac(acl->macs[i], mac);
+		uci_add_list_kv(list_k, mac);
+	}
+	uci_set_kv(mark_k, mark);
+}
+
 static size_t emit_sandbox_roam_opts(char *buf, size_t cap, size_t off,
 				     const struct zmesh_intent_ir *intent,
 				     const char *enc)
@@ -2240,6 +2298,7 @@ static zmesh_err_t zwrt_apply_intent(const struct zmesh_intent_ir *intent,
 	static uint32_t tok_seq;
 	size_t n_rad = 0U, n_if = 0U, i, matched = 0U, changed = 0U, radios;
 	const char *enc;
+	char acl[20];
 	char src_path[256], bak_path[160], pend_path[160];
 	char token[64];
 	bool radio_write;
@@ -2252,6 +2311,7 @@ static zmesh_err_t zwrt_apply_intent(const struct zmesh_intent_ir *intent,
 
 	parse_wireless_uci(&n_rad, &n_if);
 	enc = akm_to_uci_enc(intent);
+	acl_mark(&intent->acl, acl);
 
 	{
 		uint16_t want_mdid = intent->mdid ? intent->mdid : 0x5A4DU;
@@ -2281,6 +2341,7 @@ static zmesh_err_t zwrt_apply_intent(const struct zmesh_intent_ir *intent,
 			    (want_ft && strcasecmp(vi->mobility_domain, want_md_s) != 0) ||
 			    (want_ft && want_sae && (strcmp(vi->ft_psk_gen, "0") != 0 || strcmp(vi->r0kh, want_r0) != 0)) ||
 			    (!want_ft && (vi->r0kh[0] != '\0' || vi->mobility_domain[0] != '\0')) ||
+			    (intent->acl.present && strcmp(vi->acl, acl) != 0) ||
 			    vi->disabled) {
 				changed++;
 			}
@@ -2362,6 +2423,8 @@ static zmesh_err_t zwrt_apply_intent(const struct zmesh_intent_ir *intent,
 			uci_set_kv(key_buf, intent->roam_11k ? "1" : "0");
 			(void)snprintf(key_buf, sizeof(key_buf), "wireless.%.31s.bss_transition", vi->uci_name);
 			uci_set_kv(key_buf, intent->roam_11v ? "1" : "0");
+			if (intent->acl.present && strcmp(vi->acl, acl) != 0)
+				write_acl(vi, &intent->acl);
 
 			(void)snprintf(key_buf, sizeof(key_buf), "wireless.%.31s.r0kh", vi->uci_name);
 			uci_del_k(key_buf);
@@ -3055,6 +3118,7 @@ static const struct zmesh_agent_backend_ops g_zwrt_ops = {
 	.probe_ports     = zwrt_probe_ports,
 	.load_roam       = zwrt_load_roam,
 	.radio_cfg       = true,
+	.mac_acl         = true,
 	.radio_cfg_due   = zwrt_radio_cfg_due,
 	.sync_neighbors  = zwrt_sync_neighbors
 };

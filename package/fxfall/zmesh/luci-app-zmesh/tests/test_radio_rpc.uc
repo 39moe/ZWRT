@@ -18,6 +18,7 @@ global.__nl = {};
 global.__synced = 0;
 global.__reloaded = 0;
 global.__hup = 0;
+global.__sched = {};
 global.__ubus = {
 	list: () => map(keys(hap), (n) => 'hostapd.' + n),
 	error: () => { const e = err; err = null; return e; },
@@ -352,5 +353,15 @@ check([ glob_opt('band_5g_disabled'), map(sent(), action) ], [ null, [ [ S, 'rad
 conf('', "\toption backhaul_policy 'auto'\n");
 r = quick({ band_5g_disabled: true });
 check([ r.ok, glob_opt('band_5g_disabled') ], [ false, null ], '5G stays on while it carries the backhaul');
+
+/* 9. Off by schedule: the nodes that are switched directly */
+reply('nodes', { nodes: [ owrt(S, false), owrt(C, false) ] });
+conf(nodesec(C, { band_5g_disabled: '1' }));
+global.__sched = { all: true };
+const apply = () => { writefile(D + '/ctl.args', ''); m.sched_apply.call({ args: { bands: true } }); return map(sent(), (l) => action(l)[2]); };
+check(length(apply()), 4, 'schedule: both bands of both nodes off');
+conf(nodesec(C, { band_5g_disabled: '1' }), "\toption backhaul_policy 'auto'\n");
+check(map(apply(), (a) => a.band), [ '2g', '2g', '5g' ], 'schedule: 5G stays on for the backhaul, off where set so');
+global.__sched = {};
 
 exit(fails ? 1 : 0);

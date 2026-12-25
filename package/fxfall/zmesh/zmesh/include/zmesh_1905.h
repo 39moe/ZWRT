@@ -134,6 +134,7 @@ typedef enum {
 #define ZMESH_EXT_CAP_BACKHAUL          (1U << 9)
 /* Takes the radio settings in the M2 (WSC extension 0x02), reports RADIO_STATE */
 #define ZMESH_EXT_CAP_RADIO_CFG         (1U << 10)
+#define ZMESH_EXT_CAP_ACL               (1U << 11) /* takes the MAC list in an M2 */
 
 typedef enum {
 	ZMESH_2PC_PREPARE  = 1,
@@ -256,6 +257,22 @@ struct zmesh_wsc_radio_cfg {
 };
 
 /*
+ * MAC list in an M2 (ZMESH_EXT_CAP_ACL), at most as many as the page takes.
+ * Not present: keep what is there. An empty one: no list any more.
+ */
+#define ZMESH_WSC_MAX_ACL      32U
+#define ZMESH_WSC_ACL_OFF      0U
+#define ZMESH_WSC_ACL_ALLOW    1U
+#define ZMESH_WSC_ACL_DENY     2U
+
+struct zmesh_wsc_acl {
+	bool    present;
+	uint8_t policy;
+	uint8_t count;
+	uint8_t macs[ZMESH_WSC_MAX_ACL][6];
+};
+
+/*
  * Caller-owned WSC M1-M2 session state (keeps function stack frames < 700 B
  * to satisfy -Wframe-larger-than=1536 on embedded musl targets).
  */
@@ -271,7 +288,7 @@ struct zmesh_wsc_session {
 	uint8_t wrap_key[16];
 	uint8_t m1_raw[768];
 	size_t  m1_len;
-	uint8_t scratch[768];
+	uint8_t scratch[1152];
 	uint16_t peer_auth_flags;
 	uint16_t peer_encr_flags;
 	uint8_t peer_rf_bands;
@@ -280,6 +297,7 @@ struct zmesh_wsc_session {
 	char    peer_serial[32];
 	struct zmesh_wsc_backhaul bh; /* M2: to send once, or received */
 	struct zmesh_wsc_radio_cfg rcfg; /* M2: to send once, or received */
+	struct zmesh_wsc_acl acl; /* the same for the MAC list */
 	bool    active;
 };
 

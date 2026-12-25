@@ -116,7 +116,7 @@ return view.extend({
 		function renderTimers() {
 			if (!timerState.length) {
 				dom.content(timerHost, E('div', { 'class': 'zmesh-sub' },
-					_('No schedule rules configured (supports mesh-wide night LED off, fronthaul/guest Wi-Fi quiet hours, and scheduled reboot; never triggers before NTP sync).')));
+					_('No schedule rules configured. Possible are: LEDs off at night, Wi-Fi or guest Wi-Fi off, and a reboot of this unit.')));
 				return;
 			}
 			var rows = timerState.map(function(tr, idx) {
@@ -160,10 +160,10 @@ return view.extend({
 								endInput.removeAttribute('disabled');
 						}
 					}, [
-						E('option', { 'value': 'led', 'selected': tr.scope === 'led' ? 'selected' : null }, _('Mesh-Wide Night LED Off')),
-						E('option', { 'value': 'all', 'selected': tr.scope === 'all' ? 'selected' : null }, _('Mesh-Wide Fronthaul Wi-Fi Quiet')),
-						E('option', { 'value': 'guest', 'selected': tr.scope === 'guest' ? 'selected' : null }, _('Guest Wi-Fi Quiet Only')),
-						E('option', { 'value': 'reboot', 'selected': tr.scope === 'reboot' ? 'selected' : null }, _('Scheduled Reboot (Start Time Only)'))
+						E('option', { 'value': 'led', 'selected': tr.scope === 'led' ? 'selected' : null }, _('LEDs off (this unit and nodes that support it)')),
+						E('option', { 'value': 'all', 'selected': tr.scope === 'all' ? 'selected' : null }, _('Wi-Fi off (this unit and nodes that support it)')),
+						E('option', { 'value': 'guest', 'selected': tr.scope === 'guest' ? 'selected' : null }, _('Guest Wi-Fi off')),
+						E('option', { 'value': 'reboot', 'selected': tr.scope === 'reboot' ? 'selected' : null }, _('Reboot this unit (start time only)'))
 					])),
 					E('td', {}, E('input', { 'class': 'zmesh-input zmesh-input-sm', 'type': 'time', 'value': tr.start, 'disabled': disAttr, 'change': function() { tr.start = this.value; } })),
 					E('td', {}, endInput),
@@ -189,7 +189,7 @@ return view.extend({
 
 		var aclModeSel = E('select', { 'class': 'zmesh-select', 'disabled': disAttr }, [
 			E('option', { 'value': 'disabled', 'selected': cfg.acl_mode !== 'deny' && cfg.acl_mode !== 'allow' ? 'selected' : null }, _('Disable MAC Access Control')),
-			E('option', { 'value': 'deny', 'selected': cfg.acl_mode === 'deny' ? 'selected' : null }, _('Blacklist (Block listed clients across all nodes and kick immediately)')),
+			E('option', { 'value': 'deny', 'selected': cfg.acl_mode === 'deny' ? 'selected' : null }, _('Blacklist (listed clients cannot connect)')),
 			E('option', { 'value': 'allow', 'selected': cfg.acl_mode === 'allow' ? 'selected' : null }, _('Whitelist (Allow only listed clients to associate)'))
 		]);
 		var aclMacs = Array.isArray(cfg.acl_macs) ? cfg.acl_macs.slice() : [];
@@ -241,7 +241,7 @@ return view.extend({
 		function renderAclTags() {
 			if (!aclMacs.length) {
 				dom.content(aclTagsHost, E('div', { 'class': 'zmesh-sub' },
-					_('List is empty. Added entries will sync to the controller and all compatible Mesh agents.')));
+					_('The list is empty')));
 				return;
 			}
 			dom.content(aclTagsHost, E('div', { 'class': 'zmesh-mac-tags' }, aclMacs.map(function(m, idx) {
@@ -532,17 +532,20 @@ return view.extend({
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('Schedule Rules')),
-						E('div', { 'class': 'zmesh-sub' }, _('Configure scheduled LED off, Wi-Fi quiet hours, and maintenance reboots (supports overnight ranges)'))
+						E('div', { 'class': 'zmesh-sub' }, _('Rules may run past midnight; the day is the one they start on. With the wireless backhaul on, 5G stays on'))
 					]),
 					addTimerBtn
 				]),
+				cfg.timers_wait ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn' }, [
+					E('span', {}, _('This unit has not got the time from a time server yet. No rule runs until then.'))
+				]) : '',
 				timerHost
 			]),
 			E('div', { 'class': 'zmesh-card' }, [
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('MAC Access Control')),
-						E('div', { 'class': 'zmesh-sub' }, _('Configure whitelist/blacklist and sync across all Mesh nodes to prevent roaming bypass'))
+						E('div', { 'class': 'zmesh-sub' }, _('The list applies to all Wi-Fi networks of this unit and to the main Wi-Fi of nodes with the same firmware. Nodes of other makers and older firmware do not take it'))
 					])
 				]),
 				E('div', { 'class': 'zmesh-form', 'style': 'margin-bottom:12px;' }, [
@@ -556,6 +559,9 @@ return view.extend({
 						])
 					]) : ''
 				]),
+				cfg.acl_mlo ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn' }, [
+					E('span', {}, _('Wi-Fi 7 MLO networks on this unit do not use the list: a blocked client can still connect there'))
+				]) : '',
 				aclTagsHost,
 				!isAgent ? E('div', { 'style': 'margin-top:16px;' }, [ saveAdvBtn ]) : ''
 			]),

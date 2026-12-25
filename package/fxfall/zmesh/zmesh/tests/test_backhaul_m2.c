@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * test_backhaul_m2.c - who gets the wireless backhaul settings: admitted nodes
- * that say they can use them, inside the encrypted part of their M2.
+ * that say they can use them, inside the encrypted part of their M2. The MAC
+ * list goes the same way.
  */
 #define ZMESHD_NO_MAIN 1
 #define zmeshd_net_send_l2 test_send_l2
@@ -15,6 +16,8 @@
 
 static uint8_t g_m2[1600];
 static size_t g_m2_len;
+static uint8_t g_acl[7U + ZMESH_WSC_MAX_ACL * 6U]; /* the MAC list of the last answer */
+static int g_acls; /* how many M2s had one */
 static char g_dir[64], g_conf[96];
 
 zmesh_err_t test_send_l2(struct zmeshd_net *net, const uint8_t dst[6], uint16_t type,
@@ -64,13 +67,14 @@ static int ask(struct zmeshd_state *st, uint8_t n, uint32_t cap, const char *key
 	struct zmesh_cmdu_hdr hdr;
 	struct zmesh_intent_ir got;
 	uint8_t buf[1500];
-	size_t len = 0U, i;
+	size_t len = 0U, i, k;
 	int cnt = 0;
 
 	assert(enr);
 	assert(zmesh_wsc_build_m1_cmdu(enr, mac, mac, 1U, &caps, buf, sizeof(buf), &len) == ZMESH_OK);
 	g_m2_len = 0U;
 	*bh = 0;
+	g_acls = 0;
 	(void)process_rx_cmdu(st, mac, st->net.local_mac, ZMESH_ETH_P_1905, buf, len, NULL);
 	if (g_m2_len) {
 		assert(zmesh_cmdu_parse(g_m2, g_m2_len, &hdr, &tlvs) == ZMESH_OK);
@@ -83,12 +87,69 @@ static int ask(struct zmeshd_state *st, uint8_t n, uint32_t cap, const char *key
 			assert(got.ssid[0]);
 			cnt++;
 			*bh += contains(enr->scratch, sizeof(enr->scratch), key);
+			for (k = 0U; k + sizeof(g_acl) <= sizeof(enr->scratch); ++k) {
+				if (memcmp(enr->scratch + k, "\x02\x5A\x4D\x03\x01", 5U) != 0)
+					continue;
+				memcpy(g_acl, enr->scratch + k, sizeof(g_acl));
+				g_acls++;
+				break;
+			}
 		}
 	}
 	/* Nothing of it stays in the daemon's session */
 	assert(!contains(&st->wsc_sess, sizeof(st->wsc_sess), key));
 	free(enr);
 	return cnt;
+}
+
+/* 02 5A 4D 03, version, policy, count, then the addresses */
+static void test_acl(struct zmeshd_state *st, const char *wifi, const char *two)
+{
+	const uint32_t cap = ZMESH_EXT_CAP_ACL, both = cap | ZMESH_EXT_CAP_WSC_PER_BAND;
+	static char list[40U * 22U], w[1600];
+	size_t off = 0U;
+	unsigned int i;
+	int bh;
+
+	/* Older agents get none; an empty one takes the old one away */
+	load(st, wifi, "", 36, "m", "secret-key");
+	assert(ask(st, 1U, 0U, "secret-key", &bh) == 1 && g_acls == 0);
+	assert(ask(st, 1U, cap, "secret-key", &bh) == 1 && g_acls == 1);
+	assert(g_acl[5] == ZMESH_WSC_ACL_OFF && g_acl[6] == 0U);
+	for (i = 0U; i < 34U; ++i)
+		off += (size_t)snprintf(list + off, sizeof(list) - off, "%s\"10:00:00:00:00:%02X\"",
+					i ? "," : "", i);
+	(void)snprintf(w, sizeof(w), "%s, \"acl_mode\": \"allow\", \"acl_macs\": [%s]", wifi, list);
+	assert(st->node_renew[0].bands == ZMESH_RENEW_BANDS);
+	load(st, w, "", 36, "m", "secret-key");
+	/* The list is another one: only nodes that take it are asked to fetch it */
+	assert(st->node_renew[0].bands == 0U);
+	assert(ask(st, 1U, 0U, "secret-key", &bh) == 1 && g_acls == 0);
+	st->node_renew[0].acl = false;
+	load(st, wifi, "", 36, "m", "secret-key");
+	assert(st->node_renew[0].bands == ZMESH_RENEW_BANDS);
+	load(st, w, "", 36, "m", "secret-key");
+	assert(ask(st, 1U, cap, "secret-key", &bh) == 1 && g_acls == 1);
+	assert(g_acl[5] == ZMESH_WSC_ACL_ALLOW && g_acl[6] == ZMESH_WSC_MAX_ACL);
+	assert(memcmp(g_acl + 7, "\x10\0\0\0\0\0\x10\0\0\0\0\x01", 12U) == 0);
+	assert(g_acl[7U + 31U * 6U + 5U] == 31U);
+
+	/* The longest of everything fits into one M2 */
+	(void)snprintf(w, sizeof(w), "%s, \"acl_mode\": \"deny\", \"acl_macs\": [%s]", two, list);
+	load(st, w, "wireless", 161, ID32, "0123456789" KEY63);
+	assert(ask(st, 1U, cap | ZMESH_EXT_CAP_BACKHAUL, "0123456789abc", &bh) == 1);
+	assert(bh == 1 && g_acls == 1 && g_acl[5] == ZMESH_WSC_ACL_DENY && g_acl[6] == 32U);
+	/* Not with two of them: the names, keys and the backhaul go out without the list */
+	assert(ask(st, 1U, both | ZMESH_EXT_CAP_BACKHAUL, "0123456789abc", &bh) == 2);
+	assert(bh == 1 && g_acls == 0);
+	/* Two M2s of a usual length: in the first one, for both bands */
+	(void)snprintf(w, sizeof(w), "%s, \"smart_connect\": 0, \"ssid_5g\": \"Home-5G\", "
+		       "\"passphrase_5g\": \"pass-5g-1234\", \"acl_mode\": \"deny\", "
+		       "\"acl_macs\": [%s]", wifi, list);
+	load(st, w, "wireless", 161, "m", "secret-key");
+	assert(ask(st, 1U, both | ZMESH_EXT_CAP_BACKHAUL, "secret-key", &bh) == 2);
+	assert(bh == 1 && g_acls == 1 && g_acl[6] == 32U);
+	printf("[PASS] MAC list in the M2 of agents that take it\n");
 }
 
 int main(void)
@@ -134,6 +195,8 @@ int main(void)
 	load(st, two, "wireless", 161, ID32, "0123456789" KEY63);
 	assert(ask(st, 1U, cap, "0123456789abc", &bh) == 1 && bh == 1);
 	assert(ask(st, 1U, cap | ZMESH_EXT_CAP_WSC_PER_BAND, "0123456789abc", &bh) == 2 && bh == 1);
+
+	test_acl(st, one, two);
 
 	/* Radar channels, a short or no key: off */
 	for (i = 52; i <= 144; i += 4) {

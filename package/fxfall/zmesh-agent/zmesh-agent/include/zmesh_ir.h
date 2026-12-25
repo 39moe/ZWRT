@@ -249,6 +249,22 @@ struct zmesh_radio_cfg_set {
 #define ZMESH_ROAM_11R          0x04U
 #define ZMESH_ROAM_VALID        0x80U
 
+/*
+ * MAC list in an M2 (ZMESH_EXT_CAP_ACL), at most as many as the page takes.
+ * Not present: keep what is there. An empty one: no list any more.
+ */
+#define ZMESH_WSC_MAX_ACL      32U
+#define ZMESH_WSC_ACL_OFF      0U
+#define ZMESH_WSC_ACL_ALLOW    1U
+#define ZMESH_WSC_ACL_DENY     2U
+
+struct zmesh_wsc_acl {
+	bool    present;
+	uint8_t policy;
+	uint8_t count;
+	uint8_t macs[ZMESH_WSC_MAX_ACL][6];
+};
+
 struct zmesh_intent_ir {
 	uint32_t tx_id;
 	char     ssid[33];
@@ -263,6 +279,7 @@ struct zmesh_intent_ir {
 	uint16_t mdid;
 	uint8_t  band_mask;   /* 0=all bands, bit0=2.4G, bit1=5G, bit2=6G */
 	struct zmesh_radio_cfg_set radio_cfg; /* from the M2 */
+	struct zmesh_wsc_acl acl; /* the same */
 };
 
 struct zmesh_roam_req_ir {

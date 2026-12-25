@@ -125,6 +125,7 @@ typedef enum {
 #define ZMESH_EXT_CAP_BACKHAUL          (1U << 9)
 /* Takes the radio settings in the M2 (WSC extension 0x02), reports RADIO_STATE */
 #define ZMESH_EXT_CAP_RADIO_CFG         (1U << 10)
+#define ZMESH_EXT_CAP_ACL               (1U << 11) /* takes the MAC list in an M2 */
 
 typedef enum {
 	ZMESH_2PC_PREPARE  = 1,
@@ -235,6 +236,7 @@ struct zmesh_wsc_session {
 	char    peer_serial[32];
 	struct zmesh_wsc_backhaul bh; /* M2: to send once, or received */
 	struct zmesh_radio_cfg_set rcfg; /* M2: to send once, or received */
+	struct zmesh_wsc_acl acl; /* the same for the MAC list */
 	bool    active;
 };
 

@@ -581,15 +581,6 @@ msgstr ""
 msgid ") also has pairing active. This device is locked as controller and will not demote; to adopt the other device as an agent, unbind or reset it first."
 msgstr ""
 
-msgid "Scheduled Quiet Hours active: fronthaul Wi-Fi across the mesh is sleeping on schedule (802.11s/WDS/wired backhaul remains online and will auto-resume)."
-msgstr ""
-
-msgid "Guest Wi-Fi Quiet Hours active: Guest Wi-Fi broadcasting is paused."
-msgstr ""
-
-msgid "Scheduled Night LED Off active: LEDs on all capable mesh nodes are turned off on schedule."
-msgstr ""
-
 msgid "Guest Wi-Fi timer active; auto-off in ~"
 msgstr ""
 
@@ -959,9 +950,6 @@ msgstr ""
 msgid "Wireless Network Settings"
 msgstr ""
 
-msgid "Configure Main Wi-Fi, IoT, and Guest networks; synced to joined agents upon saving"
-msgstr ""
-
 msgid "Smart Connect (Dual-Band Merge)"
 msgstr ""
 
@@ -980,22 +968,13 @@ msgstr ""
 msgid "Wi-Fi 5 Compatibility Mode"
 msgstr ""
 
-msgid "Improve compatibility with legacy printers, cameras, and older NICs by disabling Wi-Fi 6/7 extensions and mandatory PMF"
-msgstr ""
-
 msgid "2.4G IoT Network"
-msgstr ""
-
-msgid "Enable an isolated 2.4G WPA2-PSK network for 2.4G-only smart home devices"
 msgstr ""
 
 msgid "Guest Wi-Fi"
 msgstr ""
 
 msgid "Additional Wireless Networks (Multi-SSID)"
-msgstr ""
-
-msgid "Add up to 4 additional wireless networks, synced to compatible Mesh agents on save"
 msgstr ""
 
 msgid "5G High"
@@ -1364,21 +1343,6 @@ msgstr ""
 msgid "+ Add Schedule Rule"
 msgstr ""
 
-msgid "No schedule rules configured (supports mesh-wide night LED off, fronthaul/guest Wi-Fi quiet hours, and scheduled reboot; never triggers before NTP sync)."
-msgstr ""
-
-msgid "Mesh-Wide Night LED Off"
-msgstr ""
-
-msgid "Mesh-Wide Fronthaul Wi-Fi Quiet"
-msgstr ""
-
-msgid "Guest Wi-Fi Quiet Only"
-msgstr ""
-
-msgid "Scheduled Reboot (Start Time Only)"
-msgstr ""
-
 msgid "Schedule Type"
 msgstr ""
 
@@ -1392,9 +1356,6 @@ msgid "Repeat Days"
 msgstr ""
 
 msgid "Disable MAC Access Control"
-msgstr ""
-
-msgid "Blacklist (Block listed clients across all nodes and kick immediately)"
 msgstr ""
 
 msgid "Whitelist (Allow only listed clients to associate)"
@@ -1413,9 +1374,6 @@ msgid "Cannot add multicast, broadcast, or all-zero MAC addresses"
 msgstr ""
 
 msgid "MAC access control list supports up to 32 clients"
-msgstr ""
-
-msgid "List is empty. Added entries will sync to the controller and all compatible Mesh agents."
 msgstr ""
 
 msgid "Native Support"
@@ -1631,13 +1589,7 @@ msgstr ""
 msgid "Schedule Rules"
 msgstr ""
 
-msgid "Configure scheduled LED off, Wi-Fi quiet hours, and maintenance reboots (supports overnight ranges)"
-msgstr ""
-
 msgid "MAC Access Control"
-msgstr ""
-
-msgid "Configure whitelist/blacklist and sync across all Mesh nodes to prevent roaming bypass"
 msgstr ""
 
 msgid "Control Mode"
@@ -1950,4 +1902,67 @@ msgid "Disconnect When Steering by Hand"
 msgstr ""
 
 msgid "A client that is steered to another node by hand is disconnected if it does not move by itself. Automatic steering does this only when the client reported that it hears the other node"
+msgstr ""
+
+msgid "Guests reach the Internet only, not the home network. Runs on this unit only, not on the nodes"
+msgstr ""
+
+msgid "Not available: this unit does not route (for example access point mode), so guests could not be kept out of the home network"
+msgstr ""
+
+msgid "Names, passphrases and encryption of the main Wi-Fi are also sent to the joined nodes. Hidden name, IoT and guest networks apply to this unit only"
+msgstr ""
+
+msgid "For old printers and cameras: no Wi-Fi 6/7 on the IoT network and the additional networks. The main Wi-Fi is not changed"
+msgstr ""
+
+msgid "Separate 2.4G WPA2-PSK network name for smart home devices without 5G. They are in the home network like all others"
+msgstr ""
+
+msgid "Up to 4 more network names in the home network, on this unit only"
+msgstr ""
+
+msgid "Devices on this network cannot reach each other over Wi-Fi"
+msgstr ""
+
+msgid "No schedule rules configured. Possible are: LEDs off at night, Wi-Fi or guest Wi-Fi off, and a reboot of this unit."
+msgstr ""
+
+msgid "LEDs off (this unit and nodes that support it)"
+msgstr ""
+
+msgid "Guest Wi-Fi off"
+msgstr ""
+
+msgid "Reboot this unit (start time only)"
+msgstr ""
+
+msgid "Rules may run past midnight; the day is the one they start on. With the wireless backhaul on, 5G stays on"
+msgstr ""
+
+msgid "Guest Wi-Fi is off by schedule and comes back by itself."
+msgstr ""
+
+msgid "LEDs are off by schedule and come back by themselves."
+msgstr ""
+
+msgid "This unit has not got the time from a time server yet. No rule runs until then."
+msgstr ""
+
+msgid "Wi-Fi off (this unit and nodes that support it)"
+msgstr ""
+
+msgid "Wi-Fi is off by schedule and comes back by itself. Wired connections and the backhaul keep working."
+msgstr ""
+
+msgid "Blacklist (listed clients cannot connect)"
+msgstr ""
+
+msgid "The list applies to all Wi-Fi networks of this unit and to the main Wi-Fi of nodes with the same firmware. Nodes of other makers and older firmware do not take it"
+msgstr ""
+
+msgid "The list is empty"
+msgstr ""
+
+msgid "Wi-Fi 7 MLO networks on this unit do not use the list: a blocked client can still connect there"
 msgstr ""

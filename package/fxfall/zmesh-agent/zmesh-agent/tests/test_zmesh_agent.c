@@ -668,6 +668,7 @@ static zmesh_err_t split_mock_confirm(uint32_t tx_id, char *log_buf, size_t log_
 
 #ifndef ZMESH_NO_WSC
 static zmesh_err_t g_split_rc[2];
+static struct zmesh_wsc_acl g_split_acl; /* in the first TLV */
 
 static zmesh_err_t split_mock_apply_rc(const struct zmesh_intent_ir *in,
 				       char *log_buf, size_t log_sz)
@@ -730,6 +731,8 @@ static void split_renew(struct zmesh_agent_ctx *ag, const uint8_t ctrl[6],
 		(void)snprintf(in.ssid, sizeof(in.ssid), "%s", b ? ssid_5g : ssid_2g);
 		(void)snprintf(in.passphrase, sizeof(in.passphrase), "mesh-test-key");
 		in.akm_mask = ZMESH_AKM_PSK2;
+		reg->acl = g_split_acl;
+		reg->acl.present = g_split_acl.present && b == 0U;
 		assert(zmesh_wsc_build_m2_cmdu(reg, ctrl, &in, 41U, NULL, m2, sizeof(m2),
 					       &m2_len) == ZMESH_OK);
 		assert(zmesh_cmdu_parse(m2, m2_len, &hdr, &tlvs) == ZMESH_OK);
@@ -747,6 +750,8 @@ static void split_renew(struct zmesh_agent_ctx *ag, const uint8_t ctrl[6],
 	assert(g_split_seen[0].band_mask == 0x01U && g_split_seen[1].band_mask == 0x02U);
 	assert(strcmp(g_split_seen[0].ssid, ssid_2g) == 0);
 	assert(strcmp(g_split_seen[1].ssid, ssid_5g) == 0);
+	for (b = 0U; b < 2U; ++b)
+		assert(memcmp(&g_split_seen[b].acl, &g_split_acl, sizeof(g_split_acl)) == 0);
 	zmesh_wsc_session_clear(reg);
 	free(reg);
 }
@@ -805,6 +810,20 @@ static void test_split_band_renew(void)
 	split_renew(ag, ctrl, "New-2G", "New-5G");
 	assert(!zmesh_agent_needs_search(ag));
 	g_split_rc[1] = ZMESH_OK;
+
+	/* The MAC list: for both bands, and gone with the next M2 that has none */
+	assert((zmesh_agent_local_ext_caps(ag) & ZMESH_EXT_CAP_ACL) == 0U);
+	ops.mac_acl = true;
+	assert((zmesh_agent_local_ext_caps(ag) & ZMESH_EXT_CAP_ACL) != 0U);
+	g_split_acl.present = true;
+	split_renew(ag, ctrl, "New-2G", "New-5G");	/* an empty one */
+	g_split_acl.policy = ZMESH_WSC_ACL_DENY;
+	g_split_acl.count = 2U;
+	g_split_acl.macs[1][5] = 7U;
+	split_renew(ag, ctrl, "New-2G", "New-5G");
+	assert(ag->current_intent.acl.count == 2U);
+	memset(&g_split_acl, 0, sizeof(g_split_acl));
+	split_renew(ag, ctrl, "New-2G", "New-5G");
 
 	free(ag);
 	printf("[PASS] Split-band Renew: same config per band, a failed band is asked for again\n");

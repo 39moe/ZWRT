@@ -1589,6 +1589,7 @@ zmesh_err_t zmesh_1905_parse_btm_report(const struct zmesh_tlv_index *tlvs,
 #define WSC_ATTR_VENDOR_EXT        0x1049U
 #define WSC_ZMESH_BACKHAUL         0x01U	/* vendor extension, OUI 02:5A:4D */
 #define WSC_ZMESH_RADIO_CFG        0x02U	/* vendor extension, see wsc_parse_radio_cfg() */
+#define WSC_ZMESH_ACL              0x03U	/* the same, see wsc_parse_acl() */
 #define WSC_ATTR_VERSION           0x104AU
 
 #define WSC_MSG_M1                 0x04U
@@ -1802,6 +1803,17 @@ static bool wsc_put_zmesh_ext(uint8_t *buf, size_t cap, size_t *off,
 						      ZMESH_EXT_OUI_2 };
 	size_t n, i;
 
+	if (sess->acl.present) {
+		uint8_t a[7U + ZMESH_WSC_MAX_ACL * 6U] = { ZMESH_EXT_OUI_0, ZMESH_EXT_OUI_1,
+							   ZMESH_EXT_OUI_2, WSC_ZMESH_ACL, 1U };
+
+		a[5] = sess->acl.policy;
+		a[6] = sess->acl.count;
+		memcpy(a + 7, sess->acl.macs, (size_t)sess->acl.count * 6U);
+		if (!wsc_put_attr(buf, cap, off, WSC_ATTR_VENDOR_EXT, a,
+				  (uint16_t)(7U + sess->acl.count * 6U)))
+			return false;
+	}
 	if (!sess->rcfg.present)
 		return true;
 	v[3] = WSC_ZMESH_RADIO_CFG;
@@ -2035,6 +2047,36 @@ static void wsc_parse_radio_cfg(const uint8_t *p, size_t len, struct zmesh_radio
 	}
 }
 
+/* MAC list: OUI, 0x03, version, policy, count, the addresses */
+static void wsc_parse_acl(const uint8_t *p, size_t len, struct zmesh_wsc_acl *out)
+{
+	static const uint8_t head[4] = { ZMESH_EXT_OUI_0, ZMESH_EXT_OUI_1, ZMESH_EXT_OUI_2,
+					 WSC_ZMESH_ACL };
+
+	while (len >= 4U) {
+		uint16_t type = get_be16(p), l = get_be16(p + 2);
+
+		if ((size_t)l + 4U > len)
+			return;
+		p += 4;
+		len -= 4U;
+		if (type == WSC_ATTR_VENDOR_EXT && l >= 7U && memcmp(p, head, 4U) == 0) {
+			if (p[4] < 1U || p[5] > ZMESH_WSC_ACL_DENY ||
+			    p[6] > ZMESH_WSC_MAX_ACL || 7U + (size_t)p[6] * 6U > l ||
+			    (p[5] != ZMESH_WSC_ACL_OFF && p[6] == 0U))
+				return;
+			memset(out, 0, sizeof(*out));
+			out->policy = p[5];
+			out->count  = p[5] == ZMESH_WSC_ACL_OFF ? 0U : p[6];
+			memcpy(out->macs, p + 7, (size_t)out->count * 6U);
+			out->present = true;
+			return;
+		}
+		p += l;
+		len -= l;
+	}
+}
+
 zmesh_err_t zmesh_wsc_parse_m2_tlv(struct zmesh_wsc_session *sess,
 				   const uint8_t *wsc_val, size_t wsc_len,
 				   struct zmesh_intent_ir *intent_out)
@@ -2110,6 +2152,7 @@ zmesh_err_t zmesh_wsc_parse_m2_tlv(struct zmesh_wsc_session *sess,
 
 	/* Not only from a TLV that is used below: the last one of the CMDU counts */
 	wsc_parse_radio_cfg(sess->scratch, plain_len, &sess->rcfg);
+	wsc_parse_acl(sess->scratch, plain_len, &sess->acl);
 
 	/* Support both flat encrypted attributes AND nested WSC_ATTR_CREDENTIAL (0x100E) from prplMesh/commercial registrars! */
 	cred_wrap = wsc_find_attr(sess->scratch, plain_len, WSC_ATTR_CREDENTIAL, &cred_l);

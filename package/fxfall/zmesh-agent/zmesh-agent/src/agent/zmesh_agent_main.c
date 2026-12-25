@@ -866,7 +866,7 @@ int main(int argc, char **argv)
 	}
 
 	if (dry_run_intent || apply_intent_now) {
-		struct zmesh_intent_ir intent;
+		static struct zmesh_intent_ir intent; /* too large for the stack */
 		char log_buf[160] = "";
 
 		if (!opt_ssid || !opt_ssid[0]) {

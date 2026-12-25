@@ -21,7 +21,8 @@
 extern "C" {
 #endif
 
-#define ZMESHD_LOCAL_MAX_VAPS   ZMESH_MAX_RADIOS
+/* Guest, IoT and additional networks count as well */
+#define ZMESHD_LOCAL_MAX_VAPS   16U
 #define ZMESHD_LOCAL_MAX_STAS   64U
 
 typedef void (*zmeshd_hapd_sta_ev_fn)(const uint8_t sta_mac[6],

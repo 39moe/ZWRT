@@ -2,6 +2,7 @@
 /*
  * test_renew.c - unicast AP-Autoconfig Renews to nodes that have not fetched
  * the current Wi-Fi profile: when they go out, to whom, and when they end.
+ * And the local APs a node hears of.
  */
 #define ZMESHD_NO_MAIN 1
 #include "../src/daemon/zmeshd_main.c"
@@ -502,6 +503,32 @@ static void test_role_auto(void)
 	printf("[PASS] role=auto: no Renew\n");
 }
 
+/* More local APs than the topology response holds: those of the main Wi-Fi first */
+static void test_topo_aps(void)
+{
+	static const char *const ssid[7] = { "Guest", "Guest", "IoT", "Office", "Office", "Main", "Main-5G" };
+	struct zmeshd_state *st = zmeshd_state_alloc();
+	unsigned int i;
+
+	assert(st);
+	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "Main");
+	(void)snprintf(st->intent.ssid_5g, sizeof(st->intent.ssid_5g), "Main-5G");
+	st->intent.split_band = true;
+	for (i = 0U; i < 7U; ++i) {
+		struct zmesh_radio_ir *r = &st->local_hapd.radios[i];
+
+		r->present = true;
+		r->band = (uint8_t)((i + 1U) % 2U);
+		r->bssid[5] = (uint8_t)i;
+		(void)snprintf(r->ssid, sizeof(r->ssid), "%s", ssid[i]);
+	}
+	assert(topo_local_radios(st) == ZMESH_MAX_RADIOS);
+	assert(st->topo_radios[0].bssid[5] == 5U && st->topo_radios[1].bssid[5] == 6U &&
+	       st->topo_radios[2].bssid[5] == 0U);
+	zmeshd_state_free(st);
+	printf("[PASS] main APs first in the topology response\n");
+}
+
 int main(void)
 {
 	(void)snprintf(g_dir, sizeof(g_dir), "/tmp/zmesh-renew.%d", (int)getpid());
@@ -515,6 +542,7 @@ int main(void)
 	test_not_asked();
 	test_profile_unset();
 	test_role_auto();
+	test_topo_aps();
 	(void)unlink(g_conf);
 	(void)rmdir(g_dir);
 	printf("test_renew: all passed\n");

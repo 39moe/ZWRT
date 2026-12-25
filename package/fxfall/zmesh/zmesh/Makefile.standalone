@@ -99,6 +99,9 @@ ifeq ($(ZMESH_ZTE_ROOMPON),1)
   endif
 endif
 
+# test_wsc_m2_max reads our largest M2 with the parser of zmesh-agent
+AGENT_DIR    ?= ../../zmesh-agent/zmesh-agent
+
 CROSS_CC     ?= aarch64-openwrt-linux-musl-gcc
 CROSS_CFLAGS := -std=gnu11 -Os -Wall -Wextra -Werror -fstack-usage -Wframe-larger-than=1536 -Iinclude
 
@@ -231,6 +234,17 @@ test: bins plugins
 		tests/test_radio_m2.c $(EXPORT_FLAG) $(DL_LIBS) \
 		-o $(BUILD_DIR)/tests/test_radio_m2
 	$(BUILD_DIR)/tests/test_radio_m2
+ifneq ($(wildcard $(AGENT_DIR)/src/common/zmesh_1905.c),)
+	$(CC) -I$(AGENT_DIR)/include $(CFLAGS) $(SAN_FLAGS) $(SHLIB_FLAGS) -fvisibility=hidden \
+		$(addprefix $(AGENT_DIR)/,$(COMMON_SRCS)) tests/wsc_m2_agent.c \
+		-o $(BUILD_DIR)/tests/wsc_m2_agent.$(SHLIB_EXT)
+	$(CC) $(CFLAGS) $(SAN_FLAGS) $(COMMON_SRCS) tests/test_wsc_m2_max.c \
+		$(BUILD_DIR)/tests/wsc_m2_agent.$(SHLIB_EXT) \
+		-o $(BUILD_DIR)/tests/test_wsc_m2_max
+	$(BUILD_DIR)/tests/test_wsc_m2_max
+else
+	@echo "test_wsc_m2_max skipped (no $(AGENT_DIR))"
+endif
 	$(CC) $(CFLAGS) $(SAN_FLAGS) \
 		$(COMMON_SRCS) tests/test_tpds_radio.c \
 		-o $(BUILD_DIR)/tests/test_tpds_radio

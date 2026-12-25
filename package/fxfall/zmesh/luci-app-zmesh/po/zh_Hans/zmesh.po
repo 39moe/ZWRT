@@ -589,15 +589,6 @@ msgstr "多主控冲突告警：检测到另一台主控（"
 msgid ") also has pairing active. This device is locked as controller and will not demote; to adopt the other device as an agent, unbind or reset it first."
 msgstr "）也在发起配对。本机已锁定主控不会降级；如需纳管对方为子节点，请先解绑或重置对方。"
 
-msgid "Scheduled Quiet Hours active: fronthaul Wi-Fi across the mesh is sleeping on schedule (802.11s/WDS/wired backhaul remains online and will auto-resume)."
-msgstr "当前处于【定时静音时段】，全网前传 Wi-Fi 已按计划休眠（802.11s/WDS/有线回程保持在线，到点自动恢复）。"
-
-msgid "Guest Wi-Fi Quiet Hours active: Guest Wi-Fi broadcasting is paused."
-msgstr "当前处于【访客网络定时静音时段】，访客 Wi-Fi 已暂停广播。"
-
-msgid "Scheduled Night LED Off active: LEDs on all capable mesh nodes are turned off on schedule."
-msgstr "当前处于【指示灯定时夜间关闭时段】，全网支持灯光管控节点的机身指示灯已按计划熄灭。"
-
 msgid "Guest Wi-Fi timer active; auto-off in ~"
 msgstr "访客 Wi-Fi 限时开启中，预计剩余 "
 
@@ -967,9 +958,6 @@ msgstr "节点角色"
 msgid "Wireless Network Settings"
 msgstr "无线网络设置"
 
-msgid "Configure Main Wi-Fi, IoT, and Guest networks; synced to joined agents upon saving"
-msgstr "配置主 Wi-Fi、IoT 与访客网络，保存后同步至已接入的子节点"
-
 msgid "Smart Connect (Dual-Band Merge)"
 msgstr "双频合一"
 
@@ -988,23 +976,14 @@ msgstr "隐藏主 Wi-Fi SSID"
 msgid "Wi-Fi 5 Compatibility Mode"
 msgstr "Wi-Fi 5 兼容模式"
 
-msgid "Improve compatibility with legacy printers, cameras, and older NICs by disabling Wi-Fi 6/7 extensions and mandatory PMF"
-msgstr "提升老旧打印机、摄像头与旧款网卡的兼容性，关闭 Wi-Fi 6/7 扩展特性及强制 PMF"
-
 msgid "2.4G IoT Network"
 msgstr "2.4G IoT 专用网络"
-
-msgid "Enable an isolated 2.4G WPA2-PSK network for 2.4G-only smart home devices"
-msgstr "启用独立的 2.4G WPA2-PSK 网络，适配仅支持 2.4G 的智能家居设备"
 
 msgid "Guest Wi-Fi"
 msgstr "访客 Wi-Fi"
 
 msgid "Additional Wireless Networks (Multi-SSID)"
 msgstr "额外无线网络 (多 SSID)"
-
-msgid "Add up to 4 additional wireless networks, synced to compatible Mesh agents on save"
-msgstr "最多可添加 4 个附加无线网络，保存后同步至兼容的 Mesh 子节点"
 
 msgid "5G High"
 msgstr "5G 高频"
@@ -1372,21 +1351,6 @@ msgstr "定时规则最多支持 8 条"
 msgid "+ Add Schedule Rule"
 msgstr "+ 添加定时规则"
 
-msgid "No schedule rules configured (supports mesh-wide night LED off, fronthaul/guest Wi-Fi quiet hours, and scheduled reboot; never triggers before NTP sync)."
-msgstr "暂未配置定时规则（支持全网指示灯夜间熄灭、前传/访客 Wi-Fi 定时静音及凌晨定时重启维护，未完成 NTP 校时前绝不误触发）。"
-
-msgid "Mesh-Wide Night LED Off"
-msgstr "全网面板指示灯夜间关闭"
-
-msgid "Mesh-Wide Fronthaul Wi-Fi Quiet"
-msgstr "全网前传 Wi-Fi 静音"
-
-msgid "Guest Wi-Fi Quiet Only"
-msgstr "仅访客 Wi-Fi 静音"
-
-msgid "Scheduled Reboot (Start Time Only)"
-msgstr "定时重启维护 (仅按开始时间)"
-
 msgid "Schedule Type"
 msgstr "计划类型"
 
@@ -1401,9 +1365,6 @@ msgstr "重复星期"
 
 msgid "Disable MAC Access Control"
 msgstr "关闭 MAC 访问控制"
-
-msgid "Blacklist (Block listed clients across all nodes and kick immediately)"
-msgstr "黑名单模式（禁止列表内终端连入全网任一节点并立即踢下线）"
 
 msgid "Whitelist (Allow only listed clients to associate)"
 msgstr "白名单模式（仅允许列表内终端接入 Wi-Fi）"
@@ -1422,9 +1383,6 @@ msgstr "不可添加组播、广播或全零 MAC 地址"
 
 msgid "MAC access control list supports up to 32 clients"
 msgstr "MAC 访问控制列表最多支持 32 个终端"
-
-msgid "List is empty. Added entries will sync to the controller and all compatible Mesh agents."
-msgstr "当前列表为空。添加后将同步至主路由与所有兼容的 Mesh 子节点。"
 
 msgid "Native Support"
 msgstr "原生支持"
@@ -1639,14 +1597,8 @@ msgstr "仅在开启配对窗口期间向新设备下发无线凭据；已配对
 msgid "Schedule Rules"
 msgstr "定时计划"
 
-msgid "Configure scheduled LED off, Wi-Fi quiet hours, and maintenance reboots (supports overnight ranges)"
-msgstr "配置指示灯定时关闭、Wi-Fi 定时开关与定时重启维护（支持跨午夜时段）"
-
 msgid "MAC Access Control"
 msgstr "MAC 地址访问控制"
-
-msgid "Configure whitelist/blacklist and sync across all Mesh nodes to prevent roaming bypass"
-msgstr "配置黑白名单并同步至各 Mesh 节点，避免被限制终端在节点间漫游绕过"
 
 msgid "Control Mode"
 msgstr "控制模式"
@@ -2055,3 +2007,66 @@ msgstr "手动引导时断开终端"
 
 msgid "A client that is steered to another node by hand is disconnected if it does not move by itself. Automatic steering does this only when the client reported that it hears the other node"
 msgstr "手动把终端引导到别的节点时，如果它自己不切换，就断开它。自动引导只有在终端报告能收到目标节点时才会断开"
+
+msgid "Guests reach the Internet only, not the home network. Runs on this unit only, not on the nodes"
+msgstr "访客只能上网，不能访问家庭网络。仅在本机开启，不下发到子节点"
+
+msgid "Not available: this unit does not route (for example access point mode), so guests could not be kept out of the home network"
+msgstr "不可用：本机没有做路由（例如 AP 模式），无法把访客与家庭网络隔开"
+
+msgid "Names, passphrases and encryption of the main Wi-Fi are also sent to the joined nodes. Hidden name, IoT and guest networks apply to this unit only"
+msgstr "主 Wi-Fi 的名称、密码和加密方式会同时下发到已入网节点；隐藏名称、IoT 和访客网络只对本机生效"
+
+msgid "For old printers and cameras: no Wi-Fi 6/7 on the IoT network and the additional networks. The main Wi-Fi is not changed"
+msgstr "用于老旧打印机和摄像头：IoT 网络和附加网络不使用 Wi-Fi 6/7，主 Wi-Fi 不变"
+
+msgid "Separate 2.4G WPA2-PSK network name for smart home devices without 5G. They are in the home network like all others"
+msgstr "给不支持 5G 的智能家居设备单独一个 2.4G WPA2-PSK 网络名称，设备仍在家庭网络内"
+
+msgid "Up to 4 more network names in the home network, on this unit only"
+msgstr "最多再添加 4 个网络名称，接入家庭网络，仅在本机生效"
+
+msgid "Devices on this network cannot reach each other over Wi-Fi"
+msgstr "连接此网络的设备之间不能通过 Wi-Fi 互相访问"
+
+msgid "No schedule rules configured. Possible are: LEDs off at night, Wi-Fi or guest Wi-Fi off, and a reboot of this unit."
+msgstr "暂未配置定时规则。可设置：夜间关闭指示灯、关闭 Wi-Fi 或访客 Wi-Fi、重启本机。"
+
+msgid "LEDs off (this unit and nodes that support it)"
+msgstr "关闭指示灯（本机和支持的节点）"
+
+msgid "Guest Wi-Fi off"
+msgstr "关闭访客 Wi-Fi"
+
+msgid "Reboot this unit (start time only)"
+msgstr "重启本机（仅按开始时间）"
+
+msgid "Rules may run past midnight; the day is the one they start on. With the wireless backhaul on, 5G stays on"
+msgstr "规则可跨越午夜，日期以开始当天为准。启用无线回程时 5G 保持开启"
+
+msgid "Guest Wi-Fi is off by schedule and comes back by itself."
+msgstr "访客 Wi-Fi 正按定时计划关闭，到时自动恢复。"
+
+msgid "LEDs are off by schedule and come back by themselves."
+msgstr "指示灯正按定时计划关闭，到时自动恢复。"
+
+msgid "This unit has not got the time from a time server yet. No rule runs until then."
+msgstr "本机尚未从时间服务器获取时间，在此之前所有规则都不会执行。"
+
+msgid "Wi-Fi off (this unit and nodes that support it)"
+msgstr "关闭 Wi-Fi（本机和支持的节点）"
+
+msgid "Wi-Fi is off by schedule and comes back by itself. Wired connections and the backhaul keep working."
+msgstr "Wi-Fi 正按定时计划关闭，到时自动恢复。有线连接和回程不受影响。"
+
+msgid "Blacklist (listed clients cannot connect)"
+msgstr "黑名单（名单中的终端不能连接）"
+
+msgid "The list applies to all Wi-Fi networks of this unit and to the main Wi-Fi of nodes with the same firmware. Nodes of other makers and older firmware do not take it"
+msgstr "名单对本机的所有 Wi-Fi 以及同固件节点的主 Wi-Fi 生效。其他厂商的节点和旧固件节点不接收名单"
+
+msgid "The list is empty"
+msgstr "名单为空"
+
+msgid "Wi-Fi 7 MLO networks on this unit do not use the list: a blocked client can still connect there"
+msgstr "本机的 Wi-Fi 7 MLO 网络不使用名单：被拦截的终端仍能连上它"

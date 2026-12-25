@@ -587,6 +587,55 @@ static void check_settings(void)
 	printf("[PASS] radio settings: one reload, refused values, backhaul, restore, write error, rollback\n");
 }
 
+/* The MAC list of the controller on the APs, the user's own one is kept */
+static void check_acl(void)
+{
+	static struct zmesh_intent_ir in;
+	char cmd[512];
+
+	memset(&in, 0, sizeof(in));
+	zput("etc/config/wireless", g_wireless);
+	(void)snprintf(cmd, sizeof(cmd), "uci set wireless.ap1.macfilter=deny && "
+		       "uci add_list wireless.ap1.maclist=10:00:00:00:00:99 && uci commit wireless");
+	assert(system(cmd) == 0);
+	(void)snprintf(in.ssid, sizeof(in.ssid), "Home");
+	in.akm_mask = ZMESH_AKM_OPEN;
+	in.tx_id = 50U;
+	apply_cfg(&in, ZMESH_OK);
+	assert(cfg_is("ap0", "macfilter", NULL) && cfg_is("ap1", "maclist", "10:00:00:00:00:99"));
+	(void)reloads();
+
+	in.acl.present = true;
+	in.acl.policy = ZMESH_WSC_ACL_ALLOW;
+	in.acl.count = 2U;
+	memcpy(in.acl.macs, "\x10\0\0\0\0\x01\x10\0\0\0\0\x02", 12U);
+	apply_cfg(&in, ZMESH_OK);
+	assert(cfg_is("ap0", "macfilter", "allow") && cfg_is("ap1", "macfilter", "allow"));
+	assert(cfg_is("ap0", "maclist", "10:00:00:00:00:01 10:00:00:00:00:02"));
+	assert(cfg_is("ap1", "maclist", "10:00:00:00:00:01 10:00:00:00:00:02") && reloads() == 1U);
+	apply_cfg(&in, ZMESH_OK);
+	assert(reloads() == 0U);
+	/* Another list; one that is not in the M2 stays */
+	in.acl.policy = ZMESH_WSC_ACL_DENY;
+	in.acl.count = 1U;
+	apply_cfg(&in, ZMESH_OK);
+	assert(cfg_is("ap1", "macfilter", "deny") && cfg_is("ap1", "maclist", "10:00:00:00:00:01"));
+	in.acl.present = false;
+	apply_cfg(&in, ZMESH_OK);
+	assert(cfg_is("ap0", "maclist", "10:00:00:00:00:01") && reloads() == 1U);
+	/* Off: as before */
+	memset(&in.acl, 0, sizeof(in.acl));
+	in.acl.present = true;
+	apply_cfg(&in, ZMESH_OK);
+	assert(cfg_is("ap0", "macfilter", NULL) && cfg_is("ap0", "maclist", NULL) &&
+	       cfg_is("ap0", "zmesh_acl", NULL));
+	assert(cfg_is("ap1", "macfilter", "deny") && cfg_is("ap1", "maclist", "10:00:00:00:00:99") &&
+	       cfg_is("ap1", "zmesh_acl_maclist", NULL) && reloads() == 1U);
+	apply_cfg(&in, ZMESH_OK);
+	assert(reloads() == 0U);
+	printf("[PASS] MAC list of the controller on the APs\n");
+}
+
 /*
  * What a radio can do is not known (just started, driver without an answer):
  * nothing unchecked is written, nothing else waits for it, and it is done later.
@@ -826,6 +875,7 @@ static void check_fakes(const char *dir)
 	check_live();
 	if (system("uci -q show wireless >/dev/null") == 0) {
 		check_settings();
+		check_acl();
 		check_waiting();
 		check_dual_5g();
 	} else {

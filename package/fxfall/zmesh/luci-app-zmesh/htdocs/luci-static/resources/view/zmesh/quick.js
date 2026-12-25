@@ -150,7 +150,8 @@ return view.extend({
 			iotBox.style.display = iotEn.checked ? 'flex' : 'none';
 		});
 
-		var guestEn = E('input', { 'type': 'checkbox', 'checked': cfg.guest_enabled ? 'checked' : null });
+		var guestOk = cfg.guest_supported !== false;
+		var guestEn = E('input', { 'type': 'checkbox', 'checked': (guestOk && cfg.guest_enabled) ? 'checked' : null });
 		var guestSsid = E('input', { 'class': 'zmesh-input', 'type': 'text', 'value': cfg.guest_ssid || 'ZMesh-Guest' });
 		var guestKey = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.guest_key || '', 'placeholder': _('Leave empty for Open Guest Wi-Fi, or enter an 8~63 char passphrase') });
 		var guestDurSel = E('select', { 'class': 'zmesh-select' }, [
@@ -160,7 +161,7 @@ return view.extend({
 			E('option', { 'value': '8', 'selected': Number(cfg.guest_duration_hours) === 8 ? 'selected' : null }, _('Auto-off after 8 hours')),
 			E('option', { 'value': '24', 'selected': Number(cfg.guest_duration_hours) === 24 ? 'selected' : null }, _('Auto-off after 24 hours'))
 		]);
-		var guestBox = E('div', { 'style': 'display:' + (cfg.guest_enabled ? 'flex' : 'none') + ';flex-direction:column;gap:12px;' }, [
+		var guestBox = E('div', { 'style': 'display:' + (guestEn.checked ? 'flex' : 'none') + ';flex-direction:column;gap:12px;' }, [
 			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Guest Wi-Fi SSID')), guestSsid ]),
 			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Guest Wi-Fi Passphrase')), guestKey ]),
 			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Guest Auto-Off Timer')), guestDurSel ])
@@ -251,7 +252,7 @@ return view.extend({
 						E('th', {}, _('SSID')),
 						E('th', {}, _('Encryption')),
 						E('th', {}, _('Passphrase')),
-						E('th', {}, _('Isolate')),
+						E('th', { 'title': _('Devices on this network cannot reach each other over Wi-Fi') }, _('Isolate')),
 						E('th', {}, _('Action'))
 					])),
 					E('tbody', {}, rows)
@@ -276,7 +277,7 @@ return view.extend({
 				hiddenChk, wifi5CompatChk, iotEn, iotSsid, iotKey,
 				guestEn, guestSsid, guestKey, guestDurSel, addBssBtn
 			].forEach(function(el) {
-				if (lock)
+				if (lock || (el === guestEn && !guestOk))
 					el.setAttribute('disabled', 'disabled');
 				else
 					el.removeAttribute('disabled');
@@ -369,7 +370,7 @@ return view.extend({
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('Wireless Network Settings')),
-						E('div', { 'class': 'zmesh-sub' }, _('Configure Main Wi-Fi, IoT, and Guest networks; synced to joined agents upon saving'))
+						E('div', { 'class': 'zmesh-sub' }, _('Names, passphrases and encryption of the main Wi-Fi are also sent to the joined nodes. Hidden name, IoT and guest networks apply to this unit only'))
 					])
 				]),
 				E('div', { 'class': 'zmesh-form' }, [
@@ -405,18 +406,25 @@ return view.extend({
 						E('label', {}, _('Wi-Fi 5 Compatibility Mode')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							wifi5CompatChk,
-							(' ' + _('Improve compatibility with legacy printers, cameras, and older NICs by disabling Wi-Fi 6/7 extensions and mandatory PMF'))
+							(' ' + _('For old printers and cameras: no Wi-Fi 6/7 on the IoT network and the additional networks. The main Wi-Fi is not changed'))
 						])
 					]),
 					E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('2.4G IoT Network')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							iotEn,
-							(' ' + _('Enable an isolated 2.4G WPA2-PSK network for 2.4G-only smart home devices'))
+							(' ' + _('Separate 2.4G WPA2-PSK network name for smart home devices without 5G. They are in the home network like all others'))
 						])
 					]),
 					iotBox,
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Guest Wi-Fi')), guestEn ]),
+					E('div', { 'class': 'zmesh-row' }, [
+						E('label', {}, _('Guest Wi-Fi')),
+						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
+							guestEn,
+							(' ' + (guestOk ? _('Guests reach the Internet only, not the home network. Runs on this unit only, not on the nodes')
+								: _('Not available: this unit does not route (for example access point mode), so guests could not be kept out of the home network')))
+						])
+					]),
 					guestBox
 				])
 			]),
@@ -424,7 +432,7 @@ return view.extend({
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('Additional Wireless Networks (Multi-SSID)')),
-						E('div', { 'class': 'zmesh-sub' }, _('Add up to 4 additional wireless networks, synced to compatible Mesh agents on save'))
+						E('div', { 'class': 'zmesh-sub' }, _('Up to 4 more network names in the home network, on this unit only'))
 					]),
 					addBssBtn
 				]),

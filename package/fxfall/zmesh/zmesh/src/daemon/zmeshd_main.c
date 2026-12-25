@@ -135,6 +135,7 @@ struct zmesh_node_renew {
 	bool     all_bss;   /* stock ZTE: with zte_acd its M2s carry Guest and IoT too */
 	bool     bh;        /* its M2s carry the wireless backhaul settings */
 	bool     rcfg;      /* its M2s carry the radio settings and 11k/11v */
+	bool     acl;       /* its M2s carry the MAC list */
 	bool     online;    /* as of the last tick */
 	uint8_t  tries;     /* unicast Renews since the profile was loaded */
 	uint64_t next_ms;
@@ -199,6 +200,7 @@ struct zmeshd_state {
 	struct zmesh_cmdu_reasm    reasm[ZMESH_REASM_SLOTS];
 	uint8_t                    tx_frag_buf[4096];
 	uint8_t                    topo_resp_tlvs[4096];
+	struct zmesh_radio_ir      topo_radios[ZMESH_MAX_RADIOS];
 	struct zmesh_nr_entry_ir   nr_scratch[ZMESH_MAX_NR_ENTRIES];
 	uint32_t                   last_topo_nr_sig;
 	uint64_t                   nr_dirty_since_ms;
@@ -223,6 +225,7 @@ struct zmeshd_state {
 	uint32_t                   profile_crc_all; /* the same with what zte_acd adds */
 	uint32_t                   profile_crc_bh; /* wireless backhaul settings */
 	uint32_t                   profile_policy; /* 11k, 11v and mobility domain */
+	uint32_t                   profile_crc_acl; /* MAC list */
 	struct zmesh_node_ext      node_ext[ZMESH_MAX_NODES]; /* parallel to nodes[] */
 	struct zmesh_node_rcfg     node_rcfg[ZMESH_MAX_NODES];
 	size_t                     node_rcfg_count;
@@ -2884,6 +2887,30 @@ static const char *effective_radio_ssid(const struct zmeshd_state *st,
 	return "";
 }
 
+/*
+ * This unit's APs for the topology response, which has room for
+ * ZMESH_MAX_RADIOS: those of the main Wi-Fi first, then guest and others
+ */
+static size_t topo_local_radios(struct zmeshd_state *st)
+{
+	const struct zmesh_intent_ir *in = &st->intent;
+	size_t n = 0U;
+	uint8_t pass, r;
+
+	for (pass = 0U; pass < 2U; ++pass)
+		for (r = 0U; r < ZMESHD_LOCAL_MAX_VAPS && n < ZMESH_MAX_RADIOS; ++r) {
+			const struct zmesh_radio_ir *rad = &st->local_hapd.radios[r];
+			bool main_ap = strcmp(rad->ssid, in->ssid) == 0 ||
+				       (in->split_band && rad->band != 0U && rad->ssid[0] &&
+					(strcmp(rad->ssid, in->ssid_5g) == 0 ||
+					 strcmp(rad->ssid, in->ssid_5gh) == 0));
+
+			if (rad->present && !rad->disabled && main_ap == (pass == 0U))
+				st->topo_radios[n++] = *rad;
+		}
+	return n;
+}
+
 static bool nr_cand_already_listed(const struct zmesh_nr_entry_ir *list,
 				   size_t cnt, const uint8_t bssid[6])
 {
@@ -4742,6 +4769,61 @@ static void fill_wsc_radio_cfg(struct zmeshd_state *st, const uint8_t al_mac[6])
 	memcpy(rc->r, n.r, sizeof(rc->r));
 }
 
+/* The MAC list for our own agents, an empty one when it is off */
+static void fill_wsc_acl(struct zmeshd_state *st)
+{
+	struct zmesh_wsc_acl *a = &st->wsc_sess.acl;
+
+	memset(a, 0, sizeof(*a));
+	a->present = true;
+	if (st->fh_cfg.acl_policy == ZMESH_HOST_ACL_OFF || st->fh.acl_cnt == 0U)
+		return;
+	a->policy = st->fh_cfg.acl_policy == ZMESH_HOST_ACL_ALLOW ?
+		    ZMESH_WSC_ACL_ALLOW : ZMESH_WSC_ACL_DENY;
+	a->count = st->fh.acl_cnt < ZMESH_WSC_MAX_ACL ?
+		   (uint8_t)st->fh.acl_cnt : (uint8_t)ZMESH_WSC_MAX_ACL;
+	memcpy(a->macs, st->fh.acl_macs, (size_t)a->count * 6U);
+}
+
+/*
+ * One M2 (rf[0] == 0: all bands of the M1) or two into st->tx_frag_buf, with
+ * the backhaul settings, the radio settings of node @nidx (-1: @src_mac) and
+ * the MAC list where asked for.
+ */
+static zmesh_err_t build_own_m2(struct zmeshd_state *st, const uint8_t src_mac[6],
+				const uint8_t ruid[6], uint16_t mid, const uint8_t rf[2],
+				int nidx, bool with_bh, bool with_rcfg, bool with_acl,
+				size_t *txlen)
+{
+	zmesh_err_t rc;
+
+	for (;;) {
+		/* Each goes into the first M2 only and is gone after that */
+		if (with_bh)
+			st->wsc_sess.bh = st->bh;
+		if (with_rcfg)
+			fill_wsc_radio_cfg(st, nidx >= 0 ? st->nodes[nidx].al_mac : src_mac);
+		if (with_acl)
+			fill_wsc_acl(st);
+		else
+			st->wsc_sess.acl.present = false;
+		if (rf[0] != 0U)
+			rc = zmesh_wsc_build_m2_multi_cmdu(&st->wsc_sess, ruid, st->m2_intents,
+							   rf, 2U, mid, NULL, st->tx_frag_buf,
+							   sizeof(st->tx_frag_buf), txlen);
+		else
+			rc = zmesh_wsc_build_m2_cmdu(&st->wsc_sess, ruid, &st->intent, mid, NULL,
+						     st->tx_frag_buf, sizeof(st->tx_frag_buf),
+						     txlen);
+		if (rc != ZMESH_ERR_NOSPC || !with_acl)
+			return rc;
+		/* Two long names and keys and a long list: the profile comes first */
+		with_acl = false;
+		fprintf(stderr, "zmeshd: the MAC list does not fit into the M2 for %02x:%02x:%02x:%02x:%02x:%02x, left out\n",
+			src_mac[0], src_mac[1], src_mac[2], src_mac[3], src_mac[4], src_mac[5]);
+	}
+}
+
 ZMESH_NOINLINE
 static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 			     uint16_t mid, const struct zmesh_tlv_index *tlvs)
@@ -4756,7 +4838,9 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 	int widx;
 	uint8_t bands = ZMESH_RENEW_BANDS;
 	const char *admit_reason = NULL;
-	uint8_t rf[2];
+	uint8_t rf[2] = { 0U, 0U };
+	bool with_bh, with_rcfg, with_acl;
+	int nidx;
 
 	if (!wsc || zmesh_wsc_parse_m1_tlv(wsc->val, wsc->len, &st->wsc_sess) != ZMESH_OK)
 		return;
@@ -4809,30 +4893,24 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 		st->wsc_sess.m1_len);
 
 	/* With the gate off nobody has admitted this node: no key for it */
-	if (st->wps_gate && wsc_m1_has_cap(tlvs, ZMESH_EXT_CAP_BACKHAUL)) {
-		int sidx = find_node_idx(st, src_mac);
-
-		st->wsc_sess.bh = st->bh;
-		if (sidx >= 0 || widx >= 0)
-			st->node_renew[sidx >= 0 ? sidx : widx].bh = true;
-	}
-
-	if (wsc_m1_has_cap(tlvs, ZMESH_EXT_CAP_RADIO_CFG)) {
-		int nidx = find_node_idx(st, src_mac);
-
-		if (nidx < 0)
-			nidx = widx;
-		fill_wsc_radio_cfg(st, nidx >= 0 ? st->nodes[nidx].al_mac : src_mac);
-		if (nidx >= 0)
-			st->node_renew[nidx].rcfg = true;
-	}
+	with_bh   = st->wps_gate && wsc_m1_has_cap(tlvs, ZMESH_EXT_CAP_BACKHAUL);
+	with_rcfg = wsc_m1_has_cap(tlvs, ZMESH_EXT_CAP_RADIO_CFG);
+	with_acl  = wsc_m1_has_cap(tlvs, ZMESH_EXT_CAP_ACL);
+	nidx = find_node_idx(st, src_mac);
+	if (nidx < 0)
+		nidx = widx;
+	if (nidx >= 0 && with_bh)
+		st->node_renew[nidx].bh = true;
+	if (nidx >= 0 && with_rcfg)
+		st->node_renew[nidx].rcfg = true;
+	if (nidx >= 0 && with_acl)
+		st->node_renew[nidx].acl = true;
 
 	if (wsc_m2_per_band(st, src_mac, ruid, mid, tlvs)) {
 		wsc_m2_sent(st, src_mac, widx, bands);
 	} else if (wsc_m2_split(st, tlvs, st->m2_intents, rf)) {
-		if (zmesh_wsc_build_m2_multi_cmdu(&st->wsc_sess, ruid, st->m2_intents, rf, 2U,
-						  mid, NULL, txbuf, sizeof(st->tx_frag_buf),
-						  &txlen) == ZMESH_OK) {
+		if (build_own_m2(st, src_mac, ruid, mid, rf, nidx, with_bh, with_rcfg, with_acl,
+				 &txlen) == ZMESH_OK) {
 			fprintf(stderr, "zmeshd: WSC M2 tx len=%zu ssid=%s, rf=0x%02x ssid=%s\n",
 				txlen, st->m2_intents[0].ssid, (unsigned)rf[1],
 				st->m2_intents[1].ssid);
@@ -4840,8 +4918,8 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 			wsc_m2_sent(st, src_mac, widx, ZMESH_RENEW_BANDS);
 		}
 		zmesh_wipe_secret(st->m2_intents, sizeof(st->m2_intents));
-	} else if (zmesh_wsc_build_m2_cmdu(&st->wsc_sess, ruid, &st->intent, mid, NULL,
-				    txbuf, sizeof(st->tx_frag_buf), &txlen) == ZMESH_OK) {
+	} else if (build_own_m2(st, src_mac, ruid, mid, rf, nidx, with_bh, with_rcfg, with_acl,
+				&txlen) == ZMESH_OK) {
 		const char *log_ssid = st->intent.ssid;
 		uint8_t log_akm = st->intent.akm_mask;
 
@@ -5097,7 +5175,7 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 			if (zmesh_1905_build_ctrl_topo_resp_tlvs(
 					st->topo_resp_tlvs, sizeof(st->topo_resp_tlvs), &txlen,
 					st->net.local_mac,
-					st->local_hapd.radios, st->local_hapd.radio_count,
+					st->topo_radios, topo_local_radios(st),
 					st->local_hapd.clients, st->local_hapd.client_count,
 					has_ext ? &ext : NULL) == ZMESH_OK) {
 				(void)host_send_cmdu_frag(st, src_mac, ZMESH_CMDU_TOPO_RESPONSE,
@@ -5563,12 +5641,12 @@ static bool broadcast_autocfg_renew(struct zmeshd_state *st)
 /*
  * The Wi-Fi profile was loaded or synced: when the names, keys or encryption
  * are not the ones from before, every node has to fetch them again. Guest,
- * IoT, hidden and the ACL only reach stock ZTE nodes (all_bss), and only with
- * zte_acd on.
+ * IoT and hidden only reach stock ZTE nodes (all_bss), and only with zte_acd
+ * on. The MAC list also goes to our own agents.
  */
 static void renew_profile_loaded(struct zmeshd_state *st)
 {
-	uint32_t crc = 0xFFFFFFFFU, crc_all, crc_bh, pol;
+	uint32_t crc = 0xFFFFFFFFU, crc_all, crc_bh, crc_acl, pol;
 	bool changed;
 	size_t i;
 
@@ -5586,17 +5664,21 @@ static void renew_profile_loaded(struct zmeshd_state *st)
 	/* 11r is not in it: FT_CONFIG changes that without a new M2 */
 	pol = ((uint32_t)st->roam_cfg.mobility_domain << 8) |
 	      (st->roam_cfg.roam_11k ? 1U : 0U) | (st->roam_cfg.roam_11v ? 2U : 0U);
+	crc_acl = nr_crc32_step(0xFFFFFFFFU, st->fh.acl_macs, (size_t)st->fh.acl_cnt * 6U);
+	crc_acl = nr_crc32_step(crc_acl, &st->fh_cfg.acl_policy, sizeof(st->fh_cfg.acl_policy));
 	changed = crc != st->profile_crc;
 	for (i = 0U; i < ZMESH_MAX_NODES; ++i) {
 		if (changed || (crc_all != st->profile_crc_all && st->node_renew[i].all_bss) ||
 		    (crc_bh != st->profile_crc_bh && st->node_renew[i].bh) ||
-		    (pol != st->profile_policy && st->node_renew[i].rcfg))
+		    (pol != st->profile_policy && st->node_renew[i].rcfg) ||
+		    (crc_acl != st->profile_crc_acl && st->node_renew[i].acl))
 			memset(&st->node_renew[i], 0, sizeof(st->node_renew[i]));
 	}
 	st->profile_crc     = crc;
 	st->profile_crc_all = crc_all;
 	st->profile_crc_bh  = crc_bh;
 	st->profile_policy  = pol;
+	st->profile_crc_acl = crc_acl;
 }
 
 /* A 1905 agent whose M1 comes to handle_rx_wsc_m1() */
@@ -6504,6 +6586,12 @@ static void rpc_handle_node_action(struct zmeshd_state *st, const char *req,
 							err_str = "unsupported";
 							break;
 						}
+					} else if (is_ext && (kind == ZMESH_ACT_BLOCK ||
+							      kind == ZMESH_ACT_UNBLOCK) &&
+						   (st->node_ext[i].caps & ZMESH_EXT_CAP_ACL) != 0U) {
+						/* It gets the whole list with its next M2 */
+						ok = queued = true;
+						break;
 					} else {
 						act_ir.band = 1U;
 						if (json_get_str(req, "band", sbuf, sizeof(sbuf)) &&

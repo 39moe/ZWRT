@@ -48,4 +48,12 @@ SECTIONS=""
 c_global_band_5g_disabled='1'
 [ "$(node_radio_cfg_json)" = '{"al_mac": "*", "band": "5g", "disabled": true}' ] ||
 	{ echo "FAIL: band off for all: $(node_radio_cfg_json)"; exit 1; }
+c_global_band_5g_disabled=''
+
+# Off by schedule: all bands, only 2.4G while 5G may carry the backhaul
+jsonfilter() { echo true; }
+bands() { node_radio_cfg_json | grep -o '"[256]g"' | tr -d '"\n'; }
+[ "$(bands)" = 2g5g6g ] || { echo "FAIL: schedule: $(node_radio_cfg_json)"; exit 1; }
+c_global_backhaul_policy='auto'
+[ "$(bands)" = 2g ] || { echo "FAIL: schedule, wireless backhaul: $(node_radio_cfg_json)"; exit 1; }
 echo "test_node_radio_init: OK"
