@@ -34,7 +34,13 @@ export VERBOSE=1
 export SAVE_CONFIG=1
 export IGNORE_MINOR_COMPAT=0
 export FORCE=0
-export CONFFILES=/tmp/sysupgrade.conffiles
+export CONFFILES=""
+
+init_conffiles() {
+	CONFFILES="$(mktemp /tmp/sysupgrade.conffiles.XXXXXX)" || exit 1
+	export CONFFILES
+	trap 'rm -f "$CONFFILES"' EXIT HUP INT TERM
+}
 
 # parse options
 while [ -n "$1" ]; do
@@ -268,6 +274,7 @@ create_backup_archive() {
 		ask_bool 0 "Abort" && exit
 		return 0
 	}
+	init_conffiles
 	run_hooks "$CONFFILES" $sysupgrade_init_conffiles
 	ask_bool 0 "Edit config file list" && vi "$CONFFILES"
 
@@ -335,6 +342,7 @@ create_backup_archive() {
 }
 
 if [ $CONF_BACKUP_LIST -eq 1 ]; then
+	init_conffiles
 	run_hooks "$CONFFILES" $sysupgrade_init_conffiles
 	[ "$SAVE_INSTALLED_PKGS" -eq 1 ] && echo ${INSTALLED_PACKAGES} >> "$CONFFILES"
 	cat "$CONFFILES"
