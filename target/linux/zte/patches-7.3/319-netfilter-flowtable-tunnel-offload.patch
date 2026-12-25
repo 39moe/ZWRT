@@ -7,6 +7,11 @@ fastpath forwarding, embedded ip_tunnel_info hardware rule generation for
 IPv4-in-IPv6 (DS-Lite / IPIP6 / MAP-E), WireGuard L3 direct xmit, and
 decrypted XFRM interface (xfrmi) admission for BTTL SEC offload.
 
+Flows of a client that moves to another bridge port: nf_flow_table_mac_moved()
+retires the flows whose output device is not the port the bridge has the MAC on
+now. nft_flow_offload calls it for every address the bridge learns. A work does
+the walk, at most five times a second and once for all addresses that wait.
+
 Signed-off-by: Antigravity <noreply@zte-zx279133.local>
 ---
 --- a/include/net/netfilter/nf_flow_table.h
@@ -103,7 +108,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		} out;
  		enum flow_offload_xmit_type	xmit_type;
  	} tuple[FLOW_OFFLOAD_DIR_MAX];
-@@ -413,6 +443,9 @@
+@@ -413,9 +443,14 @@
  						     struct flow_offload_tuple *tuple);
  void nf_flow_table_gc_run(struct nf_flowtable *flow_table);
  void nf_flow_table_kick_gc(struct net *net);
@@ -113,7 +118,12 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  void nf_flow_table_gc_cleanup(struct nf_flowtable *flowtable,
  			      struct net_device *dev);
  void nf_flow_table_cleanup(struct net_device *dev);
-@@ -535,7 +568,6 @@
++void nf_flow_table_mac_moved(const struct net *net, const u8 *mac, u16 vid,
++			     struct net_device *port);
+ 
+ int nf_flow_table_init(struct nf_flowtable *flow_table);
+ void nf_flow_table_free(struct nf_flowtable *flow_table);
+@@ -535,7 +570,6 @@
  void nf_flow_clients_batch_error(struct net *net);
  int nf_flow_clients_seq_show(struct seq_file *seq, void *v);
  bool nf_flow_offload_stats_aggregate(struct nf_flowtable *table);
@@ -123,7 +133,12 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  static inline void nf_flow_clients_bind(struct flow_offload *f) {}
 --- a/net/netfilter/nf_flow_table_core.c
 +++ b/net/netfilter/nf_flow_table_core.c
-@@ -4,11 +4,13 @@
+@@ -1,14 +1,18 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ #include <linux/kernel.h>
++#include <linux/etherdevice.h>
++#include <linux/hashtable.h>
+ #include <linux/init.h>
  #include <linux/module.h>
  #include <linux/netfilter.h>
  #include <linux/rhashtable.h>
@@ -137,7 +152,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  #include <net/ip6_route.h>
  #include <net/netfilter/nf_tables.h>
  #include <net/netfilter/nf_flow_table.h>
-@@ -80,10 +82,10 @@
+@@ -80,10 +84,10 @@
  }
  EXPORT_SYMBOL_GPL(flow_offload_alloc);
  
@@ -152,7 +167,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  
  	return 0;
  }
-@@ -106,12 +108,15 @@
+@@ -106,12 +110,15 @@
  	struct dst_entry *dst = nft_route_dst_fetch(route, dir);
  	int i, j = 0;
  
@@ -171,7 +186,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		break;
  	}
  
-@@ -119,23 +124,46 @@
+@@ -119,23 +126,46 @@
  	for (i = route->tuple[dir].in.num_encaps - 1; i >= 0; i--) {
  		flow_tuple->encap[j].id = route->tuple[dir].in.encap[i].id;
  		flow_tuple->encap[j].proto = route->tuple[dir].in.encap[i].proto;
@@ -222,7 +237,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		} else {
  			dst_release(dst);
  		}
-@@ -149,7 +177,7 @@
+@@ -149,7 +179,7 @@
  	case FLOW_OFFLOAD_XMIT_NEIGH:
  		flow_tuple->ifidx = route->tuple[dir].out.ifindex;
  		flow_tuple->dst_cache = dst;
@@ -231,7 +246,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		break;
  	default:
  		WARN_ON_ONCE(1);
-@@ -705,12 +733,10 @@
+@@ -705,12 +735,10 @@
  	} else if (test_bit(NF_FLOW_HW, &flow->flags)) {
  		/* Reuse the existing GC tick for due retries, even on idle peers. */
  		nf_flow_offload_add(flow_table, flow);
@@ -244,7 +259,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  			nf_flow_offload_stats(flow_table, flow);
  	}
  }
-@@ -735,9 +761,27 @@
+@@ -735,9 +763,27 @@
  }
  EXPORT_SYMBOL_GPL(nf_flow_table_kick_gc);
  
@@ -272,7 +287,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  #ifdef CONFIG_NF_FLOW_TABLE_CLIENT_STATS
  	struct net *net;
  	u64 now;
-@@ -745,6 +789,9 @@
+@@ -745,6 +791,9 @@
  #endif
  
  	flow_table = container_of(work, struct nf_flowtable, gc_work.work);
@@ -282,7 +297,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  #ifdef CONFIG_NF_FLOW_TABLE_CLIENT_STATS
  	net = read_pnet(&flow_table->net);
  	now = ktime_to_ms(ktime_get_boottime());
-@@ -754,15 +801,16 @@
+@@ -754,15 +803,16 @@
  		flow_table->clients_aggregate_stats =
  			nf_flow_offload_stats_aggregate(flow_table);
  	nf_flow_table_iterate(flow_table, nf_flow_offload_gc_step,
@@ -302,7 +317,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		mutex_lock(&net->ft.clients_sample_lock);
  		now = ktime_to_ms(ktime_get_boottime());
  		if (!net->ft.clients_sequence ||
-@@ -777,9 +825,11 @@
+@@ -777,9 +827,11 @@
  		mutex_unlock(&net->ft.clients_sample_lock);
  	}
  #else
@@ -316,7 +331,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  }
  
  static void nf_flow_nat_port_tcp(struct sk_buff *skb, unsigned int thoff,
-@@ -898,6 +948,69 @@
+@@ -898,6 +950,69 @@
  }
  EXPORT_SYMBOL_GPL(nf_flow_table_init);
  
@@ -386,7 +401,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  static void nf_flow_table_do_cleanup(struct nf_flowtable *flow_table,
  				     struct flow_offload *flow, void *data)
  {
-@@ -909,8 +1022,10 @@
+@@ -909,8 +1024,10 @@
  	}
  
  	if (net_eq(nf_ct_net(flow->ct), dev_net(dev)) &&
@@ -399,6 +414,212 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		flow_offload_teardown(flow);
  }
  
+@@ -957,6 +1074,197 @@
+ }
+ EXPORT_SYMBOL_GPL(nf_flow_table_cleanup);
+ 
++/*
++ * A DIRECT flow keeps the output device it was created with. When the bridge
++ * learns a client on another port (Wi-Fi band or cable change), its flows must
++ * go back to the normal path, which offloads them again to the new port.
++ * nf_flow_table_mac_moved() only notes the address; a work walks the flows,
++ * once for all addresses noted by then and at most every NF_FLOW_MOVED_GAP, so
++ * that an address that flaps between two ports does not keep the CPU busy.
++ */
++#define NF_FLOW_MOVED_MAX	1024U
++#define NF_FLOW_MOVED_GAP	(HZ / 5)
++
++struct nf_flow_moved_mac {
++	struct hlist_node	node;
++	const struct net	*net;	/* compared only */
++	int			br_ifindex;
++	int			port_ifindex;	/* 0: any port, for all its flows */
++	u16			vid;
++	u8			mac[ETH_ALEN];
++};
++
++static void nf_flow_moved_work_fn(struct work_struct *work);
++
++static DEFINE_SPINLOCK(nf_flow_moved_lock);
++static DEFINE_HASHTABLE(nf_flow_moved_new, 8);
++static DEFINE_HASHTABLE(nf_flow_moved_cur, 8);	/* owned by the work */
++static unsigned int nf_flow_moved_count;
++static unsigned long nf_flow_moved_last = INITIAL_JIFFIES - NF_FLOW_MOVED_GAP;
++static DECLARE_DELAYED_WORK(nf_flow_moved_work, nf_flow_moved_work_fn);
++
++static u32 nf_flow_moved_hash(const u8 *mac)
++{
++	return get_unaligned_be32(mac + 2);
++}
++
++/**
++ * nf_flow_table_mac_moved() - retire the flows sent to a MAC on an old port
++ * @net:	netns of the flows
++ * @mac:	destination address, as seen on the wire
++ * @vid:	bridge VLAN of the address, 0 if the bridge does not filter VLANs
++ * @port:	bridge port the address is on now, NULL to retire all its flows
++ *
++ * Any context. The caller holds rcu_read_lock() if @port is given.
++ */
++void nf_flow_table_mac_moved(const struct net *net, const u8 *mac, u16 vid,
++			     struct net_device *port)
++{
++	int br_ifindex = 0, port_ifindex = 0;
++	struct nf_flow_moved_mac *m;
++	unsigned long due;
++
++	if (port) {
++		struct net_device *br = netdev_master_upper_dev_get_rcu(port);
++
++		if (!br)
++			return;
++		br_ifindex = br->ifindex;
++		port_ifindex = port->ifindex;
++	}
++
++	spin_lock_bh(&nf_flow_moved_lock);
++	hash_for_each_possible(nf_flow_moved_new, m, node,
++			       nf_flow_moved_hash(mac))
++		if (m->net == net && m->br_ifindex == br_ifindex &&
++		    m->vid == vid && ether_addr_equal_unaligned(m->mac, mac))
++			goto queue;
++
++	if (nf_flow_moved_count >= NF_FLOW_MOVED_MAX)
++		goto out;
++	m = kmalloc_obj(*m, GFP_ATOMIC);
++	if (!m)
++		goto out;
++	m->net = net;
++	m->br_ifindex = br_ifindex;
++	m->vid = vid;
++	memcpy(m->mac, mac, ETH_ALEN);
++	hash_add(nf_flow_moved_new, &m->node, nf_flow_moved_hash(mac));
++	nf_flow_moved_count++;
++queue:
++	m->port_ifindex = port_ifindex;
++	due = nf_flow_moved_last + NF_FLOW_MOVED_GAP;
++	queue_delayed_work(system_power_efficient_wq, &nf_flow_moved_work,
++			   time_before(jiffies, due) ? due - jiffies : 0);
++out:
++	spin_unlock_bh(&nf_flow_moved_lock);
++}
++EXPORT_SYMBOL_GPL(nf_flow_table_mac_moved);
++
++/* Does @t still leave by a port of the bridge that @m is not on any more? */
++static bool nf_flow_tuple_left_behind(struct net *net,
++				      const struct flow_offload_tuple *t,
++				      const struct flow_offload_tuple *other,
++				      const struct nf_flow_moved_mac *m)
++{
++	struct net_device *br, *l3dev, *port;
++
++	if (!m->port_ifindex)
++		return true;
++
++	br = dev_get_by_index_rcu(net, m->br_ifindex);
++	port = dev_get_by_index_rcu(net, m->port_ifindex);
++	l3dev = dev_get_by_index_rcu(net, t->out.encap_ifidx);
++	if (!br || !port || !l3dev)
++		return false;
++
++	/* The same address can live in another bridge or VLAN. */
++	if (l3dev != br && !netdev_has_upper_dev_all_rcu(br, l3dev))
++		return false;
++	if (m->vid && is_vlan_dev(l3dev) && vlan_dev_vlan_id(l3dev) != m->vid)
++		return false;
++
++	if (is_vlan_dev(port)) {
++		if (!nf_flow_tuple_encap_matches_vlan(other,
++						      vlan_dev_vlan_id(port),
++						      vlan_dev_vlan_proto(port)))
++			return true;
++		port = vlan_dev_real_dev(port);
++	}
++
++	return t->out.ifidx != (u32)port->ifindex;
++}
++
++static void nf_flow_table_do_moved(struct nf_flowtable *flow_table,
++				   struct flow_offload *flow, void *data)
++{
++	struct net *net = nf_ct_net(flow->ct);
++	const struct nf_flow_moved_mac *m;
++	bool *retired = data;
++	int dir;
++
++	if (test_bit(NF_FLOW_TEARDOWN, &flow->flags))
++		return;
++
++	for (dir = 0; dir < FLOW_OFFLOAD_DIR_MAX; dir++) {
++		const struct flow_offload_tuple *t = &flow->tuplehash[dir].tuple;
++
++		if (t->xmit_type != FLOW_OFFLOAD_XMIT_DIRECT)
++			continue;
++		hash_for_each_possible(nf_flow_moved_cur, m, node,
++				       nf_flow_moved_hash(t->out.h_dest)) {
++			if (m->net != net ||
++			    !ether_addr_equal_unaligned(m->mac, t->out.h_dest) ||
++			    !nf_flow_tuple_left_behind(net, t,
++						       &flow->tuplehash[!dir].tuple,
++						       m))
++				continue;
++			flow_offload_teardown(flow);
++			*retired = true;
++			return;
++		}
++	}
++}
++
++static void nf_flow_moved_work_fn(struct work_struct *work)
++{
++	struct nf_flowtable *flowtable;
++	struct nf_flow_moved_mac *m;
++	struct hlist_node *tmp;
++	int bkt;
++
++	spin_lock_bh(&nf_flow_moved_lock);
++	hash_for_each_safe(nf_flow_moved_new, bkt, tmp, m, node) {
++		hash_del(&m->node);
++		hash_add(nf_flow_moved_cur, &m->node,
++			 nf_flow_moved_hash(m->mac));
++	}
++	nf_flow_moved_count = 0;
++	nf_flow_moved_last = jiffies;
++	spin_unlock_bh(&nf_flow_moved_lock);
++
++	/* Flows still being added with the port the bridge had before */
++	synchronize_rcu();
++
++	mutex_lock(&flowtable_lock);
++	list_for_each_entry(flowtable, &flowtables, list) {
++		bool retired = false;
++
++		nf_flow_table_iterate(flowtable, nf_flow_table_do_moved,
++				      &retired);
++		/* Take them out of the hardware now, not at the next tick */
++		if (retired && !nf_flowtable_closing(flowtable))
++			mod_delayed_work(system_power_efficient_wq,
++					 &flowtable->gc_work, 0);
++	}
++	mutex_unlock(&flowtable_lock);
++
++	hash_for_each_safe(nf_flow_moved_cur, bkt, tmp, m, node) {
++		hash_del(&m->node);
++		kfree(m);
++	}
++}
++
+ void nf_flow_table_free(struct nf_flowtable *flow_table)
+ {
+ 	unsigned int remaining;
+@@ -1155,6 +1463,7 @@
+ 
+ static void __exit nf_flow_table_module_exit(void)
+ {
++	flush_delayed_work(&nf_flow_moved_work);
+ 	rcu_barrier();
+ 	nf_flow_table_offload_exit();
+ 	unregister_pernet_subsys(&nf_flow_table_net_ops);
 --- a/net/netfilter/nf_flow_table_path.c
 +++ b/net/netfilter/nf_flow_table_path.c
 @@ -2,6 +2,7 @@
@@ -1833,7 +2054,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  #include <linux/etherdevice.h>
  #include <linux/kernel.h>
  #include <linux/module.h>
-@@ -13,6 +14,7 @@
+@@ -13,11 +14,13 @@
  #include <linux/netfilter/nf_tables.h>
  #include <net/ip.h>
  #include <net/flow.h>
@@ -1841,7 +2062,13 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  #include <net/netfilter/nf_tables.h>
  #include <net/netfilter/nf_tables_core.h>
  #include <net/netfilter/nf_conntrack_core.h>
-@@ -32,12 +34,22 @@
+ #include <net/netfilter/nf_conntrack_extend.h>
+ #include <net/netfilter/nf_flow_table.h>
++#include <net/switchdev.h>
+ 
+ #if defined(CONFIG_NF_CONNTRACK_MARK) && !defined(CONFIG_NF_CONNTRACK_SECMARK) && BITS_PER_LONG == 64
+ static_assert(offsetof(struct nf_conn, ext) ==
+@@ -32,12 +35,22 @@
  	struct nft_flowtable	*flowtable;
  };
  
@@ -1870,7 +2097,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		const struct ip_options *opt;
  
  		opt = &(IPCB(skb)->opt);
-@@ -73,11 +85,11 @@
+@@ -73,11 +86,11 @@
  	u8 l4proto, admit_min, pkts;
  	int ret;
  
@@ -1884,7 +2111,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		goto out;
  
  	if (unlikely(test_bit(IPS_OFFLOAD_BIT, &ct->status)))
-@@ -93,8 +105,6 @@
+@@ -93,8 +106,6 @@
  			goto out;
  		break;
  	case IPPROTO_UDP:
@@ -1893,7 +2120,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		break;
  #ifdef CONFIG_NF_CT_PROTO_GRE
  	case IPPROTO_GRE: {
-@@ -112,6 +122,24 @@
+@@ -112,6 +123,24 @@
  	default:
  		goto out;
  	}
@@ -1918,7 +2145,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  
  	if (nf_ct_ext_exist(ct, NF_CT_EXT_HELPER) ||
  	    ct->status & (IPS_SEQ_ADJUST | IPS_NAT_CLASH))
-@@ -126,11 +154,6 @@
+@@ -126,11 +155,6 @@
  		pkts++;
  		WRITE_ONCE(ct->ft_admit_pkts, pkts);
  	}
@@ -1930,7 +2157,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  
  	if (pkts < admit_min) {
  #ifdef CONFIG_NF_CONNTRACK_MARK
-@@ -284,10 +307,16 @@
+@@ -284,10 +308,16 @@
  {
  	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
  
@@ -1951,6 +2178,61 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  
  	return NOTIFY_DONE;
  }
+@@ -296,6 +326,26 @@
+ 	.notifier_call	= flow_offload_netdev_event,
+ };
+ 
++/* The bridge learned an address, maybe on another port than before. */
++static int flow_offload_switchdev_event(struct notifier_block *this,
++					unsigned long event, void *ptr)
++{
++	const struct switchdev_notifier_fdb_info *info = ptr;
++	struct net_device *dev;
++
++	if (event != SWITCHDEV_FDB_ADD_TO_DEVICE || info->is_local)
++		return NOTIFY_DONE;
++
++	dev = switchdev_notifier_info_to_dev(&info->info);
++	nf_flow_table_mac_moved(dev_net(dev), info->addr, info->vid, dev);
++
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block flow_offload_switchdev_notifier = {
++	.notifier_call	= flow_offload_switchdev_event,
++};
++
+ static int __init nft_flow_offload_module_init(void)
+ {
+ 	int err;
+@@ -304,6 +354,10 @@
+ 	if (err)
+ 		goto err;
+ 
++	err = register_switchdev_notifier(&flow_offload_switchdev_notifier);
++	if (err)
++		goto switchdev;
++
+ 	err = nft_register_expr(&nft_flow_offload_type);
+ 	if (err < 0)
+ 		goto register_expr;
+@@ -311,6 +365,8 @@
+ 	return 0;
+ 
+ register_expr:
++	unregister_switchdev_notifier(&flow_offload_switchdev_notifier);
++switchdev:
+ 	unregister_netdevice_notifier(&flow_offload_netdev_notifier);
+ err:
+ 	return err;
+@@ -319,6 +375,7 @@
+ static void __exit nft_flow_offload_module_exit(void)
+ {
+ 	nft_unregister_expr(&nft_flow_offload_type);
++	unregister_switchdev_notifier(&flow_offload_switchdev_notifier);
+ 	unregister_netdevice_notifier(&flow_offload_netdev_notifier);
+ }
+ 
 --- a/include/net/flow_offload.h
 +++ b/include/net/flow_offload.h
 @@ -717,6 +717,7 @@

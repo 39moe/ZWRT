@@ -26,7 +26,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  #endif
  };
  
-@@ -513,13 +515,21 @@
+@@ -515,13 +517,21 @@
  
  int nf_flow_table_offload_init(void);
  void nf_flow_table_offload_exit(void);
@@ -52,7 +52,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	switch (proto) {
  	case htons(PPP_IP):
  		return htons(ETH_P_IP);
-@@ -530,14 +540,25 @@
+@@ -532,14 +542,25 @@
  	return 0;
  }
  
