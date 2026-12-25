@@ -121,8 +121,19 @@
 	};
 
 	thermal-zones {
+		/* No cpufreq on this board, so only the stock 125 C power-off limit. */
 		soc-thermal {
+			polling-delay = <5000>;
+			polling-delay-passive = <1000>;
 			thermal-sensors = <&pvt>;
+
+			trips {
+				critical {
+					temperature = <125000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
 		};
 	};
 

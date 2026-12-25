@@ -4,7 +4,7 @@
  * ZWRT-G100S-17N3 fork (GPL-2.0-only).
  *
  * Only G100 boards include this file. The PVT sensor already backs
- * soc-thermal in zx279133-xgpon-onu.dtsi; this adds trips and binds the
+ * soc-thermal in zx279133-xgpon-onu.dtsi; this replaces its trips and binds the
  * shared cpufreq policy as the cooling device. With 1300/1400 MHz disabled
  * the cooling states are: 0 = 1200, 1 = 1100, 2 = 1000, 3 = 900,
  * 4 = 688.128, 5 = 500 MHz. Revisit the maps if the OPP list changes.
@@ -26,6 +26,9 @@
 		soc-thermal {
 			polling-delay = <2000>;
 			polling-delay-passive = <1000>;
+
+			/delete-node/ trips;
+			/delete-node/ cooling-maps;
 
 			trips {
 				g100_warm: warm {
