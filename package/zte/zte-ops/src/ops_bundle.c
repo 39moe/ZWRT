@@ -69,7 +69,7 @@ static void sanitize_config_lines(const char *in, size_t len, struct zc_buf *out
 				ke++;
 			if (secret_key(ks) && *ke) {
 				*ke = '\0';
-				zc_buf_printf(out, "%s%s '***'\n", q, ks);
+				zc_buf_printf(out, "%s '***'\n", q);
 				goto next;
 			}
 		}

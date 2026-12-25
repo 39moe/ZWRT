@@ -30,7 +30,7 @@
 #define OPS_UBUS_MAX_CLIENTS	64U
 #define OPS_UBUS_MAX_RULES	32U
 #define OPS_RULE_BASE_MAX	32U
-#define OPS_UCI_CMDS_MAX	((OPS_AUTO_MAX * 12U) + 8U)
+#define OPS_UCI_CMDS_MAX	((OPS_AUTO_MAX * 12U) + 64U)
 
 struct auto_ent {
 	char     kind;		/* q quarantine, r rule, m quota */
@@ -72,11 +72,15 @@ static void auto_load(void)
 	if (!f)
 		return;
 	while (g_nauto < OPS_AUTO_MAX && fgets(line, sizeof(line), f)) {
-		char kind = 0, mac[18], sec[40], ref[64];
+		char kind = 0, mac[18], sec[40], ref[64] = "";
 		unsigned long long until = 0;
+		int nf;
 
-		if (sscanf(line, "%c %17s %39s %llu %63s", &kind, mac, sec,
-			   &until, ref) != 5)
+		/* An anonymous UCI section has an empty ref; tolerate a missing
+		 * fifth column and always keep the first four. */
+		nf = sscanf(line, "%c %17s %39s %llu %63s", &kind, mac, sec,
+			    &until, ref);
+		if (nf < 4)
 			continue;
 		g_auto[g_nauto].kind = kind;
 		snprintf(g_auto[g_nauto].mac, sizeof(g_auto[g_nauto].mac), "%s", mac);
@@ -93,11 +97,14 @@ static void auto_save(void)
 	struct zc_buf b;
 
 	zc_buf_init(&b, 512);
-	for (size_t i = 0; i < g_nauto; i++)
-		zc_buf_printf(&b, "%c %s %s %llu %s\n", g_auto[i].kind,
+	for (size_t i = 0; i < g_nauto; i++) {
+		zc_buf_printf(&b, "%c %s %s %llu", g_auto[i].kind,
 			      g_auto[i].mac, g_auto[i].sec,
-			      (unsigned long long)g_auto[i].until,
-			      g_auto[i].ref);
+			      (unsigned long long)g_auto[i].until);
+		if (g_auto[i].ref[0])
+			zc_buf_printf(&b, " %s", g_auto[i].ref);
+		zc_buf_puts(&b, "\n");
+	}
 	if (!b.oom && b.data)
 		(void)ops_write_file(OPS_AUTO_FILE, b.data, b.len, false);
 	zc_buf_free(&b);
@@ -529,7 +536,8 @@ int ops_cmd_policy_tick(int argc, char **argv)
 				snprintf(w->mac, sizeof(w->mac), "%s", mac);
 				snprintf(w->sec, sizeof(w->sec), "zops_m_%s", hex);
 				snprintf(w->ref, sizeof(w->ref), "%s",
-					 s->name ? s->name : "quota");
+					 (s->name && s->name[0]) ? s->name
+								 : "quota");
 			}
 		}
 	}
@@ -539,6 +547,52 @@ int ops_cmd_policy_tick(int argc, char **argv)
 		static char cmd_buf[OPS_UCI_CMDS_MAX][160];
 		static const char *cmds[OPS_UCI_CMDS_MAX + 1];
 		size_t ncmds = 0;
+		struct zc_uci_doc sqmdoc;
+		bool sqm_ok;
+
+		memset(&sqmdoc, 0, sizeof(sqmdoc));
+		sqm_ok = (zc_uci_load(OPS_SQM_PATH, &sqmdoc) == 0);
+
+		/* Sections left behind by an earlier process (the tmpfs state is
+		 * lost on reboot) are reconciled from SQM itself so zops_* entries
+		 * never outlive their TTL or quarantine period. */
+		if (sqm_ok) {
+			for (const struct zc_uci_sec *s = sqmdoc.secs; s;
+			     s = s->next) {
+				bool used = false;
+
+				if (s->type && strcmp(s->type, "mac_policy") != 0)
+					continue;
+				if (!s->name || strncmp(s->name, "zops_", 5U) != 0)
+					continue;
+				for (size_t w = 0; w < nw; w++)
+					if (!strcmp(wants[w].sec, s->name)) {
+						used = true;
+						break;
+					}
+				if (!used)
+					for (size_t i = 0; i < g_nauto; i++)
+						if (!strcmp(g_auto[i].sec, s->name)) {
+							used = true;
+							break;
+						}
+				if (used)
+					continue;
+				if (!strncmp(s->name, "zops_q_", 7U) && enabled &&
+				    quarantine && !adm_ok)
+					continue;
+				if (!strncmp(s->name, "zops_r_", 7U) && enabled &&
+				    rule_enforce && !rules_ok)
+					continue;
+				if (ncmds < OPS_UCI_CMDS_MAX) {
+					snprintf(cmd_buf[ncmds], sizeof(cmd_buf[0]),
+						 "delete sqm-npu.%s", s->name);
+					cmds[ncmds] = cmd_buf[ncmds];
+					ncmds++;
+				}
+				changes++;
+			}
+		}
 
 		/* remove stale or expired entries */
 		for (size_t i = 0; i < g_nauto; ) {
@@ -670,6 +724,7 @@ int ops_cmd_policy_tick(int argc, char **argv)
 			auto_load();
 			changes = 0;
 		}
+		zc_uci_free(&sqmdoc);
 	}
 
 	if (changes)
