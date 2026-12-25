@@ -188,7 +188,7 @@ Renew: ZiMing Mo <msylgj@immortalwrt.org>
  		this.state.defaults = defs;
  	},
  
-@@ -2205,10 +2261,23 @@ return {
+@@ -2205,9 +2261,22 @@ return {
  		zone.related_subnets = related_subnets;
  		zone.related_physdevs = related_physdevs;
  
@@ -209,8 +209,6 @@ Renew: ZiMing Mo <msylgj@immortalwrt.org>
 +			}
 +		}
  
--		if ((zone.auto_helper && !(zone.masq || zone.masq6)) || length(zone.helper)) {
-+		if ((zone.auto_helper && !(zone.masq || zone.masq6 || this.state.defaults.fullcone || this.state.defaults.fullcone6)) || length(zone.helper)) {
+ 		if ((zone.auto_helper && !(zone.masq || zone.masq6)) || length(zone.helper)) {
  			zone.dflags.helper = true;
  
- 			for (let helper in (length(zone.helper) ? zone.helper : this.state.helpers)) {
