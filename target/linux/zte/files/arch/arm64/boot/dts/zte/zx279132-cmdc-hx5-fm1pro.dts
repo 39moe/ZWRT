@@ -2,24 +2,22 @@
 /*
  * Dedicated ZX279132 Device Tree for CMDC HX5-FM1Pro (vid=155, project-132SG).
  *
- * Verified against OEM mtd1_u-boot.bin GpioInfoTbl, live OEM devmem2 GPIO /
- * pinctrl dumps, live ZWRT XG-PON O5 bring-up, czghzh/immortalwrt-wen DTS,
- * and Syzygy M6.17-OPEN U-Boot:
- *  - Wi-Fi: MT7976CN + MT7916AN AX3000 DBDC on dual-HIF PCIe0 (expected 14c3:7906) +
- *    PCIe1 (14c3:790a) with WOE offload (woe_ddr_reserved 32 MiB @ 0x93000000).
+ * Hardware wiring matches the OEM 4.19 kernel vid=155 table
+ * (g7612_gpio_map_tbl_si / U-Boot 0x80f08, same board as zte_hx5_fm1pro;
+ * U-Boot slot[155] @ 0x7fc18 is a stale G7610 table). Kept separate from
+ * zte_hx5_fm1pro strictly for the Syzygy M6.17-OPEN prod-single-104 flash
+ * layout:
+ *  - Wi-Fi: MT7976CN + MT7916AN AX3000 DBDC on dual-HIF PCIe0 (14c3:7906) +
+ *    PCIe1 (14c3:790a) with WOE offload (woe_ddr_reserved 32 MiB @ 0x93000000),
+ *    PERST# = gpio1.9, 1.8V = gpio2.3, 1.0V = gpio3.0, 3.3V = gpio3.6 (pulsed
+ *    by &spifc before reclaiming p3-11/SIO0).
  *  - Optical: GN28L95 XG-PON BoB on &i2c0 (0x51),
  *      txp-gpios = gpio2.2 (active-low), opsd-gpios = gpio2.1 (active-low),
- *      BOB_CHIP_RESET = gpio0.14 (gpio-hog output-high).
- *      NOTE: gpio0.3 (pon-rx-apd-en, mislabeled SLIC_RST in OEM GpioInfoTbl)
- *      is wired as xgpon-apd-gpios with zte,pri-i2c = <&i2c0> so the PON driver
- *      (patch 738) enables it lazily when LOS >= 3s and primary BoB A2h RX
- *      stays dark, avoiding cold-boot hangs when fiber is plugged in without
- *      requiring a userspace init script. gpio2.4 is left untouched (shared
- *      with RTL8221B PHY reset).
+ *      xgpon-apd-gpios = gpio0.3 (active-high, PON_POWER_ON) with zte,pri-i2c
+ *      for lazy probe (patch 738), avoiding cold-boot hangs when fiber is
+ *      plugged in. gpio2.4 is left untouched (RTL8221B PHY reset).
  *  - Front UI LEDs verified via 39-trial single-GPIO blind tests (#519) and
- *    matching the OEM 4.19 kernel vid=155 table (g7612_gpio_map_tbl_si /
- *    zx279132-zte-hx5-fm1pro.dts; U-Boot slot[155] @ 0x7fc18 is a stale
- *    G7610 table):
+ *    matching g7612_gpio_map_tbl_si:
  *      led-power = gpio3.2, led-lan1 = gpio2.5, led-usb = gpio4.1,
  *      led-wps = gpio2.6, led-wlan = gpio2.15, led-olt = gpio0.6.
  */
@@ -172,15 +170,6 @@
 	};
 };
 
-&gpio0 {
-	bob-chip-reset-hog {
-		gpio-hog;
-		gpios = <14 GPIO_ACTIVE_HIGH>;
-		output-high;
-		line-name = "bob-chip-reset";
-	};
-};
-
 &i2c0 {
 	status = "okay";
 };
@@ -229,6 +218,9 @@
 };
 
 &spifc {
+	pinctrl-names = "active";
+	pinctrl-0 = <&spifc_pins>;
+	wifi-3v3-gpios = <&gpio3 6 GPIO_ACTIVE_HIGH>;
 	spi-max-frequency = <104000000>;
 	status = "okay";
 
@@ -346,9 +338,9 @@
 };
 
 /*
- * Wi-Fi PERST# (gpio1.9) and 1.8V rail enable (gpio2.3), matching both
- * VID-155 GPIO tables. gpio3.0 (1.0V) and spifc-shared gpio3.6 (3.3V)
- * are intentionally omitted pending cold-boot verification on latest next.
+ * Wi-Fi PERST# (gpio1.9), 1.8V (gpio2.3), and 1.0V (gpio3.0) rail enables,
+ * matching OEM 4.19 kernel g7612_gpio_map_tbl_si. spifc-shared 3.3V (gpio3.6)
+ * is pulsed by &spifc above instead of hogged.
  */
 &gpio1 {
 	wifi-perst-hog {
@@ -365,6 +357,15 @@
 		gpios = <3 0>;
 		output-high;
 		line-name = "wifi-1v8-enable";
+	};
+};
+
+&gpio3 {
+	wifi-1v0-hog {
+		gpio-hog;
+		gpios = <0 0>;
+		output-high;
+		line-name = "wifi-1v0-enable";
 	};
 };
 
