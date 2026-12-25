@@ -96,7 +96,7 @@ Subject: [PATCH] mfd: add ZTE ZX279201 companion switch management driver
 +obj-$(CONFIG_MFD_ZX279201)		+= zx279201.o
 --- /dev/null
 +++ b/drivers/mfd/zx279201.c
-@@ -0,0 +1,2215 @@
+@@ -0,0 +1,2237 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* Copyright (C) 2026 Enceka <enceka@yeah.net> */
 +#include <linux/atomic.h>
@@ -1862,20 +1862,40 @@ Subject: [PATCH] mfd: add ZTE ZX279201 companion switch management driver
 +	u8 out_shadow;
 +};
 +
++#define ZX201_GPIO_DIR_SHIFT	16
++
 +static int zx201_gpio_get_direction(struct gpio_chip *gc, unsigned int offset)
 +{
-+	return GPIO_LINE_DIRECTION_OUT;
++	struct zx201_gpio *zg = gpiochip_get_data(gc);
++	unsigned int val = 0;
++	int ret;
++
++	mutex_lock(&zg->lock);
++	ret = regmap_read(zg->map, ZX201_GPIO_OUT_REG, &val);
++	mutex_unlock(&zg->lock);
++	if (ret)
++		return ret;
++	return (val & BIT(ZX201_GPIO_DIR_SHIFT + offset)) ?
++	       GPIO_LINE_DIRECTION_IN : GPIO_LINE_DIRECTION_OUT;
 +}
 +
 +static int zx201_gpio_direction_input(struct gpio_chip *gc, unsigned int offset)
 +{
-+	return 0;
++	struct zx201_gpio *zg = gpiochip_get_data(gc);
++	unsigned int bit = BIT(ZX201_GPIO_DIR_SHIFT + offset);
++	int ret;
++
++	mutex_lock(&zg->lock);
++	ret = regmap_update_bits(zg->map, ZX201_GPIO_OUT_REG, bit, bit);
++	mutex_unlock(&zg->lock);
++	return ret;
 +}
 +
 +static int zx201_gpio_direction_output(struct gpio_chip *gc,
 +				       unsigned int offset, int value)
 +{
 +	struct zx201_gpio *zg = gpiochip_get_data(gc);
++	unsigned int mask, bits;
 +	int ret;
 +
 +	mutex_lock(&zg->lock);
@@ -1883,8 +1903,10 @@ Subject: [PATCH] mfd: add ZTE ZX279201 companion switch management driver
 +		zg->out_shadow |= BIT(offset);
 +	else
 +		zg->out_shadow &= ~BIT(offset);
-+	ret = regmap_update_bits(zg->map, ZX201_GPIO_OUT_REG,
-+				 BIT(offset), value ? BIT(offset) : 0);
++	mask = BIT(offset) | BIT(ZX201_GPIO_DIR_SHIFT + offset);
++	bits = value ? BIT(offset) : 0;
++	/* Clear the direction bit so the pin actually drives the level. */
++	ret = regmap_update_bits(zg->map, ZX201_GPIO_OUT_REG, mask, bits);
 +	mutex_unlock(&zg->lock);
 +	return ret;
 +}

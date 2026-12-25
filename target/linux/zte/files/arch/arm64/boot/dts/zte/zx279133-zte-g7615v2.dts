@@ -170,6 +170,13 @@
 			gpios = <&gpio4 5 GPIO_ACTIVE_LOW>;
 			default-state = "off";
 		};
+
+		led-fttr {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "fttr";
+			gpios = <&zx279201 1 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
 	};
 
 	reserved-memory {
