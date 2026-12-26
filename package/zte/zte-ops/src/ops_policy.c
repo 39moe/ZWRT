@@ -31,6 +31,10 @@
 #define OPS_UBUS_MAX_RULES	32U
 #define OPS_RULE_BASE_MAX	32U
 #define OPS_UCI_CMDS_MAX	((OPS_AUTO_MAX * 12U) + 64U)
+#define OPS_COMMIT_LAST_FILE	OPS_RUN_DIR "/commit-last.tsv"
+#define OPS_SYNC_PENDING_FILE	OPS_RUN_DIR "/sync-pending"
+#define OPS_COMMIT_MIN_SEC	300U
+#define OPS_COMMIT_MAX_SEC	3600U
 
 struct auto_ent {
 	char     kind;		/* q quarantine, r rule, m quota */
@@ -62,6 +66,49 @@ struct ubus_fetch {
 
 static struct auto_ent g_auto[OPS_AUTO_MAX];
 static size_t g_nauto;
+
+/* Flash-wear guard: uci commit writes the SPI-NAND overlay, so the daemon
+ * coalesces commits and keeps the last commit timestamp on tmpfs only. */
+static uint64_t commit_last_read(void)
+{
+	FILE *f = fopen(OPS_COMMIT_LAST_FILE, "r");
+	unsigned long long ts = 0;
+
+	if (!f)
+		return 0;
+	if (fscanf(f, "%llu", &ts) != 1)
+		ts = 0;
+	fclose(f);
+	return (uint64_t)ts;
+}
+
+static void commit_last_write(uint64_t ts)
+{
+	char buf[32];
+
+	snprintf(buf, sizeof(buf), "%llu\n", (unsigned long long)ts);
+	(void)ops_write_file(OPS_COMMIT_LAST_FILE, buf, strlen(buf), false);
+}
+
+/* Apply zops_* UCI sections to the NPU.  A non-zero return means the desired
+ * state is NOT effective and must be retried on the next tick. */
+static int sync_mac_policy(void)
+{
+	char *av[] = { OPS_SQM_CTL, "sync-mac-policy", "--force", NULL };
+	struct zc_buf cap;
+	int rc;
+
+	if (access(OPS_SQM_CTL, X_OK) != 0) {
+		syslog(LOG_WARNING, "policy: sqm-npu-ctl unavailable");
+		return -1;
+	}
+	memset(&cap, 0, sizeof(cap));
+	rc = zc_exec_capture(av, &cap);
+	zc_buf_free(&cap);
+	if (rc != 0)
+		syslog(LOG_WARNING, "policy: sync-mac-policy failed");
+	return rc;
+}
 
 static void auto_load(void)
 {
@@ -375,6 +422,9 @@ int ops_cmd_policy_tick(int argc, char **argv)
 	uint64_t now = ops_now();
 	bool json = false;
 	bool applied = true;
+	bool sync_pending = false;
+	unsigned int commit_min = OPS_COMMIT_MIN_SEC;
+	const char *err = NULL;
 	int changes = 0;
 
 	if (ops_ensure_dir() != 0)
@@ -395,6 +445,13 @@ int ops_cmd_policy_tick(int argc, char **argv)
 	r_up = ps ? zc_uci_get_u32(ps, "rule_up_kbps", 128) : 128;
 	r_dn = ps ? zc_uci_get_u32(ps, "rule_down_kbps", 512) : 512;
 	r_ttl = ps ? zc_uci_get_u32(ps, "rule_ttl_sec", 600) : 600;
+	commit_min = ps ? zc_uci_get_u32(ps, "commit_min_sec",
+					 OPS_COMMIT_MIN_SEC)
+		      : OPS_COMMIT_MIN_SEC;
+	if (commit_min < 60U)
+		commit_min = 60U;
+	if (commit_min > OPS_COMMIT_MAX_SEC)
+		commit_min = OPS_COMMIT_MAX_SEC;
 	if (ps)
 		snprintf(rule_action, sizeof(rule_action), "%s",
 			 zc_uci_get(ps, "rule_action", "low"));
@@ -418,6 +475,17 @@ int ops_cmd_policy_tick(int argc, char **argv)
 	}
 
 	auto_load();
+
+	/* Retry a previously failed NPU sync before touching UCI again. */
+	if (access(OPS_SYNC_PENDING_FILE, F_OK) == 0) {
+		if (sync_mac_policy() == 0) {
+			(void)unlink(OPS_SYNC_PENDING_FILE);
+		} else {
+			sync_pending = true;
+			applied = false;
+			err = "sync-mac-policy failed";
+		}
+	}
 
 	bool adm_ok = false, rules_ok = false;
 
@@ -635,28 +703,13 @@ int ops_cmd_policy_tick(int argc, char **argv)
 			changes++;
 		}
 
-		/* add new entries */
+		/* add new entries, and reconcile parameter changes on existing
+		 * ones so tuning q_up/q_dn/r_up/r_dn never leaves stale UCI. */
 		for (size_t w = 0; w < nw; w++) {
 			struct want_ent *wn = &wants[w];
 			struct auto_ent *e = auto_find_sec(wn->sec);
 			bool is_new = (e == NULL);
-
-			if (is_new) {
-				if (g_nauto >= OPS_AUTO_MAX)
-					continue;
-				e = &g_auto[g_nauto++];
-				memset(e, 0, sizeof(*e));
-				e->kind = wn->kind;
-				snprintf(e->mac, sizeof(e->mac), "%s", wn->mac);
-				snprintf(e->sec, sizeof(e->sec), "%s", wn->sec);
-				snprintf(e->ref, sizeof(e->ref), "%s", wn->ref);
-			} else if (wn->kind == 'r' && wn->until > e->until) {
-				/* refresh TTL of a rule-driven entry */
-				e->until = wn->until;
-			}
-			if (!is_new)
-				continue;
-
+			const struct zc_uci_sec *cur = NULL;
 			const char *mode = "low";
 			unsigned int up = q_up, dn = q_dn;
 
@@ -667,6 +720,34 @@ int ops_cmd_policy_tick(int argc, char **argv)
 			} else if (wn->kind == 'm') {
 				up = r_up;
 				dn = r_dn;
+			}
+			if (is_new) {
+				if (g_nauto >= OPS_AUTO_MAX)
+					continue;
+				e = &g_auto[g_nauto++];
+				memset(e, 0, sizeof(*e));
+				e->kind = wn->kind;
+				snprintf(e->mac, sizeof(e->mac), "%s", wn->mac);
+				snprintf(e->sec, sizeof(e->sec), "%s", wn->sec);
+				snprintf(e->ref, sizeof(e->ref), "%s", wn->ref);
+			} else {
+				if (wn->kind == 'r' && wn->until > e->until)
+					e->until = wn->until;
+				if (sqm_ok)
+					cur = ops_sec_named(&sqmdoc, "mac_policy",
+							    wn->sec);
+				if (cur) {
+					const char *cm = zc_uci_get(cur, "mode", "");
+					unsigned int cu = zc_uci_get_u32(cur,
+								"up_kbps", 0U);
+					unsigned int cd = zc_uci_get_u32(cur,
+								"down_kbps", 0U);
+
+					if (!strcmp(cm, mode) &&
+					    (!strcmp(mode, "block") ||
+					     (cu == up && cd == dn)))
+						continue;
+				}
 			}
 
 #define UCI_ADD(fmt, ...) do { \
@@ -694,35 +775,52 @@ int ops_cmd_policy_tick(int argc, char **argv)
 			changes++;
 		}
 
-		if (ncmds > 0) {
-			if (ncmds < OPS_UCI_CMDS_MAX) {
-				snprintf(cmd_buf[ncmds], sizeof(cmd_buf[0]),
-					 "commit sqm-npu");
-				cmds[ncmds] = cmd_buf[ncmds];
-				ncmds++;
-			}
-			if (zc_uci_run_batch(cmds, ncmds) != 0) {
-				applied = false;
-				syslog(LOG_WARNING, "policy: uci batch failed");
-			} else {
-				struct zc_buf cap;
-				char *av[] = { OPS_SQM_CTL, "sync-mac-policy",
-					       "--force", NULL };
-
-				zc_buf_init(&cap, 256);
-				if (zc_exec_capture(av, &cap) != 0)
-					syslog(LOG_WARNING,
-					       "policy: sync-mac-policy failed");
-				zc_buf_free(&cap);
-			}
-		}
-		if (applied) {
-			auto_save();
-		} else {
-			/* Keep the persisted state authoritative when the UCI
-			 * transaction did not commit; the next tick retries. */
+		if (ncmds > 0 && sync_pending) {
+			/* Do not churn UCI while the NPU sync is still broken. */
+			applied = false;
+			err = "sync-mac-policy failed";
 			auto_load();
 			changes = 0;
+		} else if (ncmds > 0) {
+			uint64_t last = commit_last_read();
+
+			if (last && now < last + commit_min) {
+				/* Coalesce flash writes: defer this change to a
+				 * later tick instead of committing every 20s. */
+				applied = false;
+				err = "uci commit deferred (flash wear limit)";
+				auto_load();
+				changes = 0;
+			} else {
+				if (ncmds < OPS_UCI_CMDS_MAX) {
+					snprintf(cmd_buf[ncmds],
+						 sizeof(cmd_buf[0]),
+						 "commit sqm-npu");
+					cmds[ncmds] = cmd_buf[ncmds];
+					ncmds++;
+				}
+				if (zc_uci_run_batch(cmds, ncmds) != 0) {
+					applied = false;
+					err = "uci batch failed";
+					syslog(LOG_WARNING,
+					       "policy: uci batch failed");
+					auto_load();
+					changes = 0;
+				} else {
+					commit_last_write(now);
+					/* auto.tsv records UCI reconciliation
+					 * state, not NPU effectiveness. */
+					auto_save();
+					if (sync_mac_policy() != 0) {
+						applied = false;
+						err = "sync-mac-policy failed";
+						sync_pending = true;
+						(void)ops_write_file(
+							OPS_SYNC_PENDING_FILE,
+							"1", 1, false);
+					}
+				}
+			}
 		}
 		zc_uci_free(&sqmdoc);
 	}
@@ -735,11 +833,11 @@ int ops_cmd_policy_tick(int argc, char **argv)
 
 		zc_buf_init(&jb, 1024);
 		zc_buf_printf(&jb,
-			      "{\"ok\":%s,\"enabled\":%s,\"changes\":%d%s,"
-			      "\"entries\":[",
+			      "{\"ok\":%s,\"enabled\":%s,\"changes\":%d,"
+			      "\"pending_sync\":%s,\"entries\":[",
 			      applied ? "true" : "false",
 			      enabled ? "true" : "false", changes,
-			      applied ? "" : ",\"error\":\"uci batch failed\"");
+			      sync_pending ? "true" : "false");
 		for (size_t i = 0; i < g_nauto; i++) {
 			if (i)
 				zc_buf_puts(&jb, ",");
@@ -753,7 +851,13 @@ int ops_cmd_policy_tick(int argc, char **argv)
 			zc_buf_json_str(&jb, g_auto[i].ref);
 			zc_buf_puts(&jb, "}");
 		}
-		zc_buf_puts(&jb, "]}\n");
+		if (err) {
+			zc_buf_puts(&jb, "],\"error\":");
+			zc_buf_json_str(&jb, err);
+			zc_buf_puts(&jb, "}\n");
+		} else {
+			zc_buf_puts(&jb, "]}\n");
+		}
 		if (!jb.oom && jb.data)
 			fputs(jb.data, stdout);
 		zc_buf_free(&jb);
@@ -764,7 +868,7 @@ int ops_cmd_policy_tick(int argc, char **argv)
 
 	if (!applied) {
 		if (!json)
-			fprintf(stderr, "zte-ops: uci batch failed\n");
+			fprintf(stderr, "zte-ops: %s\n", err ? err : "policy not applied");
 		free(wants);
 		zc_uci_free(&cfg);
 		return 1;

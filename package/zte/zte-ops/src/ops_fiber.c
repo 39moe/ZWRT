@@ -166,7 +166,7 @@ int ops_fiber_sample(bool quiet)
 	if (zc_uci_load(OPS_CFG_PATH, &doc) == 0) {
 		fs = ops_sec_first(&doc, "fiber");
 		if (fs) {
-			if (!zc_uci_get_bool(fs, "enabled", true)) {
+			if (!zc_uci_get_bool(fs, "enabled", false)) {
 				zc_uci_free(&doc);
 				return 0;
 			}
@@ -183,6 +183,15 @@ int ops_fiber_sample(bool quiet)
 	if (retain > OPS_FIBER_MAX_SAMPLES)
 		retain = OPS_FIBER_MAX_SAMPLES;
 
+	/* Pure-router boards (e.g. SR1010) have no PON tooling: skip cleanly
+	 * instead of failing every polling cycle. */
+	if (access(OPS_PON_CTL, X_OK) != 0) {
+		zc_uci_free(&doc);
+		if (!quiet)
+			fprintf(stderr,
+				"zte-ops: no PON interface (zte-ponctl absent)\n");
+		return 0;
+	}
 	if (zc_exec_capture(args, &cap) != 0 || !cap.data || !cap.len) {
 		zc_buf_free(&cap);
 		zc_uci_free(&doc);

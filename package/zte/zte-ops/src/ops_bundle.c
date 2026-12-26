@@ -10,6 +10,8 @@
 #include "ops_common.h"
 
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #define OPS_BUNDLE_MAX_CMD_OUT	(256U * 1024U)
 #define OPS_BUNDLE_MAX_FILE	(128U * 1024U)
@@ -80,6 +82,98 @@ next:
 	}
 }
 
+/* Mask credential-bearing assignments in free-form logs (dmesg/logread).
+ * Covers UCI-style option lines, key=value pairs, HTTP headers and JSON
+ * fields; unknown operator passwords are never echoed verbatim. */
+static bool log_secret_word(const char *p, size_t *wlen)
+{
+	static const char *const words[] = {
+		"password", "passwd", "passphrase", "psk", "secret",
+		"token", "credential", "sysauth_http", "sysauth",
+		"ubus_rpc_session", "authorization", "cookie", "api_key",
+	};
+
+	for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+		size_t n = strlen(words[i]);
+
+		if (!strncasecmp(p, words[i], n)) {
+			*wlen = n;
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool is_val_delim(char c)
+{
+	return c == '\0' || c == ' ' || c == '\t' || c == '\n' || c == '\r' ||
+	       c == '\'' || c == '"' || c == ',' || c == ';' || c == '}' ||
+	       c == ']' || c == '=';
+}
+
+/* logread can emit NUL-separated records; treat both '\n' and '\0' as record
+ * boundaries so a secret in one record cannot be skipped while scanning the
+ * next one. */
+static void sanitize_log_lines(const char *in, size_t len, struct zc_buf *out)
+{
+	const char *p = in, *end = in + len;
+
+	while (p < end) {
+		const char *sep = p;
+		size_t l;
+		char line[512];
+		size_t cpy, i = 0, emitted = 0;
+
+		while (sep < end && *sep != '\n' && *sep != '\0')
+			sep++;
+		l = (size_t)(sep - p);
+		cpy = l < sizeof(line) - 1 ? l : sizeof(line) - 1;
+
+		memcpy(line, p, cpy);
+		line[cpy] = '\0';
+		while (i < cpy) {
+			size_t wlen = 0;
+			bool boundary = (i == 0) ||
+				!(isalnum((unsigned char)line[i - 1]) ||
+				  line[i - 1] == '_');
+
+			if (boundary && log_secret_word(line + i, &wlen)) {
+				size_t j = i + wlen;
+				size_t val_start, val_end;
+				bool has_val = false;
+
+				while (j < cpy && (line[j] == ' ' || line[j] == '\t'))
+					j++;
+				if (j < cpy && (line[j] == '=' || line[j] == ':'))
+					j++;
+				while (j < cpy && (line[j] == ' ' || line[j] == '\t' ||
+						  line[j] == '\'' || line[j] == '"'))
+					j++;
+				val_start = j;
+				while (j < cpy && !is_val_delim(line[j]))
+					j++;
+				val_end = j;
+				has_val = (val_end > val_start);
+				/* Emit only the unwritten slice [emitted, i). */
+				zc_buf_putn(out, line + emitted, i - emitted);
+				zc_buf_putn(out, line + i, wlen);
+				if (has_val) {
+					zc_buf_puts(out, "=***");
+					i = val_end;
+				} else {
+					i += wlen;
+				}
+				emitted = i;
+				continue;
+			}
+			i++;
+		}
+		zc_buf_putn(out, line + emitted, cpy - emitted);
+		zc_buf_puts(out, "\n");
+		p = (sep < end) ? sep + 1 : end;
+	}
+}
+
 static void write_item_raw(const char *dir, const char *name,
 			   const char *data, size_t len)
 {
@@ -91,18 +185,76 @@ static void write_item_raw(const char *dir, const char *name,
 	(void)ops_write_file(path, data, len, false);
 }
 
-static void collect_cmd(const char *dir, const char *name, char *const argv[])
+static void collect_cmd(const char *dir, const char *name, char *const argv[],
+			bool sanitize)
 {
 	static const char no_out[] = "(no output or command unavailable)\n";
 	struct zc_buf out;
 
+	/* Never hard-call a tool from another package when it is absent. */
+	if (!argv[0] || access(argv[0], X_OK) != 0) {
+		write_item_raw(dir, name, no_out, sizeof(no_out) - 1U);
+		return;
+	}
 	memset(&out, 0, sizeof(out));
 	(void)zc_exec_capture(argv, &out);
-	if (out.data && out.len)
-		write_item_raw(dir, name, out.data, out.len);
-	else
+	if (out.data && out.len) {
+		if (sanitize) {
+			struct zc_buf sb;
+
+			zc_buf_init(&sb, out.len + 64);
+			sanitize_log_lines(out.data, out.len, &sb);
+			if (!sb.oom && sb.data)
+				write_item_raw(dir, name, sb.data, sb.len);
+			zc_buf_free(&sb);
+		} else {
+			write_item_raw(dir, name, out.data, out.len);
+		}
+	} else {
 		write_item_raw(dir, name, no_out, sizeof(no_out) - 1U);
+	}
 	zc_buf_free(&out);
+}
+
+/* Create the archive with 0600 from the very first syscall (no TOCTOU
+ * window where a world-readable diagnostics bundle could exist). */
+static int create_private_archive(const char *out_path, const char *tmp)
+{
+	int fd, status = -1;
+	pid_t pid;
+
+	(void)unlink(out_path);
+	fd = open(out_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return -1;
+	pid = fork();
+	if (pid < 0) {
+		close(fd);
+		(void)unlink(out_path);
+		return -1;
+	}
+	if (pid == 0) {
+		char *argv[] = { "/bin/tar", "-czf", "-", "-C", (char *)tmp,
+				 ".", NULL };
+
+		if (dup2(fd, STDOUT_FILENO) < 0)
+			_exit(127);
+		close(fd);
+		execv(argv[0], argv);
+		_exit(127);
+	}
+	close(fd);
+	while (waitpid(pid, &status, 0) < 0) {
+		if (errno != EINTR) {
+			(void)unlink(out_path);
+			return -1;
+		}
+	}
+	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+		(void)unlink(out_path);
+		return -1;
+	}
+	return 0;
 }
 
 static void collect_file(const char *dir, const char *name, const char *path,
@@ -188,6 +340,8 @@ int ops_cmd_bundle(int argc, char **argv)
 		else
 			return 2;
 	}
+	/* Private temp dir (0700) and private archive creation (0600). */
+	(void)umask(0077);
 	tmp = mkdtemp(dir);
 	if (!tmp) {
 		fprintf(stderr, "zte-ops: mkdtemp failed: %s\n", strerror(errno));
@@ -202,9 +356,9 @@ int ops_cmd_bundle(int argc, char **argv)
 		char *av3[] = { "/usr/sbin/zte-ops", "fiber", "--json",
 				"--history", "30", NULL };
 
-		collect_cmd(tmp, "flow.json", av1);
-		collect_cmd(tmp, "usage.json", av2);
-		collect_cmd(tmp, "fiber.json", av3);
+		collect_cmd(tmp, "flow.json", av1, false);
+		collect_cmd(tmp, "usage.json", av2, false);
+		collect_cmd(tmp, "fiber.json", av3, false);
 	}
 	/* Audit / SQM / NPU / PON (best effort, missing ones are skipped) */
 	{
@@ -213,18 +367,21 @@ int ops_cmd_bundle(int argc, char **argv)
 		char *av3[] = { "/usr/sbin/sqm-npu-ctl", "status", NULL };
 		char *av4[] = { "/usr/sbin/npu-qos", "status", NULL };
 		char *av5[] = { "/usr/sbin/zte-ponctl", "status-json", NULL };
-		char *av6[] = { "/usr/sbin/zwrt-ppu-selftest", NULL };
+		/* --json forces the read-only quick suite: bare invocation would
+		 * enable LIVE_TRAFFIC + TOGGLE_TEST (reload sqm-npu, hot-swap the
+		 * zfp-sqm microcode under live traffic) and emit non-JSON text. */
+		char *av6[] = { "/usr/sbin/zwrt-ppu-selftest", "--json", NULL };
 		char *av7[] = { "/bin/dmesg", NULL };
 		char *av8[] = { "/sbin/logread", NULL };
 
-		collect_cmd(tmp, "audit-status.json", av1);
-		collect_cmd(tmp, "audit-metrics.txt", av2);
-		collect_cmd(tmp, "sqm-status.json", av3);
-		collect_cmd(tmp, "npu-qos-status.txt", av4);
-		collect_cmd(tmp, "pon-status.json", av5);
-		collect_cmd(tmp, "ppu-selftest.json", av6);
-		collect_cmd(tmp, "dmesg.txt", av7);
-		collect_cmd(tmp, "logread.txt", av8);
+		collect_cmd(tmp, "audit-status.json", av1, false);
+		collect_cmd(tmp, "audit-metrics.txt", av2, false);
+		collect_cmd(tmp, "sqm-status.json", av3, false);
+		collect_cmd(tmp, "npu-qos-status.txt", av4, false);
+		collect_cmd(tmp, "pon-status.json", av5, false);
+		collect_cmd(tmp, "ppu-selftest.json", av6, false);
+		collect_cmd(tmp, "dmesg.txt", av7, true);
+		collect_cmd(tmp, "logread.txt", av8, true);
 	}
 	/* Kernel tables */
 	collect_file(tmp, "proc-modules.txt", "/proc/modules", false);
@@ -238,22 +395,11 @@ int ops_cmd_bundle(int argc, char **argv)
 	/* Runtime state from zte-ops */
 	collect_file(tmp, "state-auto.tsv", OPS_AUTO_FILE, false);
 
-	/* Archive */
-	{
-		char *tar_argv[] = { "/bin/tar", "-czf", (char *)out_path, "-C",
-				     tmp, ".", NULL };
-		struct zc_buf out;
-
-		memset(&out, 0, sizeof(out));
-		if (zc_exec_capture(tar_argv, &out) != 0) {
-			fprintf(stderr, "zte-ops: tar failed\n");
-			zc_buf_free(&out);
-			rm_rf(tmp);
-			return 1;
-		}
-		zc_buf_free(&out);
-		/* The archive carries logs/config copies: keep it private. */
-		(void)chmod(out_path, 0600);
+	/* Archive: created atomically with mode 0600 (umask 0077 above). */
+	if (create_private_archive(out_path, tmp) != 0) {
+		fprintf(stderr, "zte-ops: tar failed\n");
+		rm_rf(tmp);
+		return 1;
 	}
 	rm_rf(tmp);
 	printf("bundle=%s\n", out_path);

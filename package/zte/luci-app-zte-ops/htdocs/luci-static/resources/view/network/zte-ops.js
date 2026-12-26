@@ -189,6 +189,7 @@ return view.extend({
 			lines.push(E('p', { 'class': 'cbi-muted' }, [ _('Read-only account: write actions are hidden.') ]));
 		} else {
 			lines.push(E('p', {}, [ E('button', {
+				'type': 'button',
 				'class': 'cbi-button cbi-button-apply',
 				'click': ui.createHandlerFn(this, function() {
 					return this.runJson([ 'policy', 'tick', '--json' ]).then(function(r) {
@@ -229,6 +230,7 @@ return view.extend({
 			lines.push(E('p', { 'class': 'cbi-muted' }, [ _('Read-only account: write actions are hidden.') ]));
 		} else {
 			lines.push(E('p', {}, [ E('button', {
+				'type': 'button',
 				'class': 'cbi-button cbi-button-neutral',
 				'click': ui.createHandlerFn(this, function() {
 					var self = this;

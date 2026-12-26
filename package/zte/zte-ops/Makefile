@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-ops
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_FILE_DEPENDS:=$(CURDIR)/src $(CURDIR)/files
 PKG_LICENSE:=GPL-2.0-only
 
@@ -23,6 +23,10 @@ define Package/zte-ops/description
   PON optical health sampling/trend/alerts, sanitized diagnostics bundle,
   and an automatic observation-to-enforcement policy loop (audit admission
   quarantine, audit rule hits and monthly quota -> SQM mac_policy).
+
+  Only zte-core is a hard dependency.  Integration with zte-audit,
+  sqm-npu-policy, npu-qos and zte-pon-tools is optional and detected at
+  runtime; the periodic daemon and PON polling are disabled by default.
 endef
 
 define Package/zte-ops/conffiles
