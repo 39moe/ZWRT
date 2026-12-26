@@ -8,13 +8,11 @@
  * retransmission timer fires. An operator who cannot see the boundary has
  * no way of telling a slow peer from a broken path.
  *
- * This page measures the real path MTU for the uplinks and offers to
- * apply it. The measurement runs through /usr/sbin/zte-ip6-mtu, which
- * prefers a TCP handshake with a reduced MSS because ICMPv6 echo is
- * filtered by a large share of upstream networks.
- *
- * Nothing is changed until the operator confirms, and a value that was
- * not actually measured is never applied.
+ * This page measures the real path MTU for the logical WAN uplinks and
+ * offers to apply it. The measurement runs through /usr/sbin/zte-ip6-mtu,
+ * which sends ICMPv6 echo probes with IPV6_DONTFRAG bound to the uplink
+ * device. Nothing is changed until the operator confirms, and a value
+ * that was not actually measured is never applied.
  */
 
 'use strict';
@@ -33,66 +31,79 @@ return view.extend({
 	handleReset: null,
 
 	TOOL: '/usr/sbin/zte-ip6-mtu',
+	CFG: 'zte_ip6_mtu',
+	MAX_TARGETS: 4,
 
 	/*
-	 * Which interfaces carry a global IPv6 address and are worth probing.
-	 *
-	 * The device list comes from the network state, which is filled by
-	 * the getNetworkDevices call, so it reflects what the kernel really
-	 * has rather than what the configuration asks for.
+	 * Only UCI logical WAN interfaces are eligible: kernel devices such as
+	 * br-lan must never be passed to --iface (that would write a nonexistent
+	 * network.br-lan.mtu and fail on ifdown).
 	 */
-	collectTargets: function(devs) {
+	collectTargets: function(runtime) {
+		var self = this;
+		var byName = {};
 		var targets = [];
+		var sections = uci.sections('network', 'interface') || [];
 
-		if (!Array.isArray(devs))
-			devs = [];
-
-		devs.forEach(function(dev) {
-			var name = dev.getName();
-			if (!name || name === 'lo')
+		(runtime || []).forEach(function(p) {
+			var name = p.getName && p.getName();
+			if (!name)
 				return;
-
-			/*
-			 * The device exposes its addresses through getIP6Addrs(),
-			 * which returns the addresses as strings with the prefix
-			 * length appended.
-			 */
+			var l3 = p.getL3Device && p.getL3Device();
+			var dev = p.getDevice && p.getDevice();
 			var addrs = [];
-			try {
-				addrs = dev.getIP6Addrs ? dev.getIP6Addrs() : [];
-			} catch (e) {
-				addrs = [];
-			}
+			try { addrs = l3 ? l3.getIP6Addrs() : []; }
+			catch (e) { addrs = []; }
 
-			var global = (addrs || []).map(function(a) {
-				var addr = (typeof a === 'string') ? a : ((a && (a[1] || a.address)) || '');
-				/* the entry carries the prefix length, drop it */
-				return addr.split('/')[0];
-			}).filter(function(addr) {
-				return addr && addr.indexOf('fe80:') !== 0 && addr.indexOf('::') !== 0;
-			});
-
-			if (!global.length)
-				return;
-
-			var mtu = 0;
-			try {
-				mtu = dev.getMTU() || 0;
-			} catch (e) {
-				mtu = 0;
-			}
-
-			targets.push({
+			byName[name] = {
 				name: name,
-				mtu: mtu,
-				address: global[0] || ''
-			});
+				device: l3 ? l3.getName() : (dev ? dev.getName() : ''),
+				proto: p.getProtocol ? p.getProtocol() : '',
+				mtu: l3 ? (l3.getMTU() || 0) : 0,
+				address: self.firstGlobal(addrs)
+			};
+		});
+
+		sections.forEach(function(s) {
+			var name = s['.name'];
+			if (!name || byName[name])
+				return;
+			var proto = s.proto || '';
+			var isWan = /wan/i.test(name) || proto === 'pppoe' ||
+				proto === 'dhcpv6' || s.defaultroute === '1';
+			if (!isWan || /^lan$/i.test(name))
+				return;
+			byName[name] = {
+				name: name,
+				device: s.device || '',
+				proto: proto,
+				mtu: 0,
+				address: ''
+			};
+		});
+
+		Object.keys(byName).sort().forEach(function(name) {
+			var t = byName[name];
+			/* Drop LAN bridges that might match a proto heuristic. */
+			if (t.name === 'lan' || t.device === 'br-lan')
+				return;
+			targets.push(t);
 		});
 
 		return targets;
 	},
 
-	/* Probe one interface through the command line tool. */
+	firstGlobal: function(addrs) {
+		var list = (addrs || []).map(function(a) {
+			var addr = (typeof a === 'string') ? a : ((a && (a[1] || a.address)) || '');
+			return addr.split('/')[0];
+		}).filter(function(addr) {
+			return addr && addr.indexOf('fe80:') !== 0 && addr.indexOf('::') !== 0;
+		});
+		return list[0] || '';
+	},
+
+	/* Probe one logical interface through the command line tool. */
 	probeOne: function(iface) {
 		var self = this;
 
@@ -124,12 +135,12 @@ return view.extend({
 	render: function() {
 		var self = this;
 
-		/*
-		 * The device list arrives asynchronously, so the page is
-		 * rendered once the network state is in place.
-		 */
-		return Promise.resolve(network.getDevices()).then(function(devs) {
-			return self.renderContent(self.collectTargets(devs));
+		return Promise.all([
+			uci.load('network'),
+			uci.load(this.CFG),
+			network.getWAN6Networks()
+		]).then(function(res) {
+			return self.renderContent(self.collectTargets(res[2]));
 		});
 	},
 
@@ -137,6 +148,29 @@ return view.extend({
 		var self = this;
 		var ro = (typeof L !== 'undefined' && typeof L.hasViewPermission === 'function' &&
 			L.hasViewPermission() === false);
+		var targetList = uci.get(this.CFG, 'global', 'target') || [];
+		if (!Array.isArray(targetList))
+			targetList = [ targetList ];
+
+		var targetInputs = [];
+		for (var i = 0; i < self.MAX_TARGETS; i++) {
+			targetInputs.push(E('input', {
+				'type': 'text',
+				'class': 'cbi-input-text',
+				'data-target-idx': String(i),
+				'placeholder': '2001:db8::1',
+				'value': targetList[i] || ''
+			}));
+		}
+		var timeout = Number(uci.get(this.CFG, 'global', 'timeout')) || 5;
+		var timeoutInput = E('input', {
+			'type': 'number',
+			'min': '1',
+			'max': '12',
+			'class': 'cbi-input-text',
+			'value': String(Math.min(12, Math.max(1, timeout)))
+		});
+		var cfgNote = E('div', { 'class': 'cbi-value-description' }, [ '' ]);
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('div', { 'class': 'cbi-map-descr' }, [
@@ -146,14 +180,15 @@ return view.extend({
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('Uplink interfaces') ]),
+				E('h3', {}, [ _('WAN uplink interfaces') ]),
 				E('div', { 'class': 'cbi-section-descr' }, [
-					_('Only interfaces that carry a global IPv6 address are listed.')
+					_('Only UCI logical WAN interfaces are listed; LAN bridges are never modified.')
 				]),
 				E('div', { 'class': 'cbi-section-node' }, [
 					E('table', { 'class': 'table' }, [
 						E('thead', {}, E('tr', {}, [
-							E('th', {}, [ _('Interface') ]),
+							E('th', {}, [ _('Logical interface') ]),
+							E('th', {}, [ _('Device / proto') ]),
 							E('th', {}, [ _('Global IPv6 address') ]),
 							E('th', {}, [ _('Current MTU') ]),
 							E('th', {}, [ _('Measured path MTU') ]),
@@ -163,6 +198,7 @@ return view.extend({
 						E('tbody', {}, targets.map(function(t) {
 							return E('tr', { 'data-iface': t.name }, [
 								E('td', {}, [ E('strong', {}, [ t.name ]) ]),
+								E('td', {}, [ (t.device || '-') + ' / ' + (t.proto || '-') ]),
 								E('td', { 'class': 'cbi-value-field' }, [ t.address || '-' ]),
 								E('td', {}, [ String(t.mtu || '-') ]),
 								E('td', { 'class': 'cbi-value-field zac-measured' }, [ '-' ]),
@@ -171,6 +207,7 @@ return view.extend({
 									E('span', { 'class': 'cbi-muted' }, [ _('Read-only account') ])
 								] : [
 									E('button', {
+										'type': 'button',
 										'class': 'cbi-button cbi-button-neutral zac-probe',
 										'click': function(ev) {
 											ev.preventDefault();
@@ -178,6 +215,7 @@ return view.extend({
 										}
 									}, [ _('Measure') ]),
 									E('button', {
+										'type': 'button',
 										'class': 'cbi-button cbi-button-apply zac-apply',
 										'style': 'display:none;margin-left:6px;',
 										'click': function(ev) {
@@ -189,18 +227,86 @@ return view.extend({
 							]);
 						}))
 					]),
-					targets.length ? null : E('div', { 'class': 'cbi-muted' }, [ _('No interface with a global IPv6 address was found.') ])
+					targets.length ? null : E('div', { 'class': 'cbi-muted' }, [ _('No logical WAN interface was found.') ])
+				])
+			]),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, [ _('Probe targets') ]),
+				E('div', { 'class': 'cbi-section-descr' }, [
+					_('Enter up to four reachable IPv6 literals used as ICMPv6 echo probe endpoints. No target is built in.')
+				]),
+				E('div', { 'class': 'cbi-section-node' }, [
+					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title' }, [ _('IPv6 targets') ]),
+						E('div', { 'class': 'cbi-value-field' },
+							targetInputs.map(function(inp) {
+								return E('div', { 'style': 'margin-bottom:4px;' }, [ inp ]);
+							}))
+					]),
+					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title' }, [ _('Total probe timeout (seconds)') ]),
+						E('div', { 'class': 'cbi-value-field' }, [ timeoutInput ])
+					]),
+					ro ? E('p', { 'class': 'cbi-muted' }, [ _('Read-only account: write actions are hidden.') ]) :
+						E('div', { 'class': 'cbi-value' }, [
+							E('button', {
+								'type': 'button',
+								'class': 'cbi-button cbi-button-apply',
+								'click': function(ev) {
+									ev.preventDefault();
+									self.saveConfig(targetInputs, timeoutInput, cfgNote);
+								}
+							}, [ _('Save probe settings') ]),
+							cfgNote
+						])
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, [ _('Measurement notes') ]),
 				E('ul', { 'class': 'cbi-muted' }, [
-					E('li', {}, [ _('A TCP handshake with a reduced MSS is used, because ICMPv6 echo is filtered by many upstream networks.') ]),
+					E('li', {}, [ _('ICMPv6 echo probes with IPV6_DONTFRAG are sent on the selected uplink to measure the real path MTU.') ]),
 					E('li', {}, [ _('The measurement is skipped when the path does not answer; the current MTU is then left in place rather than guessed.') ]),
+					E('li', {}, [ _('PPPoE adds 8 bytes of encapsulation; native IPoE/DHCPv6 links use the measured value without that overhead.') ]),
 					E('li', {}, [ _('Applying a value restarts the link, so the connection drops for a few seconds.') ])
 				])
 			])
 		]);
+	},
+
+	saveConfig: function(targetInputs, timeoutInput, note) {
+		var self = this;
+		var targets = [];
+
+		targetInputs.forEach(function(inp) {
+			var v = String(inp.value || '').trim();
+			if (!v)
+				return;
+			if (!/^[0-9a-fA-F:]+$/.test(v) || v.indexOf(':') < 0) {
+				note.textContent = _('Invalid IPv6 target: ') + v;
+				targets = null;
+			} else if (targets) {
+				targets.push(v);
+			}
+		});
+		if (!targets)
+			return;
+
+		var t = Number(timeoutInput.value);
+		if (!isFinite(t) || t < 1 || t > 12) {
+			note.textContent = _('Timeout must be between 1 and 12 seconds.');
+			return;
+		}
+
+		uci.delete_values(self.CFG, 'global', 'target');
+		targets.forEach(function(v) {
+			uci.add(self.CFG, 'global', 'target', v);
+		});
+		uci.set(self.CFG, 'global', 'timeout', String(Math.floor(t)));
+		return uci.commit(self.CFG).then(function() {
+			note.textContent = _('Probe settings saved.');
+		}).catch(function(err) {
+			note.textContent = String(err && err.message ? err.message : err);
+		});
 	},
 
 	/* Probe one row and fill in the result. */
@@ -216,6 +322,7 @@ return view.extend({
 		btn.textContent = _('Measuring…');
 		measured.textContent = _('measuring…');
 		method.textContent = '-';
+		apply.style.display = 'none';
 
 		this.probeOne(target.name).then(function(res) {
 			btn.disabled = false;
@@ -231,14 +338,18 @@ return view.extend({
 			}
 
 			var found = Number(res.kernel_mtu) || 0;
+			var uciValue = Number(res.uci_mtu) || 0;
 			var current = Number(res.current_mtu) || 0;
 
 			measured.textContent = String(found);
 			method.textContent = res.method || '-';
 
-			if (found > 0 && found !== current && Number(res.measured) === 1) {
-				apply.style.display = '';
+			/* Use the backend's proto-aware UCI value (includes PPPoE
+			 * overhead only when the logical interface uses pppoe). */
+			if (found > 0 && uciValue > 0 && found !== current && Number(res.measured) === 1) {
 				apply.setAttribute('data-value', String(found));
+				apply.setAttribute('data-uci-value', String(uciValue));
+				apply.style.display = '';
 			}
 			else {
 				apply.style.display = 'none';
@@ -246,20 +357,18 @@ return view.extend({
 		});
 	},
 
-	/* Apply a measured value. */
+	/* Apply a measured value to the logical WAN interface. */
 	applyRow: function(target, btn) {
-		var self = this;
-		var value = Number(btn.getAttribute('data-value')) || 0;
+		var value = Number(btn.getAttribute('data-uci-value')) || 0;
+		var kernelValue = Number(btn.getAttribute('data-value')) || 0;
 
-		if (!value)
+		if (!value || !kernelValue)
 			return;
 
 		btn.disabled = true;
 		btn.textContent = _('Applying…');
 
-		/* The tool takes the on-wire value, which is the kernel MTU
-		 * plus the PPPoE header. */
-		fs.exec(self.TOOL, [ 'apply', '--iface', target.name, '--value', String(value + 8) ]).then(function(res) {
+		fs.exec(this.TOOL, [ 'apply', '--iface', target.name, '--value', String(value) ]).then(function(res) {
 			btn.disabled = false;
 			btn.textContent = _('Apply');
 
@@ -273,7 +382,7 @@ return view.extend({
 
 			ui.addNotification(null, E('p', {}, [
 				E('strong', {}, [ _('The path MTU was applied.') ]),
-				E('div', {}, [ _('The link was restarted with an MTU of %d bytes.').format(value) ])
+				E('div', {}, [ _('The link was restarted with an MTU of %d bytes.').format(kernelValue) ])
 			]), 'notice');
 
 			window.setTimeout(function() {

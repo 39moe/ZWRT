@@ -16,7 +16,8 @@
 				]
 			},
 			"uci": [
-				"network"
+				"network",
+				"zte_ip6_mtu"
 			]
 		},
 		"write": {
@@ -40,7 +41,8 @@
 				]
 			},
 			"uci": [
-				"network"
+				"network",
+				"zte_ip6_mtu"
 			]
 		}
 	}

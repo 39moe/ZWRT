@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-ip6-mtu
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_FILE_DEPENDS:=$(CURDIR)/src $(CURDIR)/files
 PKG_LICENSE:=GPL-2.0-only
 
@@ -17,10 +17,11 @@ define Package/zte-ip6-mtu
 endef
 
 define Package/zte-ip6-mtu/description
-  Measures the IPv6 path MTU of an uplink (TCP handshake with a reduced MSS,
-  falling back to ICMPv6 echo) and can store the measured value on a
-  configured logical interface. Probe targets and the target interface are
-  read from /etc/config/zte_ip6_mtu; nothing is hardcoded.
+  Measures the IPv6 path MTU of an uplink using ICMPv6 echo probes with
+  IPV6_DONTFRAG bound to the uplink device and stores the measured value on
+  a configured UCI logical interface. PPPoE overhead is applied only when
+  that interface uses proto pppoe. Probe targets and the target interface
+  are read from /etc/config/zte_ip6_mtu; nothing is hardcoded.
 endef
 
 define Package/zte-ip6-mtu/conffiles
