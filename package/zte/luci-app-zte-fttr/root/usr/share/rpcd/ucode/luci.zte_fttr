@@ -634,7 +634,6 @@ const methods = {
 				auto_bridge: g.auto_bridge != '0',
 				hairpin: g.hairpin != '0',
 				hw_upstream: g.hw_upstream != '0',
-				rogue_detect: g.rogue_detect != '0',
 				dba_mode: dba_mode_of(g.dba_mode),
 				guaranteed_mbps: dba_mbps(g.guaranteed_mbps) ?? 0,
 				max_mbps: dba_mbps(g.max_mbps) ?? 0,
@@ -682,6 +681,7 @@ const methods = {
 						blocked: !!o.blocked,
 						whitelisted: sv ? sv.whitelisted : !!o.whitelisted,
 						state: clean_ascii(o.state || 'OFFLINE', 24),
+						offline_reason: (o.offline_reason in [ 'no_signal', 'power_off' ]) ? o.offline_reason : '',
 						distance_m: o.distance_m ?? 0,
 						olt_rx_dbm: o.olt_rx_dbm,
 						onu_rx_dbm: o.onu_rx_dbm,
@@ -715,6 +715,7 @@ const methods = {
 						blocked: false,
 						whitelisted: sv.whitelisted,
 						state: 'OFFLINE',
+						offline_reason: '',
 						distance_m: 0,
 						olt_rx_dbm: null,
 						onu_rx_dbm: null,
@@ -766,8 +767,6 @@ const methods = {
 					bias_ma: daemon?.olt_bias_ma,
 					temp_c: daemon?.olt_temp_c,
 					vcc_v: daemon?.olt_vcc_v,
-					rogue_alarm: !!daemon?.rogue_alarm,
-					rogue_slot: daemon?.rogue_slot ?? -1,
 					/* zte-fttrd cannot use the LOID settings: no new slave gets service */
 					loid_invalid: !!daemon?.loid_invalid,
 					onu_optical_fix: (daemon?.onu_optical_fix != null) ? !!daemon.onu_optical_fix : null,
@@ -819,7 +818,6 @@ const methods = {
 			uci.set('zte_fttr', 'global', 'hairpin', p.hairpin ? '1' : '0');
 			if (p.hw_upstream != null)
 				uci.set('zte_fttr', 'global', 'hw_upstream', p.hw_upstream ? '1' : '0');
-			uci.set('zte_fttr', 'global', 'rogue_detect', p.rogue_detect ? '1' : '0');
 			if (p.onu_optical_fix != null)
 				uci.set('zte_fttr', 'global', 'onu_optical_fix', p.onu_optical_fix ? '1' : '0');
 			uci.set('zte_fttr', 'global', 'dba_mode', new_dba);

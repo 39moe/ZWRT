@@ -211,6 +211,12 @@ function fmtBytes(n) {
 	return (i === 0 ? v.toFixed(0) : v.toFixed(2)) + ' ' + u[i];
 }
 
+/* Why the master took a slave offline, as far as it knows */
+function offlineText(reason) {
+	return reason === 'power_off' ? '离线（断电）' :
+		reason === 'no_signal' ? '离线（收不到光信号）' : '离线';
+}
+
 function opticalStroke(dbm, online, blocked) {
 	if (!online || blocked) return 'var(--zfttr-err)';
 	var n = Number(dbm);
@@ -366,7 +372,7 @@ function renderTopologySvg(data, selectedSn, onSelectOnu) {
 		}));
 
 		var distTxt = (o.online && o.distance_m > 0) ? (o.distance_m.toFixed(1) + 'm | ') : '';
-		var pwrTxt = o.online ? (distTxt + fmtDbm(o.onu_rx_dbm !== null ? o.onu_rx_dbm : o.olt_rx_dbm)) : (o.blocked ? '已隔离' : '离线');
+		var pwrTxt = o.online ? (distTxt + fmtDbm(o.onu_rx_dbm !== null ? o.onu_rx_dbm : o.olt_rx_dbm)) : (o.blocked ? '已隔离' : offlineText(o.offline_reason));
 		var titleName = o.display_name || o.alias || o.sn || 'ONU';
 		var subLabel = (o.model && o.model !== titleName) ? o.model : (o.sn || 'ONU');
 		var g = svgEl('g', { 'class': 'zfttr-node-box' }, [
@@ -462,6 +468,7 @@ return baseclass.extend({
 	oltAction: callOltAction,
 	fmtDbm: fmtDbm,
 	fmtBytes: fmtBytes,
+	offlineText: offlineText,
 	pill: pill,
 	upstreamPath: upstreamPath,
 	opticalFixMark: opticalFixMark,

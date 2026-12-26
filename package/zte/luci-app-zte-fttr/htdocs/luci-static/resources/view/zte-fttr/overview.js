@@ -64,9 +64,9 @@ return view.extend({
 						'class': 'btn zfttr-btn zfttr-btn-danger',
 						'click': function() {
 							api.confirmModal(
-								'重测距 / 重启从光猫',
-								'确认对从光猫 [' + (onu.display_name || onu.alias || onu.sn) + '] 执行重测距/重启？该房间网络将短暂中断。',
-								'重测距/重启',
+								'重新注册从光猫（重测距）',
+								'确认对从光猫 [' + (onu.display_name || onu.alias || onu.sn) + '] 重新注册并测距？从光猫不会重启，该房间网络将短暂中断。',
+								'重新注册',
 								function() {
 									self.busy = true;
 									return api.oltAction({ cmd: 'reboot_onu', onu_id: onu.onu_id }).then(function(res) {
@@ -83,7 +83,7 @@ return view.extend({
 								}
 							);
 						}
-					}, '重测距/重启从光猫') : '',
+					}, '重新注册（重测距）') : '',
 					E('button', {
 						'type': 'button',
 						'class': 'btn zfttr-btn zfttr-btn-primary',
@@ -140,7 +140,7 @@ return view.extend({
 				E('td', {}, E('strong', {}, [ o.display_name || o.alias || o.sn ])),
 				E('td', { 'style': 'font-family:var(--zfttr-mono);' }, [ o.sn || '' ]),
 				E('td', {}, [ o.model || '-' ]),
-				E('td', {}, api.pill(tone, o.state)),
+				E('td', {}, api.pill(tone, (!o.blocked && o.state === 'OFFLINE') ? api.offlineText(o.offline_reason) : o.state)),
 				E('td', {}, o.online ? (o.distance_m.toFixed(1) + ' m') : '-'),
 				E('td', {}, [ E('span', {}, api.fmtDbm(o.onu_rx_dbm)), api.opticalFixMark(o) ]),
 				E('td', {}, api.fmtDbm(o.olt_rx_dbm)),

@@ -285,7 +285,6 @@ static void load_uci_config(struct fttr_ctx *ctx)
 	ctx->cfg.auto_auth = true;
 	ctx->cfg.hairpin = true;
 	ctx->cfg.mcast_unicast = FTTR_MC_UC_AUTO;
-	ctx->cfg.rogue_detect = true;
 	ctx->cfg.hw_upstream = true;
 	ctx->cfg.drift_mode = FTTR_DRIFT_AUTO;
 	ctx->cfg.drift_limit = FTTR_DRIFT_LIMIT;
@@ -325,8 +324,6 @@ static void load_uci_config(struct fttr_ctx *ctx)
 						!strcmp(v, "1") ? FTTR_MC_UC_ON :
 						!strcmp(v, "0") ? FTTR_MC_UC_OFF :
 								  FTTR_MC_UC_AUTO;
-				if ((v = uci_lookup_option_string(u, s, "rogue_detect")))
-					ctx->cfg.rogue_detect = atoi(v) != 0;
 				/* Stock names; its Verify allows limit <= 16 and
 				 * interval >= 100 ms. The step is limit / 2, so >= 2.
 				 */
@@ -643,8 +640,6 @@ static int ubus_fttr_status(struct ubus_context *ctx, struct ubus_object *obj,
 	blobmsg_add_double(&b, "olt_bias_ma", g_ctx.bosa.bias_ma);
 	blobmsg_add_double(&b, "olt_temp_c", g_ctx.bosa.temp_c);
 	blobmsg_add_double(&b, "olt_vcc_v", g_ctx.bosa.vcc_v);
-	blobmsg_add_u8(&b, "rogue_alarm", g_ctx.rogue_alarm);
-	blobmsg_add_u32(&b, "rogue_slot", (uint32_t)g_ctx.rogue_slot);
 	/* LOID settings in effect; never the LOID or the password themselves */
 	blobmsg_add_string(&b, "loid_auth", fttr_loid_mode_name(g_ctx.cfg.loid_mode));
 	blobmsg_add_u8(&b, "loid_invalid", g_ctx.cfg.loid_invalid);
@@ -678,6 +673,9 @@ static int ubus_fttr_status(struct ubus_context *ctx, struct ubus_object *obj,
 		blobmsg_add_u8(&b, "blocked", o->blocked);
 		blobmsg_add_u8(&b, "whitelisted", o->whitelisted);
 		blobmsg_add_string(&b, "state", onu_state_name(o->state));
+		blobmsg_add_string(&b, "offline_reason", o->online ? "" :
+				   o->offline_why == FTTR_OFFLINE_POWER ? "power_off" :
+				   o->offline_why == FTTR_OFFLINE_SILENT ? "no_signal" : "");
 		blobmsg_add_double(&b, "distance_m", o->distance_m);
 		blobmsg_add_u32(&b, "eqd_bits", o->eqd_bits + o->eqd_adj);
 		blobmsg_add_u32(&b, "eqd_adj", o->eqd_adj);
@@ -843,7 +841,6 @@ static int ubus_fttr_action(struct ubus_context *ctx, struct ubus_object *obj,
 	} else if (strcmp(cmd, "isolate_onu") == 0 && onu_id >= 0) {
 		rc = zx201_olt_isolate_onu(&g_ctx, (uint8_t)onu_id, true);
 	} else if (strcmp(cmd, "unisolate_onu") == 0 && onu_id >= 0) {
-		g_ctx.rogue_alarm = false;
 		rc = zx201_olt_isolate_onu(&g_ctx, (uint8_t)onu_id, false);
 	} else if (strcmp(cmd, "reauth") == 0) {
 		/* No onu_id (or -1): every slave */
@@ -983,6 +980,15 @@ static void drift_timer_cb(struct uloop_timeout *t)
 
 static struct uloop_timeout g_drift_timer = { .cb = drift_timer_cb };
 
+static void los_timer_cb(struct uloop_timeout *t)
+{
+	if (g_ctx.cfg.enabled)
+		zx201_olt_los_tick(&g_ctx);
+	uloop_timeout_set(t, FTTR_LOS_SCAN_MS);
+}
+
+static struct uloop_timeout g_los_timer = { .cb = los_timer_cb };
+
 static void poll_timer_cb(struct uloop_timeout *t)
 {
 	int next_ms = 2000;
@@ -1050,7 +1056,6 @@ static int fttr_bob_check(void)
 	g_ctx.omci_sock = -1;
 	g_ctx.bosa.i2c_fd = -1;
 	g_ctx.bosa.last_lut_idx = -1;
-	g_ctx.rogue_slot = -1;
 	g_ctx.periph_fd = open("/dev/peripheral", O_RDWR | O_CLOEXEC);
 	if (g_ctx.periph_fd < 0) {
 		fprintf(stderr, "zte-fttrd: open /dev/peripheral failed: %s\n", strerror(errno));
@@ -1157,7 +1162,6 @@ int main(int argc, char **argv)
 	g_ctx.omci_sock = -1;
 	g_ctx.bosa.i2c_fd = -1;
 	g_ctx.bosa.last_lut_idx = -1;
-	g_ctx.rogue_slot = -1;
 
 	/* uloop_init() installs async-signal-safe SIGINT/SIGTERM handlers that
 	 * exit uloop_run() cleanly so laser shutoff executes in process context.
@@ -1194,6 +1198,7 @@ int main(int argc, char **argv)
 	uloop_timeout_set(&g_poll_timer, 1000);
 	uloop_timeout_set(&g_lease_timer, FTTR_LASER_LEASE_FEED_MS);
 	uloop_timeout_set(&g_drift_timer, 1000);
+	uloop_timeout_set(&g_los_timer, FTTR_LOS_SCAN_MS);
 	uloop_run();
 
 	cancel_pending_relight();

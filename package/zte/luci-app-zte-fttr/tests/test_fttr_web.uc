@@ -71,6 +71,11 @@ check('dash stock', o.TSTB00000004?.web?.ip, '192.0.2.34');
 check('dash stock path', o.TSTB00000004?.web?.path, '/');
 check('dash mgmt', o.TSTA00000003?.web?.ip, '198.51.100.30');
 
+/* Why a slave is offline: only what zte-fttrd can report */
+check('dash offline reason', o.TSTA00000007?.offline_reason, 'no_signal');
+check('dash unknown reason', o.TSTA00000008?.offline_reason, '');
+check('dash online reason', o.TSTA00000001?.offline_reason, '');
+
 /* Upstream path: what zte-fttrd reports; a config without the option is on */
 check('up config default', d.config.hw_upstream, true);
 check('up active', d.olt.hw_upstream_active, false);
@@ -79,7 +84,7 @@ check('up error', d.olt.hw_upstream_error, 'held');
 /* get_mgmt_leases still lists the management leases */
 const ml = t.methods.get_mgmt_leases.call({ args: {} });
 check('mgmt leases', join(',', map(ml.leases, (l) => l.ip)), '198.51.100.20,198.51.100.30');
-check('mgmt slaves', length(ml.slaves), 6);
+check('mgmt slaves', length(ml.slaves), 8);
 
 print(fails ? `FAILED ${fails}\n` : 'ALL OK\n');
 exit(fails ? 1 : 0);
