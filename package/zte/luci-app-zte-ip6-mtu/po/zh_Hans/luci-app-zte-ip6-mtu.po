@@ -4,8 +4,8 @@ msgstr ""
 "Project-Id-Version: luci-app-zte-ip6-mtu 1.0.0\n"
 "Language: zh_Hans\n"
 
-msgid "A TCP handshake with a reduced MSS is used, because ICMPv6 echo is filtered by many upstream networks."
-msgstr "采用降低 MSS 的 TCP 握手进行测量，因为许多上游网络会过滤 ICMPv6 回显。"
+msgid "ICMPv6 echo probes with IPV6_DONTFRAG are sent on the selected uplink to measure the real path MTU."
+msgstr "通过选定上联接口发送带 IPV6_DONTFRAG 标志的 ICMPv6 回显探测报文，以测量真实路径 MTU。"
 
 msgid "Actions"
 msgstr "操作"
@@ -28,8 +28,11 @@ msgstr "全局 IPv6 地址"
 msgid "IPv6 path MTU"
 msgstr "IPv6 路径 MTU"
 
-msgid "Interface"
-msgstr "接口"
+msgid "Device / proto"
+msgstr "设备 / 协议"
+
+msgid "Logical interface"
+msgstr "逻辑接口"
 
 msgid "Measure"
 msgstr "测量"
@@ -46,11 +49,17 @@ msgstr "测量中…"
 msgid "Method"
 msgstr "探测方式"
 
-msgid "No interface with a global IPv6 address was found."
-msgstr "未找到拥有全局 IPv6 地址的接口。"
+msgid "No logical WAN interface was found."
+msgstr "未找到逻辑 WAN 接口。"
 
-msgid "Only interfaces that carry a global IPv6 address are listed."
-msgstr "此处仅列出拥有全局 IPv6 地址的接口。"
+msgid "PPPoE adds 8 bytes of encapsulation; native IPoE/DHCPv6 links use the measured value without that overhead."
+msgstr "PPPoE 会增加 8 字节封装开销；原生 IPoE/DHCPv6 链路直接使用实测值，不叠加该开销。"
+
+msgid "Probe targets"
+msgstr "探测目标"
+
+msgid "Enter up to four reachable IPv6 literals used as ICMPv6 echo probe endpoints. No target is built in."
+msgstr "最多填写四个可达的 IPv6 字面地址作为 ICMPv6 回显探测目标。本工具不内置任何公网目标。"
 
 msgid "The MTU applied by the PPPoE setup was measured on a single link and is used for every deployment. Where the provider clamps the path the value is too large, long segments are dropped and transfers stall until the retransmission timer fires. Measure the real path MTU here and apply it."
 msgstr "PPPoE 设置所应用的 MTU 只在某一条链路上测量过，却被用于所有部署。当运营商对路径做了限制时该值偏大，长报文会被丢弃，传输要等到重传定时器超时才会恢复。在此测量真实的路径 MTU 并应用。"
@@ -73,8 +82,8 @@ msgstr "路径 MTU 已应用。"
 msgid "The path did not answer."
 msgstr "路径无响应。"
 
-msgid "Uplink interfaces"
-msgstr "上联接口"
+msgid "WAN uplink interfaces"
+msgstr "WAN 上联接口"
 
 msgid "measuring…"
 msgstr "测量中…"
@@ -84,6 +93,9 @@ msgstr "路径无响应"
 
 msgid "Read-only account"
 msgstr "只读账户"
+
+msgid "Read-only account: write actions are hidden."
+msgstr "只读账户：写操作已隐藏。"
 
 msgid "Only UCI logical WAN interfaces are listed; LAN bridges are never modified. Dynamic IPv6 companion interfaces (for example wan_6) are mapped to the static interface they belong to."
 msgstr "仅列出 UCI 逻辑 WAN 接口，绝不修改 LAN 网桥。动态 IPv6 伴随接口（例如 wan_6）会映射到其所属的静态接口。"

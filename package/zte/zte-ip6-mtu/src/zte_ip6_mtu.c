@@ -674,7 +674,7 @@ static int icmp_size_ok(const char *iface, const char *target,
 	if (getsockname(fd, (struct sockaddr *)&local, &local_len) != 0 ||
 	    local.sin6_family != AF_INET6 ||
 	    IN6_IS_ADDR_UNSPECIFIED(&local.sin6_addr)) {
-		if (!iface_global_addr(iface, addrbuf, sizeof(addrbuf)) ||
+		if (iface_global_addr(iface, addrbuf, sizeof(addrbuf)) != 0 ||
 		    inet_pton(AF_INET6, addrbuf, &local.sin6_addr) != 1) {
 			close(fd);
 			return -1;
@@ -690,8 +690,8 @@ static int icmp_size_ok(const char *iface, const char *target,
 	ih->icmp6_seq = htons((uint16_t)((payload & 0xffffU) + 1U));
 	for (size_t i = ICMPV6_HDR; i < total; i++)
 		pkt[i] = (uint8_t)((i * 31U + payload) & 0xffU);
-	ih->icmp6_cksum = icmp6_checksum(&local.sin6_addr, &sa.sin6_addr,
-					 pkt, total);
+	ih->icmp6_cksum = htons(icmp6_checksum(&local.sin6_addr, &sa.sin6_addr,
+					       pkt, total));
 	if (send(fd, pkt, total, 0) < 0) {
 		close(fd);
 		return -1;
@@ -1072,16 +1072,15 @@ static int run_status(struct mtu_cfg *c, struct probe_result *r, bool json)
 		}
 		if (!normalize_wan_logical(r->iface, want, sizeof(want)))
 			snprintf(want, sizeof(want), "%s", r->iface);
-		if (iface_dev_valid(want)) {
+		if (resolve_l3_device(want, dev, sizeof(dev)) == 0 &&
+		    iface_dev_valid(dev)) {
+			snprintf(r->iface, sizeof(r->iface), "%s", dev);
+		} else if (iface_dev_valid(want)) {
 			snprintf(r->iface, sizeof(r->iface), "%s", want);
 		} else {
-			if (resolve_l3_device(want, dev, sizeof(dev)) != 0 ||
-			    !iface_dev_valid(dev)) {
-				fprintf(stderr, "zte-ip6-mtu: invalid interface name: %s\n",
-					r->iface);
-				return -1;
-			}
-			snprintf(r->iface, sizeof(r->iface), "%s", dev);
+			fprintf(stderr, "zte-ip6-mtu: invalid interface name: %s\n",
+				r->iface);
+			return -1;
 		}
 	} else if (find_wan_iface(r->iface, sizeof(r->iface)) < 0) {
 		/* fall back to the configured logical interface name */
