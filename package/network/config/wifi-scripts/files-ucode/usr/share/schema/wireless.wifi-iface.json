@@ -92,7 +92,8 @@
 		},
 		"ap_max_inactivity": {
 			"description": "Station inactivity limit in seconds: If a station does not send anything in ap_max_inactivity seconds, an empty data frame is sent to it in order to verify whether it is still in range. If this frame is not ACKed, the station will be disassociated and then deauthenticated",
-			"type": "number"
+			"type": "number",
+			"default": 300
 		},
 		"ap_pin": {
 			"description": "Static access point PIN for WPS",
@@ -891,7 +892,7 @@
 		"qos_map_set": {
 			"description": "QoS Map Set configuration",
 			"type": "string",
-			"default": "0,0,2,16,1,1,255,255,18,22,24,38,40,40,44,46,48,56"
+			"default": "0,0,8,1,2,16,1,1,255,255,18,22,24,38,40,40,44,46,48,56"
 		},
 		"r0_key_lifetime": {
 			"description": "Default lifetime of the PMK-R0 in seconds",

@@ -100,6 +100,8 @@ for (let phy_name, phy in board.wlan) {
 
 		if (length(info.radios) > 0)
 			id += `\nset ${s}.radio='${radio.index}'`;
+		if (band_name == '2g')
+			id += `\nset ${s}.legacy_rates='0'`;
 
 		let default_ssid = `ZWRT-${uc(band_name)}`;
 

@@ -571,7 +571,7 @@ hostapd_set_bss_options() {
 	set_default fils 0
 	set_default isolate 0
 	set_default maxassoc 0
-	set_default max_inactivity 0
+	set_default max_inactivity 300
 	set_default short_preamble 1
 	set_default disassoc_low_ack 1
 	set_default skip_inactivity_poll 0
@@ -1123,7 +1123,7 @@ hostapd_set_bss_options() {
 			append bss_conf "anqp_3gpp_cell_net=$iw_anqp_3gpp_cell_net_conf" "$N"
 	fi
 
-	set_default iw_qos_map_set 0,0,2,16,1,1,255,255,18,22,24,38,40,40,44,46,48,56
+	set_default iw_qos_map_set 0,0,8,1,2,16,1,1,255,255,18,22,24,38,40,40,44,46,48,56
 	case "$iw_qos_map_set" in
 		*,*);;
 		*) iw_qos_map_set="";;

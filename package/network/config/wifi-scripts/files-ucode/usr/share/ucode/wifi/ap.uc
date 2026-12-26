@@ -46,6 +46,12 @@ function iface_setup(config) {
 	if (config.proxy_arp)
 		set_default(config, 'na_mcast_to_ucast', true);
 
+	if (config.ap_max_inactivity != null && config.ap_max_inactivity <= 0)
+		config.ap_max_inactivity = null;
+
+	if (config.qos_map_set != null && index(config.qos_map_set, ',') < 0)
+		config.qos_map_set = null;
+
 	append('bssid', config.macaddr);
 	config.ssid2 = config.ssid;
 	config.wmm_enabled = 1;
