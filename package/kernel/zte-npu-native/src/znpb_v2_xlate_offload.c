@@ -219,6 +219,44 @@ static void zv2_xlate_uapi_to_nh(const struct zte_npu_v2_xlate_nh *u,
 	ether_addr_copy(nh->smac, u->smac);
 }
 
+static int zv2_xlate_apply_companion_nh(const struct znpb_priv *priv,
+					u8 in_port6, u16 *in_vid12,
+					struct nnp_v2_nh_spec *nh)
+{
+	bool in_comp, out_comp;
+
+	if (!priv->companion_port)
+		return 0;
+	in_comp = (in_port6 == priv->primary_hw_port);
+	out_comp = (nh->dst_port6 == priv->primary_hw_port);
+	if (in_comp && out_comp)
+		return -EOPNOTSUPP;
+	if (in_comp && in_vid12)
+		*in_vid12 = 0U;
+	if (out_comp) {
+		if (nh->vlan_op == NNP_VLAN_OP_NONE ||
+		    nh->vlan_op == NNP_VLAN_OP_POP) {
+			nh->vlan_op = NNP_VLAN_OP_PUSH;
+			nh->outer_tpid = 0x0703U;
+			nh->outer_tci = 0U;
+			nh->qinq_push = 0U;
+		} else if (!nh->qinq_push &&
+			   (nh->vlan_op == NNP_VLAN_OP_PUSH ||
+			    nh->vlan_op == NNP_VLAN_OP_MANGLE)) {
+			nh->qinq_push = 1U;
+			nh->inner_tci = nh->outer_tci;
+			nh->outer_tpid = 0x0703U;
+			nh->outer_tci = 0U;
+			nh->vlan_op = NNP_VLAN_OP_PUSH;
+		} else {
+			return -EOPNOTSUPP;
+		}
+	} else if (in_comp && nh->vlan_op == NNP_VLAN_OP_NONE) {
+		nh->vlan_op = NNP_VLAN_OP_POP;
+	}
+	return 0;
+}
+
 static noinline int
 zv2_xlate_op_dump_pairs_locked(struct zv2_xlate_offload_state *st,
 			       struct zte_npu_v2_xlate_flow_op_req *req,
@@ -345,9 +383,17 @@ long zv2_xlate_offload_flow_op_ioctl(struct znpb_v2_kmod_priv *vpriv,
 		ps->new_v4_dip = req->new_v4_dip;
 		zv2_xlate_uapi_to_nh(&req->nh_v6_egress, &ps->nh_v6_egress);
 		zv2_xlate_uapi_to_nh(&req->nh_v4_egress, &ps->nh_v4_egress);
-
-		ret = nnp_v2_xlate_upsert_pair(vpriv->v2_drv, &st->mgr, ps,
-					       &pid, &mode);
+		ret = zv2_xlate_apply_companion_nh(&vpriv->base,
+						   ps->v4_in_port6,
+						   &ps->v4_ingress_vid12,
+						   &ps->nh_v6_egress);
+		if (!ret)
+			ret = zv2_xlate_apply_companion_nh(
+				&vpriv->base, ps->v6_in_port6,
+				&ps->v6_ingress_vid12, &ps->nh_v4_egress);
+		if (!ret)
+			ret = nnp_v2_xlate_upsert_pair(vpriv->v2_drv, &st->mgr,
+						       ps, &pid, &mode);
 		if (!ret)
 			zv2_xlate_sync_pair_age_seen(st, pid);
 		req->out_pair_id = pid;
@@ -374,10 +420,14 @@ long zv2_xlate_offload_flow_op_ioctl(struct znpb_v2_kmod_priv *vpriv,
 		memcpy(s46->local_v6, req->local_v6, sizeof(s46->local_v6));
 		memcpy(s46->prefix96, req->prefix96, sizeof(s46->prefix96));
 		zv2_xlate_uapi_to_nh(&req->nh_v6_egress, &st->nh_scratch);
-
-		ret = nnp_v2_xlate_upsert_46_only(vpriv->v2_drv, &st->mgr,
-						  req->v4_in_port6, s46,
-						  &st->nh_scratch, &pid, &mode);
+		ret = zv2_xlate_apply_companion_nh(&vpriv->base,
+						   req->v4_in_port6,
+						   &s46->ingress_vid12,
+						   &st->nh_scratch);
+		if (!ret)
+			ret = nnp_v2_xlate_upsert_46_only(
+				vpriv->v2_drv, &st->mgr, req->v4_in_port6,
+				s46, &st->nh_scratch, &pid, &mode);
 		if (!ret)
 			zv2_xlate_sync_pair_age_seen(st, pid);
 		req->out_pair_id = pid;
@@ -405,10 +455,14 @@ long zv2_xlate_offload_flow_op_ioctl(struct znpb_v2_kmod_priv *vpriv,
 		s64->is_stateful_nat64 = !!(req->flags & ZTE_NPU_V2_XLATE_F_STATEFUL_NAT64);
 		s64->ip_id_seed16 = req->ip_id_seed16;
 		zv2_xlate_uapi_to_nh(&req->nh_v4_egress, &st->nh_scratch);
-
-		ret = nnp_v2_xlate_upsert_64_only(vpriv->v2_drv, &st->mgr,
-						  req->v6_in_port6, s64,
-						  &st->nh_scratch, &pid);
+		ret = zv2_xlate_apply_companion_nh(&vpriv->base,
+						   req->v6_in_port6,
+						   &s64->ingress_vid12,
+						   &st->nh_scratch);
+		if (!ret)
+			ret = nnp_v2_xlate_upsert_64_only(
+				vpriv->v2_drv, &st->mgr, req->v6_in_port6,
+				s64, &st->nh_scratch, &pid);
 		if (!ret)
 			zv2_xlate_sync_pair_age_seen(st, pid);
 		req->out_pair_id = pid;

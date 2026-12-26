@@ -220,6 +220,11 @@ static bool zv2_match_phys_ifname(const struct znpb_priv *priv,
 		*out_hw_port = priv->primary_hw_port;
 		return true;
 	}
+	if (priv->companion_port && priv->companion_lan_ndev &&
+	    !strcmp(priv->companion_lan_ndev->name, ifname)) {
+		*out_hw_port = priv->primary_hw_port;
+		return true;
+	}
 	if (priv->pon_ndev && !strcmp(priv->pon_ndev->name, ifname)) {
 		*out_hw_port = priv->pon_hw_port;
 		return true;
@@ -660,7 +665,7 @@ static long zv2_ctl_qos_op(struct zv2_ctl_state *ctl, void __user *argp)
 					priv, hw_port, req->rate_kbps);
 			else if (req->queue < 8U)
 				hw_rc = znpb_tm_configure_queue_shaper_locked(
-					priv, hw_port, req->queue, req->rate_kbps, 1U);
+					priv, hw_port, req->queue, req->rate_kbps, 0U);
 		}
 		mutex_unlock(&priv->datapath_lock);
 
@@ -696,7 +701,7 @@ static long zv2_ctl_qos_op(struct zv2_ctl_state *ctl, void __user *argp)
 					priv, hw_port, 0U);
 			else if (req->queue < 8U)
 				(void)znpb_tm_configure_queue_shaper_locked(
-					priv, hw_port, req->queue, 0U, 1U);
+					priv, hw_port, req->queue, 0U, 0U);
 		}
 		mutex_unlock(&priv->datapath_lock);
 		break;

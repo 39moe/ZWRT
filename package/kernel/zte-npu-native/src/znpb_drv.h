@@ -455,6 +455,7 @@ struct znpb_netdev_priv {
 	u8 mac_idx;
 	bool is_primary_xmac;
 	bool is_pon_port;
+	u16 companion_tpid; /* 0=normal, 0x0703=lan1, 0x0701=mini-olt, 0x0702=fttr0 */
 };
 
 /*
@@ -470,6 +471,16 @@ struct znpb_priv {
 	struct net_device *primary_ndev;
 	struct znpb_ge_subport ge_ports[ZNPB_MAX_GE_PORTS];
 	u32 ge_port_count;
+
+	/* Optional ZX279201 companion switch ports multiplexed over XMAC0 4-TPID trunk */
+	bool companion_port;
+	u32 xmac_open_refs;
+	struct net_device *companion_lan_ndev;
+	struct phy_device *companion_lan_phydev;
+	struct device_node *companion_lan_phy_np;
+	phy_interface_t companion_lan_phy_mode;
+	struct net_device *companion_miniolt_ndev;
+	struct net_device *companion_fttr_ndev;
 
 	/* Primary XMAC0/1 + XPCS + Uni-SerDes + phylink (`lan1` on SG350H) */
 	u32 primary_xmac_idx;

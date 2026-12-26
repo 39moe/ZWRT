@@ -2247,8 +2247,16 @@ static int znpb_post_mcode_enable(struct znpb_priv *priv)
 		}
 		if (!znpb_spa_indirect_read(priv, i, 13, &val)) {
 			val = (val & ~GENMASK(23, 0)) | 0x8008U;
+			if (priv->companion_port &&
+			    (i == priv->primary_hw_port || i == 10U))
+				val |= 6U << 6;
 			(void)znpb_spa_indirect_write(priv, i, 13, val);
 		}
+	}
+	if (priv->companion_port &&
+	    !znpb_spa_indirect_read(priv, 15U, 13, &val)) {
+		val = (val & ~GENMASK(23, 0)) | 0x8008U | (6U << 6) | (5U << 9);
+		(void)znpb_spa_indirect_write(priv, 15U, 13, val);
 	}
 
 	ret = readl_poll_timeout_atomic(priv->nppt_base + ZNPB_ISU_INIT_REQ,
@@ -2965,7 +2973,6 @@ int znpb_tm_configure_queue_shaper_locked(struct znpb_priv *priv,
 {
 	u8 qidx = 0U;
 	u32 spend, fticks, clk_hz, fill = 0U, max_bkt = 0U;
-	u32 weight_val = dwrr_weight ? (u32)dwrr_weight : 0x1000U;
 	u32 gate;
 	int ret;
 
@@ -2976,15 +2983,13 @@ int znpb_tm_configure_queue_shaper_locked(struct znpb_priv *priv,
 	if (ret)
 		return ret;
 
+	mutex_lock(&priv->np_ind_lock);
+	gate = znpb_nppt_gate_get(priv, ZNPB_NPPT_GATE_SCH);
 	znpb_tm_read_ssch_clock_params(priv, &spend, &fticks, &clk_hz);
 	ret = nnp_tm_compile_ssch_shaper_kbps(rate_kbps, spend, clk_hz, fticks,
 					      &fill, &max_bkt);
-	if (ret)
-		return ret;
-
-	mutex_lock(&priv->np_ind_lock);
-	gate = znpb_nppt_gate_get(priv, ZNPB_NPPT_GATE_SCH);
-	ret = znpb_ssch_ind_write(priv, 0, qidx, weight_val);
+	if (!ret && dwrr_weight != 0U)
+		ret = znpb_ssch_ind_write(priv, 0, qidx, (u32)dwrr_weight);
 	if (!ret)
 		ret = znpb_ssch_ind_write(priv, 3, qidx, fill);
 	if (!ret)
