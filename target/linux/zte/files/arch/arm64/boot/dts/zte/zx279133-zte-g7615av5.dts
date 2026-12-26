@@ -355,6 +355,8 @@
 	label = "eth0";
 	zte,companion-port;
 	zte,companion-lan = <&zx201_lan>;
+	/* Companion 2.5G port keeps netdev "lan1" and defaults to UCI wan (excluded from br-lan). */
+	zte,default-wan;
 	zte,companion-miniolt;
 	zte,companion-fttr;
 	phy-mode = "10gbase-r";

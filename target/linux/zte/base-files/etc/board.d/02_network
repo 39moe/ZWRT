@@ -108,9 +108,15 @@ discover_direct_ports() {
 	# Companion switch (ZX279201): the 2.5G user port is the kernel
 	# companion LAN netdev (`lan1`); the SoC XMAC0 conduit is the internal
 	# transport (`eth0`) and must not be bridged.  Only boards that
-	# describe a separate companion LAN port opt in.
+	# describe a separate companion LAN port opt in.  If `&nppt` carries
+	# `zte,default-wan`, keep netdev name `lan1` and bind it to UCI `wan`
+	# instead of `br-lan`.
 	if [ -e "$NPPT_DT/zte,companion-lan" ]; then
-		ports="$(add_unique_port "$ports" "lan1")"
+		if [ -e "$NPPT_DT/zte,default-wan" ]; then
+			wan_port="lan1"
+		else
+			ports="$(add_unique_port "$ports" "lan1")"
+		fi
 		nppt_name=""
 	fi
 	if [ -e "$NPPT_DT/zte,companion-fttr" ]; then
