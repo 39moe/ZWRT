@@ -1,0 +1,17 @@
+From: ZWRT NNP-V2 NAT46/NAT64 Migration <dev@zwrt.local>
+Subject: [PATCH] nat46-core: include <net/dsfield.h> for Linux 7.3+
+
+Linux 7.3 no longer transitively includes <net/dsfield.h> from <net/route.h>
+or <net/ipv6_frag.h>, causing implicit declarations of ipv4_get_dsfield() and
+ipv6_get_dsfield() in nat46-core.c.
+
+--- a/nat46/modules/nat46-core.c
++++ b/nat46/modules/nat46-core.c
+@@ -16,6 +16,7 @@
+ 
+ #include <linux/version.h>
+ #include <net/route.h>
++#include <net/dsfield.h>
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(4,19,0)
+ #include <net/ipv6.h>
+ #else
