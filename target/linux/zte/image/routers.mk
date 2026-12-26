@@ -7,7 +7,7 @@
 ZTE_SR1010_COMMON_PACKAGES := \
 	zte-fwslot \
 	npu-qos sqm-npu-policy luci-app-zte-sqm luci-i18n-zte-sqm-zh-cn \
-	kmod-gpio-button-hotplug kmod-zte-rtl8372n \
+	kmod-gpio-button-hotplug kmod-dsa \
 	kmod-usb-core kmod-usb-storage kmod-usb-storage-uas kmod-loop \
 	dnsmasq-full ip-full firewall4 nftables-json iperf3 \
 	luci-base luci-mod-admin-full luci-app-firewall luci-theme-bootstrap luci-theme-design \

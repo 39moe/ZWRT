@@ -61,6 +61,12 @@
 	};
 
 	reserved-memory {
+		/* 32 MiB WOE DMA carveout for MT7993 Wi-Fi 7 Connac3 0-CPU offload */
+		woe_ddr_reserved: buffer@93000000 {
+			reg = <0x0 0x93000000 0x0 0x02000000>;
+			no-map;
+		};
+
 		/* cmdline patch=9ff70000: EL3 Secure Monitor / PSCI resident region */
 		secmon_reserved: buffer@9ff70000 {
 			reg = <0x0 0x9ff70000 0x0 0x00090000>;
@@ -585,4 +591,9 @@
 			};
 		};
 	};
+};
+
+&woe {
+	memory-region = <&woe_ddr_reserved>;
+	status = "okay";
 };

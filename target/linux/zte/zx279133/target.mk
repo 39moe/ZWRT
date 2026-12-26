@@ -1,6 +1,6 @@
 ARCH:=aarch64
 SUBTARGET:=zx279133
-BOARDNAME:=ZX279133 / ZX279132 based boards
+BOARDNAME:=ZX279133 based boards
 CPU_TYPE:=cortex-a53
 KERNELNAME:=Image dtbs
 
@@ -16,9 +16,8 @@ KERNELNAME:=Image dtbs
 # 7. INET/INET6 sock_diag (inet/tcp/udp/raw_diag) for ss/proxy lookups and to
 #    prevent kmodloader request_module("net-pf-16-proto-4-type-10") avalanches
 DEFAULT_PACKAGES += \
-	kmod-zte-npu \
-	kmod-npu-tun \
-	kmod-zte-fnoffload \
+	kmod-zte-npu-native \
+	kmod-tun \
 	zte-core \
 	zte-client-limits \
 	zte-wan-ports \

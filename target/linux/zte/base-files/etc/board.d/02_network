@@ -119,6 +119,12 @@ discover_direct_ports() {
 	fi
 
 	# Keep natural lan1..lan4 ordering when XMAC (&nppt) itself is labeled lan1.
+	# A port carrying DT boolean `zte,default-wan` keeps its own netdev label
+	# (e.g. `lan5`) while defaulting to UCI `wan` instead of the `lan` bridge.
+	if [ -n "$nppt_name" ] && [ -e "$NPPT_DT/zte,default-wan" ]; then
+		wan_port="$nppt_name"
+		nppt_name=""
+	fi
 	case "$nppt_name" in
 	wan) wan_port="$nppt_name" ;;
 	lan1) ports="$(add_unique_port "$ports" "$nppt_name")" ;;
@@ -131,7 +137,7 @@ discover_direct_ports() {
 		def="${pair#*:}"
 		if [ -n "$ge_base" ] && dt_node_enabled "$ge_base/port@$reg"; then
 			p="$(dt_read_label "$ge_base/port@$reg" "$def")"
-			if [ "$p" = "wan" ] && [ -z "$wan_port" ]; then
+			if [ -z "$wan_port" ] && { [ "$p" = "wan" ] || [ -e "$ge_base/port@$reg/zte,default-wan" ]; }; then
 				wan_port="$p"
 			else
 				ports="$(add_unique_port "$ports" "$p")"

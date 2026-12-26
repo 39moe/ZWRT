@@ -5,7 +5,7 @@ if TARGET_zte
 # new routers or PON ONUs never requires editing image/Config.in.
 config ZTE_SEPARATE_INITRAMFS
 	bool
-	default y if !TARGET_MULTI_PROFILE && (DEFAULT_ubi-utils || DEFAULT_kmod-zte-npu-pon)
+	default y if !TARGET_MULTI_PROFILE && (DEFAULT_ubi-utils || DEFAULT_zte-pon-tools)
 
 config USES_SEPARATE_INITRAMFS
 	default y if ZTE_SEPARATE_INITRAMFS || TARGET_MULTI_PROFILE
@@ -21,14 +21,13 @@ config KERNEL_DEVTMPFS_MOUNT
 
 config ZTE_ZX279133_PLATFORM_COMMON
 	bool
-	depends on TARGET_zte_zx279133
+	depends on TARGET_zte
 	default y
 	select IPV6
 	select KERNEL_DEBUG_FS
 	select KERNEL_NF_FLOW_TABLE_CLIENT_STATS
-	select ZTE_NPU_VLAN_OFFLOAD
-	select PACKAGE_kmod-zte-npu
-	select PACKAGE_kmod-zte-fnoffload
+	select PACKAGE_kmod-zte-npu-native
+	select PACKAGE_zte-npu-native-firmware
 	select PACKAGE_zte-core
 	select PACKAGE_kmod-nf-flow
 	select PACKAGE_kmod-nft-offload
@@ -69,8 +68,8 @@ config ZTE_ZX279133_PLATFORM_COMMON
 config ZTE_ZX279133_ROUTER_DSA_DEPS
 	bool
 	depends on TARGET_zte_zx279133
-	default y if DEFAULT_kmod-zte-rtl8372n
-	select PACKAGE_kmod-zte-rtl8372n
+	default y if DEFAULT_zte-fwslot
+	select PACKAGE_kmod-dsa
 	select PACKAGE_zte-fwslot
 
 config ZTE_ZX279133_ROUTER_DUALSLOT_DEPS
@@ -82,7 +81,7 @@ config ZTE_ZX279133_ROUTER_DUALSLOT_DEPS
 
 config ZTE_ZX279133_ROUTER_UBI_DEPS
 	bool
-	depends on TARGET_zte_zx279133
+	depends on TARGET_zte
 	default y if DEFAULT_ubi-utils
 	select PACKAGE_mtd
 	select PACKAGE_ubi-utils
@@ -90,7 +89,7 @@ config ZTE_ZX279133_ROUTER_UBI_DEPS
 
 config ZTE_ZX279133_ROUTER_SQM_DEPS
 	bool
-	depends on TARGET_zte_zx279133
+	depends on TARGET_zte
 	default y if DEFAULT_npu-qos
 	select PACKAGE_npu-qos
 	select PACKAGE_sqm-npu-policy
@@ -98,10 +97,8 @@ config ZTE_ZX279133_ROUTER_SQM_DEPS
 
 config ZTE_ZX279133_ONU_PON_DEPS
 	bool
-	depends on TARGET_zte_zx279133
-	default y if DEFAULT_kmod-zte-npu-pon
-	select PACKAGE_kmod-zte-direct-ge
-	select PACKAGE_kmod-zte-npu-pon
+	depends on TARGET_zte
+	default y if DEFAULT_zte-pon-tools
 	select PACKAGE_zte-pon-tools
 	select PACKAGE_luci-app-zte-pon if PACKAGE_luci-mod-admin-full
 	select PACKAGE_ubi-utils

@@ -120,6 +120,11 @@
 			opp-hz = /bits/ 64 <1500000000>;
 			clock-latency-ns = <50000>;
 		};
+
+		opp-1600000000 {
+			opp-hz = /bits/ 64 <1600000000>;
+			clock-latency-ns = <50000>;
+		};
 	};
 
 	cpus {
@@ -921,6 +926,8 @@
 		woe: woe@19200000 {
 			compatible = "zte,zx279132-woe", "zte,zx279132-woe-ddr";
 			reg = <0x0 0x19200000 0x0 0x80000>;
+			clocks = <&topcrm ZX279133_TOPCRM_CLK_PON_WOE1_WCLK>;
+			clock-names = "woe1-wclk";
 			interrupts = <GIC_SPI 230 IRQ_TYPE_LEVEL_HIGH>,
 				     <GIC_SPI 231 IRQ_TYPE_LEVEL_HIGH>,
 				     <GIC_SPI 232 IRQ_TYPE_LEVEL_HIGH>,

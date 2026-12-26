@@ -154,7 +154,7 @@ do_zte_ubi_overlay_prepare() {
 	# without a separate initrd), skip when the kernel did not attach ubi0,
 	# and never fall through to the destructive dedicated-overlay path.
 	case "$board" in
-	zte,g100s-17n3)
+	zte,g100|zte,g100s-17n3)
 		grep -qE '^rootfs / rootfs |^tmpfs / tmpfs ' /proc/mounts 2>/dev/null && return 0
 		if [ ! -d /sys/class/ubi/ubi0 ]; then
 			echo "zx279133-preinit: $board: ubi0 not attached; leaving flash untouched" > /dev/kmsg
@@ -207,7 +207,7 @@ do_zte_ubi_overlay_prepare() {
 	fi
 
 	case "$board" in
-	zte,g100s-17n3)
+	zte,g100|zte,g100s-17n3)
 		echo "zx279133-preinit: $board: no rootfs volume on ubi0; refusing destructive recovery" > /dev/kmsg
 		zte_ubi_ensure_nodes
 		return 0

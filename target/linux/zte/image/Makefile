@@ -97,15 +97,25 @@ define Device/Default
   KERNEL_SUFFIX := .itb
   KERNEL_INITRAMFS_SUFFIX := .itb
   DEVICE_DTS_DIR := $(DTS_DIR)/zte
-  # ZX279132 boards share the zx279133 subtarget kernel/feeds, while emitting
-  # firmware filenames prefixed with zx279132 instead of zx279133.
-  DEVICE_IMG_PREFIX = $$(if $$(filter zx279132-%,$$(firstword $$(DEVICE_DTS))),$(patsubst %-$(SUBTARGET),%-zx279132,$(IMG_PREFIX)),$(IMG_PREFIX))-$(1)
+  DEVICE_IMG_PREFIX := $(IMG_PREFIX)-$(1)
   ZTE_ONU_HEADER_LAYOUT :=
   IMAGES :=
 endef
 
+ZX279132_COMMUNITY_MKS := \
+	$(TOPDIR)/target/linux/zte/image/boards/community/zte_g100.mk \
+	$(TOPDIR)/target/linux/zte/image/boards/community/zte_g7615a.mk \
+	$(TOPDIR)/target/linux/zte/image/boards/community/zte_hx5_fm1pro.mk \
+	$(TOPDIR)/target/linux/zte/image/boards/community/cmdc_hx5-fm1pro.mk
+
+ifeq ($(SUBTARGET),zx279133)
 include routers.mk
+endif
 include pon-onus.mk
--include $(sort $(wildcard $(TOPDIR)/target/linux/zte/image/boards/*.mk $(TOPDIR)/target/linux/zte/image/boards/community/*.mk))
+ifeq ($(SUBTARGET),zx279132)
+-include $(sort $(ZX279132_COMMUNITY_MKS))
+else
+-include $(sort $(filter-out $(ZX279132_COMMUNITY_MKS),$(wildcard $(TOPDIR)/target/linux/zte/image/boards/*.mk $(TOPDIR)/target/linux/zte/image/boards/community/*.mk)))
+endif
 
 $(eval $(call BuildImage))

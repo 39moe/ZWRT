@@ -7,7 +7,7 @@
  *  - SoC:      ZTE ZXIC ZX279132 (28nm 4x Cortex-A53 @ 250..1100 MHz, pvt@600100)
  *  - Memory:   1 GiB DDR @ 0x80000000 (bootcmd mem=1024M patch=bef80000):
  *                * 0x8f800000..0x8fa00000  ipsec_reserved     2 MiB (BTTL SEC)
- *                * 0x93000000..0x95000000  woe_ddr_reserved  32 MiB (disabled in v1)
+ *                * 0x93000000..0x95000000  woe_ddr_reserved  32 MiB (WOE offload)
  *                * 0x95000000..0x9ba00000  linux,cma         32 MiB (below WOE 0x9ba00000 limit)
  *                * 0xbcc70000..0xbcc80000  uboot_el3_stack   64 KiB (CPU0 SP_EL3 ~0xbcc73900)
  *                * 0xbef80000..0xc0000000  secmon_reserved 16.5 MiB (EL3 patch=bef80000;
@@ -77,7 +77,6 @@
 		woe_ddr_reserved: buffer@93000000 {
 			reg = <0x0 0x93000000 0x0 0x02000000>;
 			no-map;
-			status = "disabled";
 		};
 
 		/*
@@ -181,20 +180,16 @@
 };
 
 /*
- * Pad drive/bias configuration words verified from OEM U-Boot (0x880033bc) and
- * PINMUX[4] bits 10..13 (0x3c00, p4-8..p4-11) ensuring gpio4.5/gpio4.6 obey
- * GPIO output mode for WIFI_3DOT3V / WIFI_1V instead of GE PHY hardware link-LED.
+ * Pad drive/bias configuration words verified from OEM U-Boot (0x880033bc).
+ * Note: WIFI_3DOT3V (gpio4.5 = p5-1) and WIFI_1V (gpio4.6 = p5-2) are muxed
+ * automatically to GPIO mode by pinctrl-zx279133 gpio_request; do not bind
+ * p4-8..p4-11 (gpio4.0..3) here.
  */
 &pinctrl {
 	zte,pad-cfg = <0x50 0x0148912a>,
 		      <0x54 0x04224521>,
 		      <0x64 0x01288522>,
 		      <0x68 0x0448910a>;
-
-	lanled_gpio_pins: lanled-gpio-pins {
-		function = "gpio";
-		pins = "p4-8", "p4-9", "p4-10", "p4-11";
-	};
 };
 
 &i2c0 {
@@ -271,11 +266,11 @@
 };
 
 &gpio1 {
-	/* WLAN_RESET (GPIO 25 = gpio1.9): held in reset while Wi-Fi is disabled. */
+	/* WLAN_RESET (GPIO 25 = gpio1.9): release MT7916 PERST# high. */
 	wifi-perst-hog {
 		gpio-hog;
 		gpios = <9 GPIO_ACTIVE_HIGH>;
-		output-low;
+		output-high;
 		line-name = "wifi-perst-enable";
 	};
 
@@ -301,11 +296,11 @@
 };
 
 &gpio2 {
-	/* WIFI_1DOT8V (GPIO 35 = gpio2.3): powered off while Wi-Fi is disabled. */
+	/* WIFI_1DOT8V (GPIO 35 = gpio2.3): enable MT7916 1.8V rail. */
 	wifi-1v8-hog {
 		gpio-hog;
 		gpios = <3 GPIO_ACTIVE_HIGH>;
-		output-low;
+		output-high;
 		line-name = "wifi-1v8-enable";
 	};
 
@@ -348,9 +343,6 @@
 };
 
 &gpio4 {
-	pinctrl-names = "default";
-	pinctrl-0 = <&lanled_gpio_pins>;
-
 	/*
 	 * SLIC_RST (GPIO 65 = gpio4.1): active-low reset for the two onboard
 	 * Si32260 dual-FXS ProSLIC chips; holding RSTB low shuts down all 4
@@ -374,19 +366,19 @@
 		line-name = "fpga-reset";
 	};
 
-	/* WIFI_3DOT3V (GPIO 69 = gpio4.5): powered off while Wi-Fi is disabled. */
+	/* WIFI_3DOT3V (GPIO 69 = gpio4.5): enable MT7916 3.3V rail. */
 	wifi-3v3-hog {
 		gpio-hog;
 		gpios = <5 GPIO_ACTIVE_HIGH>;
-		output-low;
+		output-high;
 		line-name = "wifi-3v3-enable";
 	};
 
-	/* WIFI_1V (GPIO 70 = gpio4.6): powered off while Wi-Fi is disabled. */
+	/* WIFI_1V (GPIO 70 = gpio4.6): enable MT7916 1.0V rail. */
 	wifi-1v0-hog {
 		gpio-hog;
 		gpios = <6 GPIO_ACTIVE_HIGH>;
-		output-low;
+		output-high;
 		line-name = "wifi-1v0-enable";
 	};
 };
@@ -464,21 +456,21 @@
 	};
 };
 
-/* Wi-Fi PCIe0/PCIe1/PCIe2 + WOE disabled in v1 release. */
+/* Wi-Fi MT7916 dual-HIF PCIe0/PCIe1 + WOE enabled; PCIe2 unused. */
 &msi0 {
-	status = "disabled";
+	status = "okay";
 };
 
 &pcie0 {
-	status = "disabled";
+	status = "okay";
 };
 
 &msi1 {
-	status = "disabled";
+	status = "okay";
 };
 
 &pcie1 {
-	status = "disabled";
+	status = "okay";
 };
 
 &msi2 {
@@ -491,5 +483,5 @@
 
 &woe {
 	memory-region = <&woe_ddr_reserved>;
-	status = "disabled";
+	status = "okay";
 };

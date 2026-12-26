@@ -210,6 +210,7 @@
 
 &nppt {
 	label = "lan1";
+	zte,default-wan;
 	phy-handle = <&rtl8221b>;
 };
 
