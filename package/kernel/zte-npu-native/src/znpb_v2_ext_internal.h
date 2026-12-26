@@ -60,5 +60,11 @@ struct net_device *zv2_wifi_ndev_for_vport_rcu(const struct znpb_v2_kmod_priv *v
 					       u8 hw_port);
 struct net_device *zv2_wifi_ndev_for_tx_warmup_rcu(const struct znpb_v2_kmod_priv *vpriv,
 						   u32 idm_meta3);
+int zv2_wifi_rx_punt_deliver(struct znpb_v2_kmod_priv *vpriv, u8 hw_port,
+			     struct sk_buff *skb);
+void zv2_wifi_dbg_record_rx(struct znpb_v2_kmod_priv *vpriv, u8 q, u32 w1,
+			    u32 m3, const void *pkt, u16 len);
+struct seq_file;
+void zv2_wifi_dbg_dump(const struct znpb_v2_kmod_priv *vpriv, struct seq_file *m);
 
 #endif /* __ZNPB_V2_EXT_INTERNAL_H__ */

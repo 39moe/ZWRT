@@ -18,13 +18,18 @@
 
 static const char *znpb_pon_mode_name(u8 mode);
 
+bool znpb_pon_serdes_hw_ready(const struct znpb_pon_ctx *pon)
+{
+	return pon && pon->serdes_base && pon->topcrm_base &&
+	       (readl(pon->topcrm_base + 0x44U) & BIT(0)) &&
+	       (readl(pon->topcrm_base + 0x70U) & GENMASK(1, 0)) == GENMASK(1, 0);
+}
+
 bool znpb_pon_los_detected(struct znpb_pon_ctx *pon)
 {
 	if (!pon)
 		return true;
-	if (pon->serdes_base && pon->topcrm_base &&
-	    (readl(pon->topcrm_base + 0x44U) & BIT(0)) &&
-	    (readl(pon->topcrm_base + 0x70U) & GENMASK(1, 0)) == GENMASK(1, 0))
+	if (znpb_pon_serdes_hw_ready(pon))
 		return !!(readl(pon->serdes_base + 0xe4U) & BIT(0));
 	if (pon->opsd_gpio)
 		return gpiod_get_value(pon->opsd_gpio) <= 0;
@@ -1792,7 +1797,29 @@ static ssize_t pon_status_show(struct device *dev,
 				     "nppt_2438_010_19c_8000: %08x/%08x/%08x/%08x\n",
 				     sta_tx[0], sta_tx[1], sta_tx[2], sta_tx[3],
 				     nppt_r[0], nppt_r[1], nppt_r[2], nppt_r[3]);
-		if (pon->pon_base && pon->pinctrl_base && pon->serdes_base) {
+		if (pon->pon_base && pon->pinctrl_base) {
+			bool sds_ok = znpb_pon_serdes_hw_ready(pon);
+			bool xg_ok = pon->mac_initialized &&
+				     nnp_pon_mode_is_xgmac(mode);
+			u32 s20 = 0U, s2c = 0U, sd0 = 0U, se4 = 0U;
+			u32 xg[8] = { 0 };
+
+			if (sds_ok) {
+				s20 = readl(pon->serdes_base + 0x20U);
+				s2c = readl(pon->serdes_base + 0x2cU);
+				sd0 = readl(pon->serdes_base + 0xd0U);
+				se4 = readl(pon->serdes_base + 0xe4U);
+			}
+			if (xg_ok) {
+				xg[0] = readl(pon->pon_base + 0x58010U);
+				xg[1] = readl(pon->pon_base + 0x58400U);
+				xg[2] = readl(pon->pon_base + 0x59400U);
+				xg[3] = readl(pon->pon_base + 0x59404U);
+				xg[4] = readl(pon->pon_base + 0x594b4U);
+				xg[5] = readl(pon->pon_base + 0x594d4U);
+				xg[6] = readl(pon->pon_base + 0x59800U);
+				xg[7] = readl(pon->pon_base + 0x59844U);
+			}
 			len += sysfs_emit_at(
 				buf, len,
 				"hw_dbg: pin08=%08x top40=%08x top44=%08x s20=%08x s2c=%08x sd0=%08x se4=%08x\n"
@@ -1800,18 +1827,9 @@ static ssize_t pon_status_show(struct device *dev,
 				readl(pon->pinctrl_base + 0x08U),
 				readl(pon->pon_base + ZNPB_PON_TOP_INT_STATUS),
 				readl(pon->pon_base + ZNPB_PON_TOP_INT_MASK),
-				readl(pon->serdes_base + 0x20U),
-				readl(pon->serdes_base + 0x2cU),
-				readl(pon->serdes_base + 0xd0U),
-				readl(pon->serdes_base + 0xe4U),
-				readl(pon->pon_base + 0x58010U),
-				readl(pon->pon_base + 0x58400U),
-				readl(pon->pon_base + 0x59400U),
-				readl(pon->pon_base + 0x59404U),
-				readl(pon->pon_base + 0x594b4U),
-				readl(pon->pon_base + 0x594d4U),
-				readl(pon->pon_base + 0x59800U),
-				readl(pon->pon_base + 0x59844U));
+				s20, s2c, sd0, se4,
+				xg[0], xg[1], xg[2], xg[3],
+				xg[4], xg[5], xg[6], xg[7]);
 		}
 		return len;
 	}

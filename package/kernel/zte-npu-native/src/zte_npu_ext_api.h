@@ -197,9 +197,9 @@ struct nnp_wifi_hw_cfg {
 	u32 reorder_ddr_phys;
 	u32 reorder_ba_stride;
 	u8  reorder_num_baids;
-	u8  tu_aging_single;
-	u8  tu_aging_mlo;
-	u8  pad0;
+	u8  chip_gen; /* NNP_WOE_CHIP_CONNAC2 / CONNAC3 / QCA32B */
+	u16 tu_aging_single;
+	u16 tu_aging_mlo;
 };
 
 /* Strict 6-function vendor-neutral NNP Wi-Fi acceleration ops table */
@@ -227,14 +227,51 @@ int nnp_wifi_tx_ba_set(u16 wcid12, u8 tid3, bool operational);
 int nnp_wifi_rx_ba_cmd(struct nnp_wifi_rx_ba_req *req);
 int nnp_wifi_tm_free_ring_poll(u8 band_idx, u32 *out_pas, u32 budget);
 
+struct nnp_wifi_ba_dump_entry {
+	u8  baid;
+	u8  in_use;
+	u8  is_mlo_shared;
+	u8  tid3;
+	u8  win_code3;
+	u8  num_links;
+	u16 primary_wcid12;
+	u16 ssn12;
+	u16 win_size;
+	u16 link_wcids12[NNP_WIFI_MAX_MLO_LINKS];
+	u16 pad0;
+};
+
 /* Companion NPPT / IDM / TM / 0x18000 Reorder bridge owned by zte-npu-native */
 int nnp_wifi_hw_datapath_config(const struct nnp_wifi_hw_cfg *cfg, bool enable);
 int nnp_wifi_hw_bp_reset_band(u8 band_idx, u16 rptr_target, u32 refill_count);
 int nnp_wifi_hw_bp_push_doorbell(u8 band_idx, u32 pushed_count);
 int nnp_wifi_hw_reorder_flush_all(void);
 u32 nnp_wifi_hw_reorder_read_en_reg(void);
+int nnp_wifi_dump_ba_table(struct nnp_wifi_ba_dump_entry *out, u32 max_entries,
+			   u32 *out_en_reg, u32 *out_tu_reg, u32 *out_sta_bmap);
 int nnp_wifi_flow_setup_tc(u8 band_idx, u8 chip_gen,
 			   struct net_device *netdev, bool rx_offload_en,
 			   u32 tc_type, void *type_data);
+
+/* Raw 802.11 (`WRXE` 0x57525845) CPU Q11 RX punt bridge (`nnp` -> `zte-nnp-wed`) */
+typedef int (*nnp_wifi_rx_punt_cb_t)(u8 hw_vport, struct sk_buff *skb, void *ctx);
+int nnp_wifi_register_rx_punt_cb(nnp_wifi_rx_punt_cb_t cb, void *ctx);
+void nnp_wifi_unregister_rx_punt_cb(nnp_wifi_rx_punt_cb_t cb);
+
+/* Wave-2 modular WOE PLCR (meters 520..647), L2 FDB touch, wired QoS/Pause pressure */
+struct nnp_wifi_wired_pressure {
+	u32 bmu_free;
+	u32 bmu_total;
+	u32 qmg_wm;
+	u8  tx_pause;
+	u8  rx_pause;
+	u8  pressure_level;	/* 0=none, 1=moderate, 2=high */
+	u8  pad0;
+};
+
+int nnp_wifi_sta_set_plcr(u16 wcid12, u32 kbps, u32 burst_ms);
+void nnp_wifi_sta_plcr_reset_all(void);
+int nnp_wifi_l2_fdb_touch(const u8 mac[6]);
+int nnp_wifi_get_wired_pressure(struct nnp_wifi_wired_pressure *out);
 
 #endif /* _ZTE_NPU_EXT_API_H */

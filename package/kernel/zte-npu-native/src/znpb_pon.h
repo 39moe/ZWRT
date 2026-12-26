@@ -245,6 +245,7 @@ int znpb_pon_populate_child(struct znpb_priv *priv);
 void znpb_pon_depopulate_child(struct znpb_priv *priv);
 void znpb_pon_quiesce(struct znpb_pon_ctx *pon);
 
+bool znpb_pon_serdes_hw_ready(const struct znpb_pon_ctx *pon);
 bool znpb_pon_los_detected(struct znpb_pon_ctx *pon);
 void znpb_pon_sync_carrier(struct znpb_pon_ctx *pon);
 void znpb_pon_read_ugem_tx_cnt(struct znpb_pon_ctx *pon, u32 *out_pkts);

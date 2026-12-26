@@ -164,7 +164,8 @@ int nnp_ft_compile_l2_encap_actions(const struct nnp_ft_l2_action_acc *acc,
 	uint32_t l2_off, push_bytes = 0U, pop_bytes = 0U;
 	bool need;
 
-	if (!acc || !out_nh_spec || !out_needs_nh || dst_hw_port > 6U)
+	if (!acc || !out_nh_spec || !out_needs_nh ||
+	    (dst_hw_port > 6U && !(dst_hw_port >= 49U && dst_hw_port <= 51U)))
 		return -EINVAL;
 
 	/*
@@ -1784,7 +1785,7 @@ int nnp_idm_classify_rx_desc(uint32_t w1, uint32_t m3,
 	port = (uint8_t)((w1 >> 16) & 0x3fU);
 	if (port == 0U && m3_carries_low_port && (m3 & 0x3fU) != 0U)
 		port = (uint8_t)(m3 & 0x3fU);
-	if (port < 1U || port > 6U)
+	if ((port < 1U || port > 6U) && !(port >= 49U && port <= 51U))
 		port = prim;
 
 	sync64 = nnp_idm_dma_sync_len64(len, buf_cap);

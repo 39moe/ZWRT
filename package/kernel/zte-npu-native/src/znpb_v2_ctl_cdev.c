@@ -1798,6 +1798,7 @@ static int zv2_dbg_woe_show(struct seq_file *m, void *v)
 			   ctl->woe_stas[i].dl_plcr_idx);
 	}
 	mutex_unlock(&g_zv2_ctl_lock);
+	zv2_wifi_dbg_dump(vpriv, m);
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(zv2_dbg_woe);

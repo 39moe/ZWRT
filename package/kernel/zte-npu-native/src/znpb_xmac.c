@@ -529,6 +529,8 @@ static void znpb_xmac_set_pause(struct znpb_priv *priv, bool tx_pause,
 	else
 		flow &= ~ZNPB_XMAC_RX_FLOW_EN;
 	writel(flow, xmac + ZNPB_XMAC_RX_FLOW);
+	WRITE_ONCE(priv->xmac_tx_pause, tx_pause);
+	WRITE_ONCE(priv->xmac_rx_pause, rx_pause);
 }
 
 static int znpb_xmac_post_uni_rearm(struct znpb_priv *priv)

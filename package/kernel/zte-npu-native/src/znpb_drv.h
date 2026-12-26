@@ -485,6 +485,8 @@ struct znpb_priv {
 	bool sfp_optional;
 	bool xpcs_runtime_held;
 	bool primary_link_up;
+	bool xmac_tx_pause;
+	bool xmac_rx_pause;
 	struct mutex xmac_lock;
 
 	void __iomem *nppt_base;

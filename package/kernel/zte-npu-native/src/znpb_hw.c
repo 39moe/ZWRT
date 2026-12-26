@@ -1570,13 +1570,13 @@ static int znpb_red_prepare_locked(struct znpb_priv *priv)
 			~GENMASK(13, 0)) | in_share_max,
 		       priv->nppt_base + ZNPB_RED_IN_SHARE_MAX);
 		writel((readl(priv->nppt_base + ZNPB_132_RED_CW_IN_SHARE_MAX) &
-			~GENMASK(13, 0)) | 0x500U,
+			~GENMASK(13, 0)) | 0x1000U,
 		       priv->nppt_base + ZNPB_132_RED_CW_IN_SHARE_MAX);
 		writel((readl(priv->nppt_base + ZNPB_RED_UP_IN_SHARE_MAX) &
 			~GENMASK(13, 0)) | up_in_share_max,
 		       priv->nppt_base + ZNPB_RED_UP_IN_SHARE_MAX);
 		writel((readl(priv->nppt_base + ZNPB_RED_DOWN_IN_SHARE_MAX) &
-			~GENMASK(13, 0)) | 0x400U,
+			~GENMASK(13, 0)) | 0x1000U,
 		       priv->nppt_base + ZNPB_RED_DOWN_IN_SHARE_MAX);
 		writel((readl(priv->nppt_base + ZNPB_RED_UP_OUT_MAX) &
 			~0xffffU) | 0x1000U,
@@ -1589,7 +1589,9 @@ static int znpb_red_prepare_locked(struct znpb_priv *priv)
 		       priv->nppt_base + ZNPB_RED_ALL_OUT_SHARE_MAX);
 		writel(0x60002000U,
 		       priv->nppt_base + ZNPB_RED_DESC_WATERMARK);
-		writel(0x00200400U,
+		/* Preserve `QMG_WOE_RED_WATERMARK` high16 (`0x4e00`) and give 5G/2.4G WOE burst headroom */
+		val = readl(priv->nppt_base + ZNPB_QMG_WOE_RED_WATERMARK);
+		writel((val & ~0xffffU) | 0x2400U,
 		       priv->nppt_base + ZNPB_QMG_WOE_RED_WATERMARK);
 	} else {
 		writel((readl(priv->nppt_base + ZNPB_RED_CFG) & ~GENMASK(7, 0)) |
@@ -1666,6 +1668,14 @@ static int znpb_red_prepare_locked(struct znpb_priv *priv)
 			in_guard = 0U;
 			in_max = 0U;
 			out_max = 0x0e00U;
+		} else if (priv->is_zx279132 && q == 377U) {
+			in_guard = 0x40U;
+			in_max = 0x1000U;
+			out_max = 0x1400U;
+		} else if (priv->is_zx279132 && q == 378U) {
+			in_guard = 0x40U;
+			in_max = 0x1800U;
+			out_max = 0x2000U;
 		}
 
 		word = 0x20U | (out_max << 12);

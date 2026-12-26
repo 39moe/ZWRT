@@ -447,7 +447,7 @@ static void znpb_pon_fill_info(struct znpb_pon_ctx *pon,
 
 	memset(info, 0, sizeof(*info));
 	info->abi_version = ZTE_PON_ABI_VERSION;
-	if (pon->serdes_base) {
+	if (znpb_pon_serdes_hw_ready(pon)) {
 		pll_reg = readl(pon->serdes_base + 0xd0U);
 		rx_reg = readl(pon->serdes_base + 0xe4U);
 	}
