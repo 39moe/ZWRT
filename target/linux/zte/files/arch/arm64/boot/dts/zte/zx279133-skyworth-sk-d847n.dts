@@ -139,6 +139,8 @@
 			function = LED_FUNCTION_WLAN;
 			color = <LED_COLOR_ID_GREEN>;
 			gpios = <&gpio4 1 GPIO_ACTIVE_LOW>;
+			/* solid while the radio is up (verified on hardware) */
+			linux,default-trigger = "phy0radio";
 			default-state = "off";
 		};
 
@@ -158,13 +160,26 @@
 			default-state = "off";
 		};
 
-		/* Candidate: from OEM leds_2 (vid=2), physical lightpipe alignment pending visual verification */
+		/*
+		 * One LED per socket (verified on hardware): USB1 port (USB 3.0,
+		 * SuperSpeed on the &usb3 controller) drives gpio2.3, USB2 port
+		 * (USB 2.0 High-Speed on the &usb2 controller) drives gpio1.5.
+		 */
 		led-usb1 {
-			function = LED_FUNCTION_USB;
+			function = "usb1";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio2 3 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "usbport";
+			trigger-sources = <&usb3_port1>;
+			default-state = "off";
+		};
+
+		led-usb2 {
+			function = "usb2";
 			color = <LED_COLOR_ID_GREEN>;
 			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
 			linux,default-trigger = "usbport";
-			trigger-sources = <&usb2_port1>, <&usb3_port1>;
+			trigger-sources = <&usb2_port1>;
 			default-state = "off";
 		};
 	};
