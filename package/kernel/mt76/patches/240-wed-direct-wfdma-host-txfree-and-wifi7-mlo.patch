@@ -2125,7 +2125,18 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  }
  
  int mt7915_txbf_init(struct mt7915_dev *dev)
-@@ -1319,6 +1327,7 @@
+@@ -1291,7 +1299,9 @@
+ 	int i;
+ 
+ 	mt76_for_each_q_rx(&dev->mt76, i) {
+-		if (!mt76_queue_is_wed_rro(&dev->mt76.q_rx[i]))
++		if (!mt76_queue_is_wed_rro(&dev->mt76.q_rx[i]) &&
++		    !mt76_queue_is_wed_rx_direct(&dev->mt76.q_rx[i]) &&
++		    dev->mt76.napi[i].dev)
+ 			napi_disable(&dev->mt76.napi[i]);
+ 	}
+ 	mt7915_mcu_exit(dev);
+@@ -1319,6 +1329,7 @@
  	dev->phy.mt76 = &dev->mt76.phy;
  	dev->mt76.phy.priv = &dev->phy;
  	INIT_WORK(&dev->rc_work, mt7915_mac_sta_rc_work);
@@ -2133,7 +2144,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	INIT_DELAYED_WORK(&dev->mphy.mac_work, mt7915_mac_work);
  	INIT_LIST_HEAD(&dev->sta_rc_list);
  	INIT_LIST_HEAD(&dev->twt_list);
-@@ -1406,6 +1415,7 @@
+@@ -1406,6 +1417,7 @@
  	disable_work_sync(&dev->dump_work);
  	disable_work_sync(&dev->reset_work);
  	cancel_work_sync(&dev->rc_work);
@@ -3027,16 +3038,17 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  static int
  mt7915_mcu_sta_wtbl_tlv(struct mt7915_dev *dev, struct sk_buff *skb,
  			struct ieee80211_vif *vif, struct ieee80211_sta *sta)
-@@ -2722,7 +2795,7 @@
+@@ -2722,7 +2795,8 @@
  	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
  
  	if (!mtk_wed_device_active(wed) || is_mt7915(&dev->mt76) ||
 -	    !mtk_wed_get_rx_capa(wed))
++	    !wed->rev_id ||
 +	    (!mtk_wed_get_rx_capa(wed) && !mt76_wed_is_direct_wfdma(wed)))
  		return 0;
  
  	return mt7915_mcu_wa_cmd(dev, MCU_WA_PARAM_CMD(SET),
-@@ -2870,7 +2943,8 @@
+@@ -2870,7 +2944,8 @@
  	mt76_connac_mcu_del_wtbl_all(&dev->mt76);
  
  	if ((mtk_wed_device_active(&dev->mt76.mmio.wed) &&
@@ -3046,7 +3058,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	    !mtk_wed_get_rx_capa(&dev->mt76.mmio.wed))
  		mt7915_mcu_wa_cmd(dev, MCU_WA_PARAM_CMD(CAPABILITY), 0, 0, 0);
  
-@@ -2891,7 +2965,8 @@
+@@ -2891,7 +2966,8 @@
  	if (ret)
  		return ret;
  
@@ -3056,7 +3068,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  }
  
  int mt7915_mcu_init(struct mt7915_dev *dev)
-@@ -4743,7 +4818,7 @@
+@@ -4743,7 +4819,7 @@
  				 &req, sizeof(req), true);
  }
  
@@ -3065,7 +3077,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  {
  	struct {
  		__le32 cmd;
-@@ -4755,6 +4830,8 @@
+@@ -4755,6 +4831,8 @@
  	};
  	int len, ret;
  
@@ -3074,7 +3086,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	if (is_mt7915(&dev->mt76)) {
  		if (wlan_idx > 0xff)
  			return -EINVAL;
-@@ -4767,7 +4844,6 @@
+@@ -4767,7 +4845,6 @@
  		len = sizeof(req);
  	}
  
@@ -3082,7 +3094,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	WRITE_ONCE(dev->wa_tx_stat.wlan_idx, wlan_idx);
  	reinit_completion(&dev->wa_tx_stat.done);
  
-@@ -4776,6 +4852,16 @@
+@@ -4776,6 +4853,16 @@
  	if (!ret)
  		wait_for_completion_timeout(&dev->wa_tx_stat.done,
  					    msecs_to_jiffies(100));
@@ -3099,7 +3111,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	mutex_unlock(&dev->mt76.mutex);
  
  	return ret;
-@@ -4815,3 +4901,19 @@
+@@ -4815,3 +4902,19 @@
  
  	return 0;
  }
