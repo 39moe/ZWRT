@@ -1,18 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Native NPU Programmable Microcode Offload Firmware Matrix (NNP v3.3.0)
-# Ships six side-by-side dual-chip (`zx279133` & `zx279132`) firmware trees:
-#   1. `/lib/firmware/zte/<chip>/`         (V1 sealed baseline: 7 bases + 11 .nnp + SHA256SUMS = 19 files)
-#   2. `/lib/firmware/zte/mc/<chip>/`      (V1 math-compressed: 7 bases + 11 .nnp + SHA256SUMS = 19 files)
-#   3. `/lib/firmware/zte/slota/<chip>/`   (V1 Slot-A synced:   7 bases + 11 .nnp + SHA256SUMS = 19 files)
-#   4. `/lib/firmware/zte/v2/<chip>/`      (V2 static-LTO baseline: nnp.bin, nnp-eth.bin, probe + SHA256SUMS)
-#   5. `/lib/firmware/zte/v2-mc/<chip>/`   (V2 math-compressed:     nnp.bin, nnp-eth.bin, probe + SHA256SUMS)
-#   6. `/lib/firmware/zte/v2-slota/<chip>/` (V2 ABI 2.2 Slot-A sync: nnp.bin, nnp-eth.bin, probe + SHA256SUMS)
+# Native NPU Programmable Microcode Offload Firmware Matrix (NNP v3.4.0)
+# Ships three side-by-side dual-chip (`zx279133` & `zx279132`) V2 firmware trees:
+#   1. `/lib/firmware/zte/v2-slota/<chip>/`    (V2 Slot-A baseline: nnp.bin, nnp-eth.bin, probe + golden JSON + SHA256SUMS)
+#   2. `/lib/firmware/zte/v2-xlate/<chip>/`    (V2 ABI 2.4 NAT46/NAT64 uncompressed + probe + golden JSON + SHA256SUMS)
+#   3. `/lib/firmware/zte/v2-xlate-mc/<chip>/` (V2 ABI 2.4 NAT46/NAT64 m10 compressed + probe + golden JSON + SHA256SUMS)
 
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-npu-native-firmware
-PKG_VERSION:=3.3.0
+PKG_VERSION:=3.4.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-only
 
@@ -22,17 +19,15 @@ define Package/zte-npu-native-firmware
   SECTION:=firmware
   CATEGORY:=Firmware
   DEPENDS:=@TARGET_zte
-  TITLE:=ZTE ZX279133/132 NNP V1/V2 Baseline, Compressed & Slot-A Sync Firmware Matrix
+  TITLE:=ZTE ZX279133/132 NNP V2 Slot-A + NAT46/NAT64 (v2-xlate & v2-xlate-mc) Firmware Matrix
 endef
 
 define Package/zte-npu-native-firmware/description
-  Formally verified six-track PPU microcode distribution for kmod-zte-npu-native,
-  zte-npu-native-v2, zte-npu-native-v2-mc, and zte-npu-native-v2-slota across
-  ZX279133 and ZX279132: includes V1 baseline (/lib/firmware/zte/<chip>/),
-  V1 math-compressed (/lib/firmware/zte/mc/<chip>/), V1 Slot-A synced
-  (/lib/firmware/zte/slota/<chip>/), V2 static-LTO baseline
-  (/lib/firmware/zte/v2/<chip>/), V2 math-compressed (/lib/firmware/zte/v2-mc/<chip>/),
-  and V2 ABI 2.2 Slot-A synced (/lib/firmware/zte/v2-slota/<chip>/) with SHA256SUMS.
+  Formally verified dual-chip PPU microcode distribution for kmod-zte-npu-native
+  across ZX279133 and ZX279132: includes default V2 Slot-A baseline
+  (/lib/firmware/zte/v2-slota/<chip>/), ABI 2.4 NAT46/NAT64 uncompressed track
+  (/lib/firmware/zte/v2-xlate/<chip>/), and ABI 2.4 NAT46/NAT64 m10 compressed
+  track (/lib/firmware/zte/v2-xlate-mc/<chip>/) with silicon probes and SHA256SUMS.
 endef
 
 define Build/Prepare
@@ -43,7 +38,9 @@ define Build/Compile
 endef
 
 NNP_V2_SLOTA_DIST_DIR:=$(TOPDIR)/../../npu-sdk/dist/v2-slota
-PKG_FILE_DEPENDS:=$(NNP_V2_SLOTA_DIST_DIR)
+NNP_V2_XLATE_DIST_DIR:=$(TOPDIR)/../../npu-sdk/dist/v2-xlate
+NNP_V2_XLATE_MC_DIST_DIR:=$(TOPDIR)/../../npu-sdk/dist/v2-xlate-mc
+PKG_FILE_DEPENDS:=$(NNP_V2_SLOTA_DIST_DIR) $(NNP_V2_XLATE_DIST_DIR) $(NNP_V2_XLATE_MC_DIST_DIR)
 
 define Package/zte-npu-native-firmware/install
 	$(INSTALL_DIR) $(1)/lib/firmware/zte/v2-slota/zx279133 $(1)/lib/firmware/zte/v2-slota/zx279132
@@ -57,6 +54,28 @@ define Package/zte-npu-native-firmware/install
 	$(INSTALL_DATA) $(NNP_V2_SLOTA_DIST_DIR)/zx279132/nnp-probe-v2-slota.bin $(1)/lib/firmware/zte/v2-slota/zx279132/
 	$(INSTALL_DATA) $(NNP_V2_SLOTA_DIST_DIR)/zx279132/*.json $(1)/lib/firmware/zte/v2-slota/zx279132/
 	$(INSTALL_DATA) $(NNP_V2_SLOTA_DIST_DIR)/zx279132/SHA256SUMS $(1)/lib/firmware/zte/v2-slota/zx279132/
+	$(INSTALL_DIR) $(1)/lib/firmware/zte/v2-xlate/zx279133 $(1)/lib/firmware/zte/v2-xlate/zx279132
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279133/nnp.bin $(1)/lib/firmware/zte/v2-xlate/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279133/nnp-eth.bin $(1)/lib/firmware/zte/v2-xlate/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279133/nnp-probe-v2-xlate.bin $(1)/lib/firmware/zte/v2-xlate/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279133/nnp-probe-v2-xlate-golden.json $(1)/lib/firmware/zte/v2-xlate/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279133/SHA256SUMS $(1)/lib/firmware/zte/v2-xlate/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279132/nnp.bin $(1)/lib/firmware/zte/v2-xlate/zx279132/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279132/nnp-eth.bin $(1)/lib/firmware/zte/v2-xlate/zx279132/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279132/nnp-probe-v2-xlate.bin $(1)/lib/firmware/zte/v2-xlate/zx279132/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279132/nnp-probe-v2-xlate-golden.json $(1)/lib/firmware/zte/v2-xlate/zx279132/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_DIST_DIR)/zx279132/SHA256SUMS $(1)/lib/firmware/zte/v2-xlate/zx279132/
+	$(INSTALL_DIR) $(1)/lib/firmware/zte/v2-xlate-mc/zx279133 $(1)/lib/firmware/zte/v2-xlate-mc/zx279132
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279133/nnp.bin $(1)/lib/firmware/zte/v2-xlate-mc/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279133/nnp-eth.bin $(1)/lib/firmware/zte/v2-xlate-mc/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279133/nnp-probe-v2-xlate.bin $(1)/lib/firmware/zte/v2-xlate-mc/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279133/nnp-probe-v2-xlate-golden.json $(1)/lib/firmware/zte/v2-xlate-mc/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279133/SHA256SUMS $(1)/lib/firmware/zte/v2-xlate-mc/zx279133/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279132/nnp.bin $(1)/lib/firmware/zte/v2-xlate-mc/zx279132/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279132/nnp-eth.bin $(1)/lib/firmware/zte/v2-xlate-mc/zx279132/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279132/nnp-probe-v2-xlate.bin $(1)/lib/firmware/zte/v2-xlate-mc/zx279132/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279132/nnp-probe-v2-xlate-golden.json $(1)/lib/firmware/zte/v2-xlate-mc/zx279132/
+	$(INSTALL_DATA) $(NNP_V2_XLATE_MC_DIST_DIR)/zx279132/SHA256SUMS $(1)/lib/firmware/zte/v2-xlate-mc/zx279132/
 endef
 
 $(eval $(call BuildPackage,zte-npu-native-firmware))
