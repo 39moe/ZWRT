@@ -17,7 +17,7 @@ KERNELNAME:=Image dtbs
 # 7. INET/INET6 sock_diag (inet/tcp/udp/raw_diag) for ss/proxy lookups and to
 #    prevent kmodloader request_module("net-pf-16-proto-4-type-10") avalanches
 DEFAULT_PACKAGES += \
-	kmod-zte-npu-native \
+	kmod-nnp \
 	kmod-tun \
 	zte-core \
 	zte-client-limits \

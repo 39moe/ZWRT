@@ -26,8 +26,8 @@ config ZTE_ZX279133_PLATFORM_COMMON
 	select IPV6
 	select KERNEL_DEBUG_FS
 	select KERNEL_NF_FLOW_TABLE_CLIENT_STATS
-	select PACKAGE_kmod-zte-npu-native
-	select PACKAGE_zte-npu-native-firmware
+	select PACKAGE_kmod-nnp
+	select PACKAGE_nnp-firmware
 	select PACKAGE_zte-core
 	select PACKAGE_kmod-nf-flow
 	select PACKAGE_kmod-nft-offload

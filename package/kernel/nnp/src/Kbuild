@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Unified Bare-Metal NNP Driver
+obj-m += nnp.o
+nnp-objs := \
+	nnp_kmod.o \
+	nnp_ext_hooks.o \
+	nnp_ctl_cdev.o \
+	nnp_wifi_accel.o \
+	nnp_flow_offload.o \
+	nnp_xlate_offload.o \
+	nnp_hw.o \
+	nnp_xmac.o \
+	nnp_pon_hw.o \
+	nnp_pon_serdes.o \
+	nnp_pon_uapi.o \
+	nnp_container.o \
+	nnp_core.o \
+	nnp_ctl_api.o \
+	nnp_loader.o \
+	nnp_flow_table.o \
+	nnp_pon.o \
+	nnp_manifest.o \
+	nnp_zcam5120.o \
+	nnp_drv_core.o \
+	nnp_xlate.o \
+	nnp_probe.o \
+	nnp_probe_fixture.o
+
+CFLAGS_nnp_kmod.o += -fstack-usage
+CFLAGS_nnp_ext_hooks.o += -fstack-usage
+CFLAGS_nnp_ctl_cdev.o += -fstack-usage
+CFLAGS_nnp_wifi_accel.o += -fstack-usage
+CFLAGS_nnp_flow_offload.o += -fstack-usage
+CFLAGS_nnp_xlate_offload.o += -fstack-usage
+CFLAGS_nnp_hw.o += -fstack-usage
+CFLAGS_nnp_xmac.o += -fstack-usage
+CFLAGS_nnp_pon_hw.o += -fstack-usage
+CFLAGS_nnp_pon_serdes.o += -fstack-usage
+CFLAGS_nnp_pon_uapi.o += -fstack-usage
+CFLAGS_nnp_manifest.o += -fstack-usage
+CFLAGS_nnp_zcam5120.o += -fstack-usage
+CFLAGS_nnp_drv_core.o += -fstack-usage
+CFLAGS_nnp_xlate.o += -fstack-usage
+CFLAGS_nnp_probe.o += -fstack-usage
+CFLAGS_nnp_probe_fixture.o += -fstack-usage
+
+ccflags-y += -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Wframe-larger-than=512

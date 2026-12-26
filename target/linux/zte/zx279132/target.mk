@@ -4,11 +4,11 @@ BOARDNAME:=ZX279132 based boards
 CPU_TYPE:=cortex-a53
 KERNELNAME:=Image dtbs
 
-# ZX279132 independent subtarget sharing the unified V2-SlotA NPU driver
-# (`kmod-zte-npu-native` + `zte-npu-native-firmware` zx279132/{nnp,nnp-eth}.bin)
+# ZX279132 independent subtarget sharing the unified NNP NPU driver
+# (`kmod-nnp` + `nnp-firmware` zx279132/{nnp,nnp-eth}.bin)
 # and 7 userspace packages, with ZX279132-specific CPUFreq & fit-64bit isolation.
 DEFAULT_PACKAGES += \
-	kmod-zte-npu-native \
+	kmod-nnp \
 	kmod-tun \
 	zte-core \
 	zte-client-limits \
@@ -79,5 +79,5 @@ DEFAULT_PACKAGES += \
 
 define Target/Description
 	Build squashfs firmware and initramfs fit-64bit images for the ZTE ZX279132 SoC family
-	with unified V2-SlotA NPU offload, BTTL SEC/TRNG hardware crypto, and ZX279132 CPUFreq.
+	with unified NNP NPU offload, BTTL SEC/TRNG hardware crypto, and ZX279132 CPUFreq.
 endef
