@@ -139,7 +139,13 @@ static bool is_val_delim(char c)
 {
 	return c == '\0' || c == ' ' || c == '\t' || c == '\n' || c == '\r' ||
 	       c == '\'' || c == '"' || c == ',' || c == ';' || c == '}' ||
-	       c == ']' || c == '=';
+	       c == ']' || c == '{' || c == '[' || c == '=';
+}
+
+static bool is_hdr_secret(const char *p, size_t wlen)
+{
+	return (wlen == 13 && strncasecmp(p, "authorization", 13) == 0) ||
+	       (wlen == 6 && strncasecmp(p, "cookie", 6) == 0);
 }
 
 /* logread can emit NUL-separated records; treat both '\n' and '\0' as record
@@ -165,30 +171,58 @@ static void sanitize_log_lines(const char *in, size_t len, struct zc_buf *out)
 			if (boundary && log_secret_word(p + i, rl - i, &wlen)) {
 				size_t j = i + wlen;
 				size_t val_start, val_end;
+				bool key_quoted = false;
+				char sep_ch = '\0';
+				char val_quote = '\0';
 
 				while (j < rl && (p[j] == ' ' || p[j] == '\t'))
 					j++;
-				if (j < rl && (p[j] == '"' || p[j] == '\''))
+				if (j < rl && (p[j] == '"' || p[j] == '\'')) {
+					key_quoted = (p[j] == '"');
 					j++;
+				}
 				while (j < rl && (p[j] == ' ' || p[j] == '\t'))
 					j++;
-				if (j < rl && (p[j] == '=' || p[j] == ':'))
+				if (j < rl && (p[j] == '=' || p[j] == ':')) {
+					sep_ch = p[j];
 					j++;
+				}
 				while (j < rl && (p[j] == ' ' || p[j] == '\t'))
 					j++;
-				if (j < rl && (p[j] == '"' || p[j] == '\''))
+				if (j < rl && (p[j] == '"' || p[j] == '\'')) {
+					val_quote = p[j];
 					j++;
+				}
 				val_start = j;
-				while (j < rl && !is_val_delim(p[j]))
-					j++;
+				if (val_quote != '\0') {
+					while (j < rl && p[j] != val_quote) {
+						if (p[j] == '\\' && j + 1 < rl)
+							j++;
+						j++;
+					}
+				} else if (sep_ch == ':' &&
+					   is_hdr_secret(p + i, wlen)) {
+					while (j < rl && p[j] != '\r' &&
+					       p[j] != '\n' && p[j] != '"' &&
+					       p[j] != '\'' && p[j] != ',' &&
+					       p[j] != '}' && p[j] != ']')
+						j++;
+				} else {
+					while (j < rl && !is_val_delim(p[j]))
+						j++;
+				}
 				val_end = j;
 				if (val_end > val_start) {
 					/* Keep the key and its separator/quotes,
-					 * replace only the value so JSON stays
-					 * structurally intact. */
+					 * replace only the value; quote bare JSON
+					 * scalar replacements so JSON stays valid. */
 					zc_buf_putn(out, p + emitted,
 						    val_start - emitted);
-					zc_buf_puts(out, "***");
+					if (key_quoted && sep_ch == ':' &&
+					    val_quote == '\0')
+						zc_buf_puts(out, "\"***\"");
+					else
+						zc_buf_puts(out, "***");
 					i = val_end;
 					emitted = i;
 				} else {

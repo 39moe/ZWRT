@@ -104,10 +104,20 @@ return view.extend({
 			var apps = (c.apps || []).slice(0, 3).map(function(a) {
 				return 'app#' + a.app_id + ' ' + fmtBytes(a.bytes);
 			}).join(' · ');
+			var hasToday = (Number(c.today_rx) || 0) > 0 || (Number(c.today_tx) || 0) > 0;
+			var hasMonth = (Number(c.month_rx) || 0) > 0 || (Number(c.month_tx) || 0) > 0;
+			var todayText = hasToday
+				? (fmtBytes(c.today_rx) + ' / ' + fmtBytes(c.today_tx))
+				: (c.live
+					? (fmtBytes(c.live_rx) + ' / ' + fmtBytes(c.live_tx) + ' (' + _('live') + ')')
+					: (fmtBytes(0) + ' / ' + fmtBytes(0)));
+			var monthText = hasMonth
+				? (fmtBytes(c.month_rx) + ' / ' + fmtBytes(c.month_tx))
+				: (c.live ? '-' : (fmtBytes(0) + ' / ' + fmtBytes(0)));
 			return E('tr', {}, [
 				E('td', {}, [ c.mac ]),
-				E('td', {}, [ fmtBytes(c.today_rx) + ' / ' + fmtBytes(c.today_tx) ]),
-				E('td', {}, [ fmtBytes(c.month_rx) + ' / ' + fmtBytes(c.month_tx) ]),
+				E('td', {}, [ todayText ]),
+				E('td', {}, [ monthText ]),
 				E('td', { 'class': 'cbi-muted' }, [ apps || '-' ])
 			]);
 		});

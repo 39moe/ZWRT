@@ -37,9 +37,6 @@ msgstr "MAC"
 msgid "Month down/up"
 msgstr "本月 下行/上行"
 
-msgid "NPU acceleration diagnosis, per-client traffic ledger and diagnostics bundle."
-msgstr "NPU 加速诊断、每终端流量账本与诊断包。"
-
 msgid "No hardware flows yet"
 msgstr "暂无硬件流"
 
@@ -49,8 +46,8 @@ msgstr "尚无可用的用量记录"
 msgid "No usage records yet"
 msgstr "暂无用量记录"
 
-msgid "Per-client totals (down / up) from the SQM hardware snapshot, kept in /tmp/run/zte-ops (tmpfs)"
-msgstr "按客户端累计（下行 / 上行），数据来自 SQM 硬件快照，保存在 /tmp/run/zte-ops（内存）"
+msgid "Per-client totals (down / up) from live SQM hardware snapshots (optional sampled ledger in /tmp/run/zte-ops)"
+msgstr "按客户端累计（下行 / 上行），默认读取实时 SQM 硬件快照（可选 /tmp/run/zte-ops 采样账本）"
 
 msgid "Queue"
 msgstr "队列"
@@ -87,6 +84,9 @@ msgstr "硬件流表"
 
 msgid "hardware offloaded"
 msgstr "已硬件加速"
+
+msgid "live"
+msgstr "实时"
 
 msgid "software path only"
 msgstr "仅软件路径"

@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-ops
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 PKG_FILE_DEPENDS:=$(CURDIR)/src
 PKG_LICENSE:=GPL-2.0-only
 
