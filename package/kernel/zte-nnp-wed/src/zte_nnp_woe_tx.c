@@ -752,7 +752,7 @@ static bool zte_woe_132_cpu_dmad_kick_locked(struct zte_nnp_woe_band_ctx *bc,
 	hw_wr = (u16)(readl(w->regs + cbase + ZX132_WOE_CPU_DMAD_WR) &
 		      ZTE_WOE_CPU_DMAD_MASK);
 	if (hw_wr == hw_rd && hw_wr != bc->cpu_dmad_prod) {
-		dma_wmb();
+		wmb();
 		writel((u32)bc->cpu_dmad_prod,
 		       w->regs + cbase + ZX132_WOE_CPU_DMAD_WR);
 		bc->cpu_dmad_kick++;
@@ -941,7 +941,8 @@ int zte_nnp_woe_direct_tx_enqueue(struct zte_nnp_woe_band_ctx *bc,
 			  slot * ZTE_NNP_WOE_CPU_TXWI_SLOT_BYTES;
 		memcpy_toio(dst, tmp_txwi, sizeof(tmp_txwi));
 		wmb();
-		(void)__raw_readl(dst);
+		(void)__raw_readl((const u8 __iomem *)dst +
+				  ZTE_NNP_WOE_CPU_TXWI_SLOT_BYTES - 4U);
 	}
 	ctrl = ((txwi_len & 0x3fffU) << ZTE_WFDMA_CTL_SD_LEN0_SHIFT) |
 	       (skb_len & ZTE_WFDMA_CTL_SD_LEN1_MASK) |
@@ -954,6 +955,7 @@ int zte_nnp_woe_direct_tx_enqueue(struct zte_nnp_woe_band_ctx *bc,
 	wmb();
 	__raw_writel((__force u32)cpu_to_le32(ctrl), &ring[slot].ctrl);
 	wmb();
+	(void)__raw_readl(&ring[slot].ctrl);
 
 	bc->cpu_dmad_prod = next;
 	bc->tx_cpu_dmad_pkts++;
@@ -1001,7 +1003,7 @@ irqreturn_t zte_nnp_woe_132_tx_irq_handler(int irq, void *data)
 	cbase = (u32)bc->band_idx * ZX132_WOE_CORE_STRIDE;
 
 	spin_lock_irqsave(&bc->tx_lock, flags);
-	if (unlikely(bc->tx_irq_throttled)) {
+	if (unlikely(bc->tx_irq_throttled || !READ_ONCE(bc->started))) {
 		writel(0U, w->regs + cbase + ZX132_WOE_TX_INT_CFG);
 		writel(0U, w->regs + cbase + ZX132_WOE_TX_INT_STATUS);
 		(void)readl(w->regs + cbase + ZX132_WOE_TX_INT_STATUS);
@@ -1015,8 +1017,6 @@ irqreturn_t zte_nnp_woe_132_tx_irq_handler(int irq, void *data)
 	(void)readl(w->regs + cbase + ZX132_WOE_TX_INT_STATUS);
 
 	/* Light hardirq work: DIDX mirror (<= THD entries), RD ack, WR kick */
-	if (sta & BIT(1))
-		progressed = true;	/* real CPU_DMAD-done event */
 	if (zte_woe_132_sync_tx_done_locked(bc))
 		progressed = true;
 	if (zte_woe_132_cpu_dmad_kick_locked(bc, !!(sta & BIT(1))))
@@ -1066,12 +1066,15 @@ void zte_nnp_woe_132_tx_irq_heal_work_fn(struct work_struct *work)
 	cbase = (u32)bc->band_idx * ZX132_WOE_CORE_STRIDE;
 
 	spin_lock_irqsave(&bc->tx_lock, flags);
-	(void)zte_woe_132_sync_tx_done_locked(bc);
+	if (READ_ONCE(bc->started))
+		(void)zte_woe_132_sync_tx_done_locked(bc);
 	bc->tx_irq_empty_streak = 0U;
 	bc->tx_irq_throttled = false;
 	writel(0U, w->regs + cbase + ZX132_WOE_TX_INT_STATUS);
-	writel(BIT(1), w->regs + cbase + ZX132_WOE_TX_INT_CFG);
-	(void)readl(w->regs + cbase + ZX132_WOE_TX_INT_CFG);
+	if (READ_ONCE(bc->started)) {
+		writel(BIT(1), w->regs + cbase + ZX132_WOE_TX_INT_CFG);
+		(void)readl(w->regs + cbase + ZX132_WOE_TX_INT_CFG);
+	}
 	reenable = bc->tx_irq_disabled;
 	bc->tx_irq_disabled = false;
 	spin_unlock_irqrestore(&bc->tx_lock, flags);

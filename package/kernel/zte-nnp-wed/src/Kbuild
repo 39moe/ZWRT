@@ -2,6 +2,7 @@
 obj-m += zte-nnp-wed.o
 zte-nnp-wed-y := \
 	zte_nnp_woe_core.o \
+	zte_nnp_woe132_rx_mcode.o \
 	zte_nnp_woe_tx.o \
 	zte_nnp_woe_rx.o \
 	zte_nnp_wed_ops.o \

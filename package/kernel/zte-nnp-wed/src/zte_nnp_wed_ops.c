@@ -189,34 +189,38 @@ static int zte_nnp_wed_attach(struct mtk_wed_device *dev) __releases(RCU)
 	dev->dev = w->dev;
 	dev->wdma_idx = base_band;
 	dev->irq = (w->tx_irqs[base_band] > 0) ? w->tx_irqs[base_band] : 0;
-	/*
-	 * ZX279132 base nnp.bin has no 0-CPU HW RX decap microcode (`hw_rx_fwd=0`):
-	 * expose WED v1 (TX-only direct WFDMA + 128-batch host TXFREE) so RX runs
-	 * directly on MT7916's zero-copy page_frag/build_skb NAPI instead of a
-	 * 4-hop WOE->NPU->CPU Q11->WC-memcpy->wed_punt_napi detour.
-	 * ZX279133 keeps WED v2/v3 with full HW RX offload + RX BA offload.
-	 */
-	dev->version = w->is_zx279132 ? 1U :
-		       ((chip_gen == NNP_WOE_CHIP_CONNAC3) ? 3U : 2U);
-	dev->init_done = true;
+	{
+		bool rx_hw_en = !w->is_zx279132 || w->ext_rx_spa_active;
 
-	/*
-	 * Export capabilities & full hardware token span `[span_start .. span_end)`:
-	 * On Connac2 (`MT7916`), `token_start = 1024`, `nbuf = 5120` (`[1024..6143]`),
-	 * keeping `mt76` software tokens in `[0..1023]` (`wed.c:86`) while letting
-	 * `mt76_wed_notify_host_txfree()` deliver BOTH Band 0 `[1024..3071]` and
-	 * Band 1 `[4096..6143]` to `zte_nnp_woe_txfree_token()` (`O(1)` gap-checked)!
-	 */
-	dev->wlan.hw_rro = false; /* FG-NNP-WED-18: Force standard +32B MT_RXD */
-	dev->wlan.token_start = span_start;
-	dev->wlan.nbuf = (unsigned int)(span_end - span_start);
-	dev->wlan.rx_npkt = w->is_zx279132 ? 0U : w->ledger.rx_slab_slots;
-	dev->wlan.rx_size = w->is_zx279132 ? 0U : ZTE_NNP_WOE_RX_SLAB_SLOT_BYTES;
-	dev->wlan.hw_caps = MTK_WED_CAP_DIRECT_WFDMA |
-			    MTK_WED_CAP_HOST_TXFREE |
-			    (w->is_zx279132 ? 0U : MTK_WED_CAP_RX_BA_OFFLOAD) |
-			    ((chip_gen == NNP_WOE_CHIP_CONNAC3) ?
-			     MTK_WED_CAP_MLO_LINK_STEER : 0U);
+		/*
+		 * ZX279132 modular 0-CPU RX (`woe132_rx_ingress` via SPA_PROG):
+		 * expose WED v2 + RX_BA_OFFLOAD ONLY when Pass 1 SPA_PROG is active;
+		 * if registration failed or was disabled, fall back cleanly to WED v1
+		 * (TX-only direct WFDMA + native MT7916 RX NAPI).
+		 */
+		dev->version = rx_hw_en ?
+			       ((chip_gen == NNP_WOE_CHIP_CONNAC3) ? 3U : 2U) :
+			       1U;
+		dev->init_done = true;
+
+		/*
+		 * Export capabilities & full hardware token span `[span_start .. span_end)`:
+		 * On Connac2 (`MT7916`), `token_start = 1024`, `nbuf = 5120` (`[1024..6143]`),
+		 * keeping `mt76` software tokens in `[0..1023]` (`wed.c:86`) while letting
+		 * `mt76_wed_notify_host_txfree()` deliver BOTH Band 0 `[1024..3071]` and
+		 * Band 1 `[4096..6143]` to `zte_nnp_woe_txfree_token()` (`O(1)` gap-checked)!
+		 */
+		dev->wlan.hw_rro = false; /* FG-NNP-WED-18: Force standard +32B MT_RXD */
+		dev->wlan.token_start = span_start;
+		dev->wlan.nbuf = (unsigned int)(span_end - span_start);
+		dev->wlan.rx_npkt = rx_hw_en ? w->ledger.rx_slab_slots : 0U;
+		dev->wlan.rx_size = rx_hw_en ? ZTE_NNP_WOE_RX_SLAB_SLOT_BYTES : 0U;
+		dev->wlan.hw_caps = MTK_WED_CAP_DIRECT_WFDMA |
+				    MTK_WED_CAP_HOST_TXFREE |
+				    (rx_hw_en ? MTK_WED_CAP_RX_BA_OFFLOAD : 0U) |
+				    ((chip_gen == NNP_WOE_CHIP_CONNAC3) ?
+				     MTK_WED_CAP_MLO_LINK_STEER : 0U);
+	}
 	mutex_unlock(&w->lease_lock);
 	{
 		unsigned int fb;
@@ -485,16 +489,78 @@ static int zte_nnp_wed_msg_update(struct mtk_wed_device *dev, int cmd_id,
 	return 0;
 }
 
+void zte_nnp_wed_ba_downgrade_work_fn(struct work_struct *work)
+{
+	struct zte_nnp_woe_dev *w = container_of(work, struct zte_nnp_woe_dev,
+						 ba_downgrade_work);
+	unsigned long flags;
+	unsigned int wcid, tid;
+
+	for (wcid = 1U; wcid < NNP_WIFI_MAX_WCID; ++wcid) {
+		u8 mask;
+
+		spin_lock_irqsave(&w->ba_downgrade_lock, flags);
+		mask = w->ba_downgrade_mask[wcid];
+		w->ba_downgrade_mask[wcid] = 0U;
+		spin_unlock_irqrestore(&w->ba_downgrade_lock, flags);
+		if (!mask)
+			continue;
+		for (tid = 0U; tid < 8U; ++tid) {
+			struct nnp_wifi_rx_ba_req req;
+
+			if (!(mask & BIT(tid)))
+				continue;
+			memset(&req, 0, sizeof(req));
+			req.op = NNP_WIFI_RX_BA_TEARDOWN;
+			req.primary_wcid12 = (u16)wcid;
+			req.tid3 = (u8)tid;
+			if (w->nnp_ops && w->nnp_ops->rx_ba_cmd)
+				(void)w->nnp_ops->rx_ba_cmd(&req);
+			w->rx_reo_flag9_downgrades++;
+		}
+	}
+}
+
 int zte_nnp_wed_rx_punt_dispatch(u8 hw_vport, struct sk_buff *skb, void *ctx)
 {
 	struct zte_nnp_woe_dev *w = ctx;
 	struct zte_nnp_woe_band_ctx *bc;
 	zte_wed_rx_punt_fn_t cb;
-	u8 band_idx;
+	struct nnp_wifi_rx_punt_meta pm_copy = { 0 };
+	bool has_pm = false, is_reo_trap = false;
+	u8 trap_type = 0U, band_idx;
 
-	if (!w || !skb || hw_vport < NNP_WIFI_VPORT_BAND0)
+	if (!w || !skb)
 		return -EINVAL;
-	band_idx = (u8)(hw_vport - NNP_WIFI_VPORT_BAND0);
+	if (((const struct nnp_wifi_rx_punt_meta *)skb->cb)->magic ==
+	    NNP_WIFI_RX_PUNT_CB_MAGIC) {
+		pm_copy = *(const struct nnp_wifi_rx_punt_meta *)skb->cb;
+		has_pm = true;
+		trap_type = (u8)(pm_copy.m0 & 0xffU);
+		is_reo_trap = (pm_copy.w1 & BIT(29)) != 0U;
+	}
+
+	if (hw_vport >= NNP_WIFI_VPORT_BAND0 &&
+	    hw_vport < NNP_WIFI_VPORT_BAND0 + w->max_bands) {
+		band_idx = (u8)(hw_vport - NNP_WIFI_VPORT_BAND0);
+	} else if (hw_vport >= NNP_WIFI_132_RX_VPORT_BASE &&
+		   hw_vport < NNP_WIFI_132_RX_VPORT_BASE + w->max_bands) {
+		band_idx = (u8)(hw_vport - NNP_WIFI_132_RX_VPORT_BASE);
+	} else if (w->is_zx279132 &&
+		   (is_reo_trap ||
+		    (has_pm && (pm_copy.cpu_q >= 16U || trap_type == 0x63U))) &&
+		   skb->len >= 20U) {
+		u32 dw1 = get_unaligned_le32(skb->data + 4U);
+		u8 vp = (u8)((dw1 >> 26) & 0x3fU);
+
+		if (vp >= NNP_WIFI_132_RX_VPORT_BASE &&
+		    vp < NNP_WIFI_132_RX_VPORT_BASE + w->max_bands)
+			band_idx = (u8)(vp - NNP_WIFI_132_RX_VPORT_BASE);
+		else
+			band_idx = (u8)((dw1 >> 14) & 1U);
+	} else {
+		return -EINVAL;
+	}
 	if (band_idx >= w->max_bands)
 		return -ERANGE;
 	bc = &w->bands[band_idx];
@@ -505,53 +571,131 @@ int zte_nnp_wed_rx_punt_dispatch(u8 hw_vport, struct sk_buff *skb, void *ctx)
 	}
 
 	/*
-	 * On ZX279132 WOE RX (`RX_MODE=0x20a1`), punted vport 49/50 frames carry
-	 * the 13B swapped `RX_DMAD` pointer record (`buf_pa` in `rx_slab` +
-	 * `dw1 = DMA_DONE | LAST_SEC0 | (frame_len << 16)`). Dereference the
-	 * real `MT_RXD + 802.11` payload from `rx_slab_va`, recycle `buf_pa`
-	 * immediately back into `rx_free_stack`, and hand the real skb to `mt76`.
+	 * ZX279132 WOE RX (`RX_MODE=0x20a1`, IDM BIT(13)=1 LE32 egress swap):
+	 *   Case 1 (20B NPPT Reorder Trap, `w1 BIT(29)`):
+	 *     dw0..dw4 LE32 (`buf_pa=dw2`, `frame_len=pktoffset+pktlen`,
+	 *     `skip_recycle=((dw0 & 3)==2)`, drop BAR `dw4 & BIT(18)`,
+	 *     deliver only HWReorderFlag 9/11, Flag 9 schedules SW-BA downgrade).
+	 *   Case 2 (32B Pass 1 `0x62` punt from `woe132_rx_ingress`):
+	 *     dw0=buf_pa at offset 0, dw1=DMA_DONE|(frame_len<<16) at offset 4.
+	 *   Case 3 (Legacy un-hooked 13B raw pointer punt):
+	 *     swapped `lp + 1` / `lp + 5`.
 	 */
 	if (w->is_zx279132 && w->ledger.rx_slab_va && skb->len >= 12U) {
-		u8 lp[12];
-		u32 buf_pa, dw1, frame_len, total, slab_end;
+		u32 buf_pa = 0U, frame_len = 0U;
+		u32 total = min_t(u32, w->ledger.rx_slab_slots,
+				  ZTE_NNP_WOE_RX_SLAB_SLOTS);
+		u32 slab_end = w->ledger.rx_slab_pa +
+			       total * ZTE_NNP_WOE_RX_SLAB_SLOT_BYTES;
+		bool skip_recycle = false, drop_only = false;
+		bool parsed = false;
 
-		put_unaligned_be32(get_unaligned_le32(skb->data + 0), lp + 0);
-		put_unaligned_be32(get_unaligned_le32(skb->data + 4), lp + 4);
-		put_unaligned_be32(get_unaligned_le32(skb->data + 8), lp + 8);
-		buf_pa = get_unaligned_be32(lp + 1);
-		dw1 = get_unaligned_be32(lp + 5);
-		frame_len = (dw1 >> 16) & 0x3fffU;
-		total = min_t(u32, w->ledger.rx_slab_slots,
-			      ZTE_NNP_WOE_RX_SLAB_SLOTS);
-		slab_end = w->ledger.rx_slab_pa +
-			   total * ZTE_NNP_WOE_RX_SLAB_SLOT_BYTES;
+		if ((is_reo_trap || (has_pm && trap_type == 0x63U)) &&
+		    skb->len >= 20U) {
+			u32 dw0 = get_unaligned_le32(skb->data + 0U);
+			u32 dw2 = get_unaligned_le32(skb->data + 8U);
+			u32 dw3 = get_unaligned_le32(skb->data + 12U);
+			u32 dw4 = get_unaligned_le32(skb->data + 16U);
+			u32 pktoffset = (dw3 >> 24) & 0xffU;
+			u32 pktlen = (dw3 >> 10) & 0x3fffU;
+			u8 reo_flag = (u8)((dw4 >> 28) & 0x0fU);
 
-		if (buf_pa >= w->ledger.rx_slab_pa && buf_pa < slab_end &&
-		    (dw1 & ZTE_WFDMA_CTL_DMA_DONE)) {
-			u32 slot_off = buf_pa - w->ledger.rx_slab_pa;
-			u32 slot_rem = ZTE_NNP_WOE_RX_SLAB_SLOT_BYTES -
-				       (slot_off & (ZTE_NNP_WOE_RX_SLAB_SLOT_BYTES - 1U));
-			struct sk_buff *pkt = NULL;
+			buf_pa = dw2;
+			frame_len = (pktlen && pktoffset) ?
+				    (pktoffset + pktlen) : 0U;
+			parsed = true;
 
-			if (frame_len >= 32U && frame_len <= slot_rem) {
-				pkt = netdev_alloc_skb(NULL, frame_len + 64U);
-				if (pkt) {
-					skb_reserve(pkt, 32U);
-					rmb();
-					memcpy(skb_put(pkt, frame_len),
-					       (__force const void *)((const u8 __iomem *)w->ledger.rx_slab_va +
-								      slot_off),
-					       frame_len);
+			if (is_reo_trap) {
+				skip_recycle = ((dw0 & 0x3U) == 2U);
+				if (dw4 & BIT(18)) {
+					/* HW-reorder BAR trap: recycle slab PA and drop */
+					drop_only = true;
+					skip_recycle = false;
+					w->rx_reo_bar_drops++;
+				} else if (((dw4 >> 24) & 0xd0U) != 0x90U) {
+					/* Only HWReorderFlag 9 & 11 are delivered to SW */
+					drop_only = true;
+				} else if (reo_flag == 9U) {
+					u16 wcid = (u16)(dw4 & 0x7ffU);
+					u8 tid = (u8)((dw4 >> 11) & 0x07U);
+					unsigned long flags;
+
+					if (wcid > 0U && wcid < NNP_WIFI_MAX_WCID) {
+						spin_lock_irqsave(&w->ba_downgrade_lock, flags);
+						w->ba_downgrade_mask[wcid] |= BIT(tid);
+						spin_unlock_irqrestore(&w->ba_downgrade_lock, flags);
+						schedule_work(&w->ba_downgrade_work);
+					}
 				}
 			}
-			zte_nnp_woe_rx_recycle_punt_pa(w, band_idx, buf_pa);
+			w->rx_reo_trap_ok++;
+		} else if ((has_pm && trap_type == 0x62U) && skb->len >= 16U) {
+			u32 dw0 = get_unaligned_le32(skb->data + 0U);
+			u32 dw1 = get_unaligned_le32(skb->data + 4U);
+
+			if (dw0 >= w->ledger.rx_slab_pa && dw0 < slab_end &&
+			    (dw1 & ZTE_WFDMA_CTL_DMA_DONE)) {
+				buf_pa = dw0;
+				frame_len = (dw1 >> 16) & 0x3fffU;
+				parsed = true;
+			}
+		}
+
+		if (!parsed && !is_reo_trap) {
+			u8 lp[12];
+			u32 dw0, dw1;
+
+			put_unaligned_be32(get_unaligned_le32(skb->data + 0U), lp + 0);
+			put_unaligned_be32(get_unaligned_le32(skb->data + 4U), lp + 4);
+			put_unaligned_be32(get_unaligned_le32(skb->data + 8U), lp + 8);
+			dw0 = get_unaligned_be32(lp + 1);
+			dw1 = get_unaligned_be32(lp + 5);
+			if (dw0 >= w->ledger.rx_slab_pa && dw0 < slab_end &&
+			    (dw1 & ZTE_WFDMA_CTL_DMA_DONE)) {
+				buf_pa = dw0;
+				frame_len = (dw1 >> 16) & 0x3fffU;
+				parsed = true;
+			}
+		}
+
+		if (parsed && buf_pa >= w->ledger.rx_slab_pa &&
+		    buf_pa < slab_end) {
+			struct sk_buff *pkt = NULL;
+
+			if (!drop_only) {
+				u32 slot_off = buf_pa - w->ledger.rx_slab_pa;
+				u32 slot_rem = ZTE_NNP_WOE_RX_SLAB_SLOT_BYTES -
+					       (slot_off &
+						(ZTE_NNP_WOE_RX_SLAB_SLOT_BYTES - 1U));
+
+				if (frame_len >= 32U && frame_len <= slot_rem) {
+					pkt = netdev_alloc_skb(NULL, frame_len + 64U);
+					if (pkt) {
+						skb_reserve(pkt, 32U);
+						rmb();
+						memcpy(skb_put(pkt, frame_len),
+						       (__force const void *)((const u8 __iomem *)w->ledger.rx_slab_va +
+									      slot_off),
+						       frame_len);
+					}
+				}
+			}
+			if (!skip_recycle)
+				zte_nnp_woe_rx_recycle_punt_pa(w, band_idx, buf_pa);
 			dev_kfree_skb_any(skb);
+			if (drop_only)
+				return 0;
 			if (!pkt) {
 				bc->rx_punt_drop++;
 				return 0;
 			}
 			bc->rx_punt_ok++;
 			cb(bc->wed, band_idx, pkt);
+			return 0;
+		}
+		if (is_reo_trap || (has_pm && trap_type == 0x62U)) {
+			bc->rx_punt_drop++;
+			dev_kfree_skb_any(skb);
 			return 0;
 		}
 	}
@@ -575,8 +719,16 @@ static void zte_nnp_wed_stop(struct mtk_wed_device *dev)
 		struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
 
 		if (bc->attached && bc->wed == dev) {
+			WRITE_ONCE(bc->started, false);
 			zte_nnp_woe_hw_band_set_enable(bc, false);
-			bc->started = false;
+			cancel_delayed_work_sync(&bc->tx_irq_heal_work);
+			cancel_delayed_work_sync(&bc->rx_irq_heal_work);
+			if (w->is_zx279132) {
+				if (w->tx_irqs[b] > 0)
+					synchronize_irq((unsigned int)w->tx_irqs[b]);
+				if (w->rx_irqs[b] > 0)
+					synchronize_irq((unsigned int)w->rx_irqs[b]);
+			}
 		} else if (bc->attached && bc->started) {
 			any_left = true;
 		}
@@ -584,6 +736,8 @@ static void zte_nnp_wed_stop(struct mtk_wed_device *dev)
 	if (!any_left) {
 		zte_nnp_woe_rx_didx_timer_stop(w);
 		zte_nnp_woe_rx_napi_disable(w);
+		cancel_delayed_work_sync(&w->rx_recycle_work);
+		cancel_work_sync(&w->ba_downgrade_work);
 	}
 	dev->running = false;
 }
@@ -618,8 +772,9 @@ static void zte_nnp_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
 			(void)zte_nnp_woe_tx_band_seed(bc);
 		if (bc->rx_ring_ready && !bc->rx_seeded)
 			(void)zte_nnp_woe_rx_band_seed(bc);
+		WRITE_ONCE(bc->started, true);
+		smp_wmb();
 		zte_nnp_woe_hw_band_set_enable(bc, true);
-		bc->started = true;
 		any_started = true;
 	}
 	if (any_started && dev->wlan.offload_enable)
@@ -629,7 +784,7 @@ static void zte_nnp_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
 		zte_nnp_woe_rx_napi_enable(w);
 		zte_nnp_woe_rx_didx_timer_start(w);
 	}
-	if (!w->is_zx279132)
+	if (!w->is_zx279132 || w->ext_rx_spa_active)
 		schedule_delayed_work(&w->rx_recycle_work, 1);
 }
 
@@ -663,6 +818,17 @@ static void zte_nnp_wed_detach(struct mtk_wed_device *dev)
 
 		if (!bc->attached || bc->wed != dev)
 			continue;
+		WRITE_ONCE(bc->started, false);
+		WRITE_ONCE(bc->rx_punt_cb, NULL);
+	}
+	synchronize_rcu();
+	for (b = 0U; b < w->max_bands; ++b) {
+		struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
+
+		if (!bc->attached || bc->wed != dev)
+			continue;
+		cancel_delayed_work_sync(&bc->tx_irq_heal_work);
+		cancel_delayed_work_sync(&bc->rx_irq_heal_work);
 		zte_nnp_wed_flow_band_state(bc->band_idx, false);
 		if (w->nnp_ops && w->nnp_ops->register_vport)
 			(void)w->nnp_ops->register_vport(bc->band_idx,
@@ -670,7 +836,8 @@ static void zte_nnp_wed_detach(struct mtk_wed_device *dev)
 							 false, NULL);
 		zte_nnp_woe_tx_band_quiesce(bc);
 		zte_nnp_woe_rx_band_quiesce(bc);
-		WRITE_ONCE(bc->rx_punt_cb, NULL);
+		WRITE_ONCE(bc->wfdma_tx_regs, NULL);
+		WRITE_ONCE(bc->wfdma_rx_regs, NULL);
 		bc->attached = false;
 		bc->tx_ring_ready = false;
 		bc->rx_ring_ready = false;

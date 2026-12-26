@@ -74,6 +74,9 @@ static int zte_wed_status_show(struct seq_file *m, void *v)
 	seq_printf(m, "plcr_upd=%llu fdb_touch=%llu wired_press=%u\n",
 		   w->plcr_updates, w->fdb_touches,
 		   READ_ONCE(w->wired_pressure_lvl));
+	seq_printf(m, "rx_reo_trap_ok=%llu rx_reo_bar_drops=%llu rx_reo_flag9=%llu rx_bad_pa=%llu\n",
+		   w->rx_reo_trap_ok, w->rx_reo_bar_drops,
+		   w->rx_reo_flag9_downgrades, w->rx_bad_pa_drops);
 
 	for (b = 0U; b < w->max_bands; ++b) {
 		struct zte_nnp_woe_band_ctx *bc = &w->bands[b];

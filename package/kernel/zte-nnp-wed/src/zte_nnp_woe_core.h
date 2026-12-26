@@ -83,6 +83,7 @@ struct zte_nnp_woe_ddr_ledger {
 	u32 reorder_pa;
 	u32 reorder_stride;
 	u32 reorder_bytes;
+	void __iomem *reorder_va;
 	u32 rx_slab_pa;
 	u32 rx_slab_bytes;
 	u32 rx_slab_slots;
@@ -246,6 +247,14 @@ struct zte_nnp_woe_dev {
 	struct mtk_wed_device *hif2_wed;
 	u8   hif2_base_band;
 	u32  ext_pre_egress_handle;
+	u32  ext_rx_spa_handle;
+	bool ext_rx_spa_active;
+	u64  rx_reo_trap_ok;
+	u64  rx_reo_bar_drops;
+	u64  rx_reo_flag9_downgrades;
+	spinlock_t ba_downgrade_lock;
+	u8   ba_downgrade_mask[NNP_WIFI_MAX_WCID];
+	struct work_struct ba_downgrade_work;
 
 	spinlock_t mmio_lock;
 	spinlock_t tkpla_lock;
@@ -305,6 +314,10 @@ int zte_nnp_woe_alloc_band_tokens(enum zte_nnp_woe_profile prof, u8 band_idx,
 void zte_nnp_woe_hw_program_desc_mode(struct zte_nnp_woe_dev *w, u8 desc_mode);
 void zte_nnp_woe_hw_band_apply_rings(struct zte_nnp_woe_band_ctx *b);
 void zte_nnp_woe_hw_band_set_enable(struct zte_nnp_woe_band_ctx *b, bool en);
+
+int  zte_nnp_woe132_rx_mcode_register(struct zte_nnp_woe_dev *w);
+void zte_nnp_woe132_rx_mcode_unregister(struct zte_nnp_woe_dev *w);
+void zte_nnp_wed_ba_downgrade_work_fn(struct work_struct *work);
 
 /* M3/M7 TX Datapath & Token Conservation (`zte_nnp_woe_tx.c`) */
 void zte_nnp_woe_tx_rebuild_token_map(struct zte_nnp_woe_dev *w, u8 num_bands);
