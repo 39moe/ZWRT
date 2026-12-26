@@ -41,3 +41,15 @@ msgstr "启用并应用单播转换"
 
 msgid "停用单播转换"
 msgstr "停用单播转换"
+
+msgid "A+B 混合口中"
+msgstr "A+B 混合口中"
+
+msgid "A 面认证 DHCP Option 125"
+msgstr "A 面认证 DHCP Option 125"
+
+msgid "一键填入上海电信 A+B 预设"
+msgstr "一键填入上海电信 A+B 预设"
+
+msgid "A+B 混合口桥接"
+msgstr "A+B 混合口桥接"

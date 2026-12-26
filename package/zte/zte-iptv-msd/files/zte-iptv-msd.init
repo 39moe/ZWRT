@@ -53,7 +53,7 @@ is_public_wan_dev() {
 }
 
 resolve_auto_mcast_dev() {
-	local dev="" mode=""
+	local dev="" mode="" vid=""
 	[ "$(uci -q get zte_iptv.main.enabled 2>/dev/null || echo 0)" = "1" ] || return 0
 	if uci -q get network.zte_iptv_mcast >/dev/null 2>&1; then
 		dev="$(resolve_dev_from_token zte_iptv_mcast || true)"
@@ -67,6 +67,18 @@ resolve_auto_mcast_dev() {
 	if [ "$mode" = "ipoe_bridge" ] && [ -d /sys/class/net/br-iptv ]; then
 		printf 'br-iptv'
 		return 0
+	fi
+	if [ "$mode" = "ipoe_bridge_hybrid" ]; then
+		vid="$(uci -q get zte_iptv.main.vlan_id 2>/dev/null || true)"
+		case "$vid" in
+			''|*[!0-9]*) ;;
+			*)
+				if [ -d "/sys/class/net/br-lan.$vid" ]; then
+					printf 'br-lan.%s' "$vid"
+					return 0
+				fi
+				;;
+		esac
 	fi
 	return 0
 }

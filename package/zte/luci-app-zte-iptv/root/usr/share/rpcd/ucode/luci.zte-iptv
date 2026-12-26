@@ -106,6 +106,21 @@ function normalize_hex_str(raw) {
 	return s;
 }
 
+function normalize_opt125(raw) {
+	let s = trim('' + (raw || ''));
+	if (!length(s))
+		return '';
+	if (substr(s, 0, 4) == '125,')
+		s = substr(s, 4);
+	s = lc(replace(s, /[ \t\r\n:_-]+/g, ''));
+	if (!length(s) || (length(s) % 2) != 0 || !match(s, /^[0-9a-f]+$/))
+		return '';
+	let out = [];
+	for (let i = 0; i < length(s); i += 2)
+		push(out, substr(s, i, 2));
+	return '125,' + join(':', out);
+}
+
 function find_pon_netdev(c) {
 	for (let p in (glob('/sys/bus/platform/drivers/zx279133-pon/*/net/*') || [])) {
 		const st = stat(p);
@@ -300,6 +315,7 @@ function emit_status() {
 	const c = cursor();
 	c.load('zte_iptv');
 	c.load('network');
+	c.load('dhcp');
 	c.load('pon');
 	c.load('zte_omcproxy');
 	c.load('zte_msd');
@@ -388,8 +404,55 @@ function emit_status() {
 	}
 
 	const reserved_vids = detect_dsa_reserved_vids();
+	const hybrid_wan_subif = `${wan_dev}.${vlan_id}`;
+	const hybrid_mcast_subif = (length(mcast_vlan) && mcast_vlan != vlan_id) ? `${wan_dev}.${mcast_vlan}` : '';
+	const hybrid_opt125 = normalize_opt125(im.hybrid_opt125);
+	let hybrid_sel_ports = [];
+	for (let hp in to_tokens(im.lan_ports))
+		push_unique(hybrid_sel_ports, split(hp, ':')[0]);
+	let hybrid_vlan_filtering = 0, hybrid_br_snoop = 0, hybrid_br_querier = 0;
+	let hybrid_links_present = [], hybrid_opt125_active = false, hybrid_nft = false;
+	const hbdir = stat('/sys/class/net/br-lan/bridge');
+	if (hbdir && hbdir.type == 'directory') {
+		hybrid_vlan_filtering = to_int(read_trim('/sys/class/net/br-lan/bridge/vlan_filtering'), 0);
+		hybrid_br_snoop = to_int(read_trim('/sys/class/net/br-lan/bridge/multicast_snooping'), 0);
+		hybrid_br_querier = to_int(read_trim('/sys/class/net/br-lan/bridge/multicast_querier'), 0);
+	}
+	if (mode == 'ipoe_bridge_hybrid') {
+		for (let hp in [ hybrid_wan_subif, hybrid_mcast_subif ]) {
+			if (!length(hp))
+				continue;
+			const hst = stat(`/sys/class/net/${hp}`);
+			if (hst && hst.type == 'directory')
+				push_unique(hybrid_links_present, hp);
+		}
+		if (length(hybrid_opt125)) {
+			const force_list = c.get('dhcp', 'lan', 'dhcp_option_force');
+			for (let fo in to_tokens(force_list)) {
+				if (fo == hybrid_opt125) {
+					hybrid_opt125_active = true;
+					break;
+				}
+			}
+		}
+		const nfd = popen('nft list table bridge zte_iptv_hybrid_iso 2>/dev/null', 'r');
+		if (nfd) {
+			const nout = nfd.read('all') || '';
+			nfd.close();
+			if (length(trim(nout)))
+				hybrid_nft = true;
+		}
+	}
 	const iptv_wan_if = c.get_all('network', 'zte_iptv_wan');
-	const active = !!(zte_iptv_br_obj || iptv_wan_if);
+	let active = !!(zte_iptv_br_obj || iptv_wan_if);
+	let hybrid_active = false;
+	if (enabled && mode == 'ipoe_bridge_hybrid' && hybrid_vlan_filtering == 1) {
+		const hbrif = lsdir('/sys/class/net/br-lan/brif') || [];
+		if (arr_contains(hybrid_links_present, hybrid_wan_subif) && arr_contains(hbrif, hybrid_wan_subif))
+			hybrid_active = true;
+	}
+	if (hybrid_active)
+		active = true;
 
 	// br-iptv status
 	let briptv_present = false, briptv_up = false, briptv_snooping = 0, briptv_querier = 0;
@@ -416,7 +479,7 @@ function emit_status() {
 	let ipoe_dns = [];
 	let ipoe_uptime = 0, ipoe_lease = 0, opt121_cnt = 0, tbl_route_cnt = 0;
 
-	if (mode != 'ipoe_bridge' || bridge_ipoe) {
+	if ((mode != 'ipoe_bridge' && mode != 'ipoe_bridge_hybrid') || bridge_ipoe) {
 		if (auth_type == 'ascii') {
 			const vid = (im.vendorid != null) ? ('' + im.vendorid) : '';
 			if (length(vid))
@@ -608,6 +671,19 @@ function emit_status() {
 		ip4table: table_id,
 		main_lan_ip: main_lan_ip,
 		lan_ipaddr: lan_ip,
+		hybrid: {
+			active: hybrid_active,
+			vlan_filtering: hybrid_vlan_filtering,
+			wan_subif: hybrid_wan_subif,
+			mcast_subif: hybrid_mcast_subif,
+			links_present: hybrid_links_present,
+			lan_ports: hybrid_sel_ports,
+			nft_isolated: hybrid_nft,
+			opt125: hybrid_opt125,
+			opt125_active: hybrid_opt125_active,
+			br_lan_snooping: hybrid_br_snoop,
+			br_lan_querier: hybrid_br_querier
+		},
 		br_lan: {
 			section: br_sec,
 			current_ports: cur_br_ports,
