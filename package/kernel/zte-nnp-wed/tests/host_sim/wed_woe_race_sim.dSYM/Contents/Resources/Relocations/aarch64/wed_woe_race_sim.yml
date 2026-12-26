@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     wed_woe_race_sim
+relocations:     []
+...

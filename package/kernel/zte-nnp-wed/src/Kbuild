@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += zte-nnp-wed.o
+zte-nnp-wed-y := \
+	zte_nnp_woe_core.o \
+	zte_nnp_woe_tx.o \
+	zte_nnp_woe_rx.o \
+	zte_nnp_wed_ops.o \
+	zte_nnp_wed_flow.o \
+	zte_nnp_wed_debugfs.o
+
+ccflags-y += -Wall -Wextra -Werror -Wframe-larger-than=512 -fstack-usage
+ifneq ($(ZTE_EXT_INC),)
+ccflags-y += -I$(ZTE_EXT_INC)
+endif

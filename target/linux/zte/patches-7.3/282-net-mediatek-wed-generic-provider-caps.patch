@@ -1,0 +1,223 @@
+From: ZWRT Engineering <dev@zwrt.org>
+Subject: [PATCH] net: mediatek: wed: add generic Direct-WFDMA, Host-TXFREE, RX-BA and MLO provider capabilities
+
+Allow non-MediaTek PCIe SoCs to build mtk_wed_ops.o as a generic vendor-neutral
+WED offload provider framework without pulling in mtk_eth_soc, expand WED queue
+array bounds to 4 TX / 3 RX rings for tri-band Wi-Fi 7 (MT7996), and expose
+capability flags plus optional callbacks for Direct-WFDMA ring sharing, Host
+TXFREE token notification, hardware RX BA window offload (with in-place EHT
+window clamping), and 802.11be MLO per-TID link steering.
+
+Signed-off-by: ZWRT Engineering <dev@zwrt.org>
+
+--- a/drivers/net/ethernet/mediatek/Kconfig
++++ b/drivers/net/ethernet/mediatek/Kconfig
+@@ -1,15 +1,16 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ config NET_VENDOR_MEDIATEK
+ 	bool "MediaTek devices"
+-	depends on ARCH_MEDIATEK || ARCH_AIROHA || SOC_MT7621 || SOC_MT7620 || COMPILE_TEST
++	depends on ARCH_MEDIATEK || ARCH_AIROHA || SOC_MT7621 || SOC_MT7620 || PCI || COMPILE_TEST
+ 	help
+-	  If you have a Mediatek SoC with ethernet, say Y.
++	  If you have a Mediatek SoC with ethernet or WED offload provider, say Y.
+ 
+ if NET_VENDOR_MEDIATEK
+ 
+ config NET_MEDIATEK_SOC_WED
+-	depends on ARCH_MEDIATEK || COMPILE_TEST
+-	def_bool NET_MEDIATEK_SOC != n
++	bool "MediaTek WED offload provider framework"
++	depends on ARCH_MEDIATEK || PCI || COMPILE_TEST
++	default y if NET_MEDIATEK_SOC != n
+ 
+ config NET_MEDIATEK_SOC
+ 	tristate "MediaTek SoC Gigabit Ethernet support"
+--- a/include/linux/soc/mediatek/mtk_wed.h
++++ b/include/linux/soc/mediatek/mtk_wed.h
+@@ -8,10 +8,63 @@
+ #include <linux/skbuff.h>
+ #include <linux/netdevice.h>
+ 
+-#define MTK_WED_TX_QUEUES		2
+-#define MTK_WED_RX_QUEUES		2
++#define MTK_WED_TX_QUEUES		4
++#define MTK_WED_RX_QUEUES		3
+ #define MTK_WED_RX_PAGE_QUEUES		3
+ 
++/* Generic provider hardware capability flags */
++#define MTK_WED_CAP_DIRECT_WFDMA	BIT(0)
++#define MTK_WED_CAP_HOST_TXFREE		BIT(1)
++#define MTK_WED_CAP_RX_BA_OFFLOAD	BIT(2)
++#define MTK_WED_CAP_MLO_LINK_STEER	BIT(3)
++
++#define MTK_WED_MAX_MLO_LINKS		3
++
++enum mtk_wed_rx_ba_cmd {
++	MTK_WED_RX_BA_START = 0,
++	MTK_WED_RX_BA_STOP  = 1,
++	MTK_WED_RX_BA_BAR   = 2,
++};
++
++struct mtk_wed_sta_info {
++	u16 wcid;
++	u8 bss_idx;
++	u8 band_idx;
++	u8 is_mlo;
++	u8 authorize;
++	u8 remove;
++	u8 addr[ETH_ALEN];
++	u8 mld_addr[ETH_ALEN];
++	u16 valid_links;
++	u16 link_wcids[MTK_WED_MAX_MLO_LINKS];
++};
++
++struct mtk_wed_rx_ba_args {
++	enum mtk_wed_rx_ba_cmd cmd;
++	u16 primary_wcid;
++	u16 link_wcids[MTK_WED_MAX_MLO_LINKS];
++	u8 link_cnt;
++	u8 tid;
++	u16 ssn;
++	u16 win_size; /* Provider may clamp in-place (e.g. <= 256) */
++};
++
++struct mtk_wed_mlo_link_info {
++	u8 mld_addr[ETH_ALEN];
++	u16 pri_wcid;
++	u8 pri_band;
++	u8 pri_bss_idx;
++	bool sec_valid;
++	u16 sec_wcid;
++	u8 sec_band;
++	u8 sec_bss_idx;
++	u8 tid_steer_mask;
++	u16 active_links_mask;
++	u16 link_wcid[MTK_WED_MAX_MLO_LINKS];
++	u8 link_band[MTK_WED_MAX_MLO_LINKS];
++	u8 link_bss[MTK_WED_MAX_MLO_LINKS];
++};
++
+ #define WED_WO_STA_REC			0x6
+ 
+ struct mtk_wed_hw;
+@@ -140,6 +193,7 @@
+ 		void __iomem *base;
+ 		u32 phy_base;
+ 		u32 id;
++		u32 hw_caps;
+ 
+ 		u32 wpdma_phys;
+ 		u32 wpdma_int;
+@@ -225,6 +279,19 @@
+ 				      void __iomem *regs);
+ 	int (*ind_rx_ring_setup)(struct mtk_wed_device *dev,
+ 				 void __iomem *regs);
++	bool (*direct_tx_has_space)(struct mtk_wed_device *dev, int ring);
++	int (*direct_tx_enqueue)(struct mtk_wed_device *dev, int ring,
++				 const void *txwi, u32 txwi_len,
++				 dma_addr_t skb_dma, u32 skb_len);
++	void (*host_txfree_notify)(struct mtk_wed_device *dev, u16 token_id);
++	int (*sta_update)(struct mtk_wed_device *dev,
++			  const struct mtk_wed_sta_info *info);
++	void (*tx_ba_notify)(struct mtk_wed_device *dev, u16 wcid, u8 tid,
++			     bool start);
++	int (*rx_ba_session_cmd)(struct mtk_wed_device *dev,
++				 struct mtk_wed_rx_ba_args *args);
++	int (*sta_mlo_links_update)(struct mtk_wed_device *dev,
++				    const struct mtk_wed_mlo_link_info *mlo);
+ };
+ 
+ extern const struct mtk_wed_ops __rcu *mtk_soc_wed_ops;
+@@ -252,6 +319,9 @@
+ static inline bool mtk_wed_get_rx_capa(struct mtk_wed_device *dev)
+ {
+ #ifdef CONFIG_NET_MEDIATEK_SOC_WED
++	if (dev->wlan.hw_caps & MTK_WED_CAP_RX_BA_OFFLOAD)
++		return true;
++
+ 	if (dev->version == 3)
+ 		return dev->wlan.hw_rro;
+ 
+@@ -305,6 +375,67 @@
+ #define mtk_wed_device_ind_rx_ring_setup(_dev, _regs) \
+ 	(_dev)->ops->ind_rx_ring_setup(_dev, _regs)
+ 
++static inline bool
++mtk_wed_device_direct_tx_has_space(struct mtk_wed_device *dev, int ring)
++{
++	if (!mtk_wed_device_active(dev) || !dev->ops->direct_tx_has_space)
++		return true;
++	return dev->ops->direct_tx_has_space(dev, ring);
++}
++
++static inline int
++mtk_wed_device_direct_tx_enqueue(struct mtk_wed_device *dev, int ring,
++				 const void *txwi, u32 txwi_len,
++				 dma_addr_t skb_dma, u32 skb_len)
++{
++	if (!mtk_wed_device_active(dev) || !dev->ops->direct_tx_enqueue)
++		return -EOPNOTSUPP;
++	return dev->ops->direct_tx_enqueue(dev, ring, txwi, txwi_len,
++					   skb_dma, skb_len);
++}
++
++static inline void
++mtk_wed_device_host_txfree(struct mtk_wed_device *dev, u16 token_id)
++{
++	if (mtk_wed_device_active(dev) && dev->ops->host_txfree_notify)
++		dev->ops->host_txfree_notify(dev, token_id);
++}
++
++static inline int
++mtk_wed_device_sta_update(struct mtk_wed_device *dev,
++			  const struct mtk_wed_sta_info *info)
++{
++	if (!mtk_wed_device_active(dev) || !dev->ops->sta_update)
++		return 0;
++	return dev->ops->sta_update(dev, info);
++}
++
++static inline void
++mtk_wed_device_tx_ba_notify(struct mtk_wed_device *dev, u16 wcid, u8 tid,
++			    bool start)
++{
++	if (mtk_wed_device_active(dev) && dev->ops->tx_ba_notify)
++		dev->ops->tx_ba_notify(dev, wcid, tid, start);
++}
++
++static inline int
++mtk_wed_device_rx_ba_cmd(struct mtk_wed_device *dev,
++			 struct mtk_wed_rx_ba_args *args)
++{
++	if (!mtk_wed_device_active(dev) || !dev->ops->rx_ba_session_cmd)
++		return -EOPNOTSUPP;
++	return dev->ops->rx_ba_session_cmd(dev, args);
++}
++
++static inline int
++mtk_wed_device_mlo_links_update(struct mtk_wed_device *dev,
++				const struct mtk_wed_mlo_link_info *mlo)
++{
++	if (!mtk_wed_device_active(dev) || !dev->ops->sta_mlo_links_update)
++		return 0;
++	return dev->ops->sta_mlo_links_update(dev, mlo);
++}
++
+ #else
+ static inline bool mtk_wed_device_active(struct mtk_wed_device *dev)
+ {
+@@ -328,6 +459,13 @@
+ #define mtk_wed_device_rro_rx_ring_setup(_dev, _ring, _regs) -ENODEV
+ #define mtk_wed_device_msdu_pg_rx_ring_setup(_dev, _ring, _regs) -ENODEV
+ #define mtk_wed_device_ind_rx_ring_setup(_dev, _regs) -ENODEV
++#define mtk_wed_device_direct_tx_has_space(_dev, _ring) true
++#define mtk_wed_device_direct_tx_enqueue(_dev, _ring, _txwi, _tlen, _sdma, _slen) -ENODEV
++#define mtk_wed_device_host_txfree(_dev, _tok) do {} while (0)
++#define mtk_wed_device_sta_update(_dev, _info) 0
++#define mtk_wed_device_tx_ba_notify(_dev, _wcid, _tid, _start) do {} while (0)
++#define mtk_wed_device_rx_ba_cmd(_dev, _args) (-EOPNOTSUPP)
++#define mtk_wed_device_mlo_links_update(_dev, _mlo) 0
+ #endif
+ 
+ #endif

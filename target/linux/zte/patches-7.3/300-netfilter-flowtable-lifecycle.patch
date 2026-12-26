@@ -1723,10 +1723,11 @@ Subject: [PATCH] netfilter: flowtable: track hardware lifecycle and fallback
  		flush_workqueue(nf_flow_offload_stats_wq);
  	}
  }
-@@ -1279,6 +1811,14 @@
+@@ -1279,12 +1811,24 @@
  	if (!nf_flowtable_hw_offload(flowtable))
  		return nf_flow_offload_xdp_setup(flowtable, dev, cmd);
  
+-	if (dev->netdev_ops->ndo_setup_tc)
 +	/*
 +	 * Drain while callbacks still exist: the last UNBIND otherwise makes
 +	 * final DESTROY/STATS unreachable. Serialize via gc_work inside
@@ -1735,10 +1736,21 @@ Subject: [PATCH] netfilter: flowtable: track hardware lifecycle and fallback
 +	 */
 +	if (cmd == FLOW_BLOCK_UNBIND)
 +		nf_flow_table_gc_cleanup(flowtable, NULL);
- 	if (dev->netdev_ops->ndo_setup_tc)
++	if (dev->netdev_ops->ndo_setup_tc) {
  		err = nf_flow_table_offload_cmd(&bo, flowtable, dev, cmd,
  						&extack);
-@@ -1294,33 +1834,45 @@
+-	else
++		if (err == -EOPNOTSUPP)
++			err = nf_flow_table_indr_offload_cmd(&bo, flowtable,
++							     dev, cmd, &extack);
++	} else {
+ 		err = nf_flow_table_indr_offload_cmd(&bo, flowtable, dev, cmd,
+ 						     &extack);
++	}
+ 	if (err < 0)
+ 		return err;
+ 
+@@ -1294,33 +1838,45 @@
  
  int nf_flow_table_offload_init(void)
  {

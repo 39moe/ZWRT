@@ -14,12 +14,14 @@ unload fail at once. The next probe resets the chip.
 Not run on a device.
 
 
+diff --git a/mt7996/init.c b/mt7996/init.c
+index 296565d..751fab2 100644
 --- a/mt7996/init.c
 +++ b/mt7996/init.c
-@@ -1827,9 +1827,10 @@ error:
- 
+@@ -1908,9 +1908,10 @@ stop_hw:
  void mt7996_unregister_device(struct mt7996_dev *dev)
  {
+ 	mt7996_set_hw_init_done(dev, false);
 -	cancel_work_sync(&dev->dump_work);
 +	/* an MCU timeout or an SER below must not queue them again */
 +	disable_work_sync(&dev->dump_work);

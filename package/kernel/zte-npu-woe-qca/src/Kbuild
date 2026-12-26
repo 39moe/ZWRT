@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m += zte-npu-woe-qca.o
+zte-npu-woe-qca-y := zte_npu_woe_qca.o
+
+CFLAGS_zte_npu_woe_qca.o += -fstack-usage
+
+ccflags-y += -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Wframe-larger-than=512
+ifneq ($(ZTE_NPU_INC),)
+ccflags-y += -I$(ZTE_NPU_INC)
+endif
+ifneq ($(wildcard $(src)/include/zte/zte_npu_ext_api.h),)
+ccflags-y += -I$(src)/include
+endif

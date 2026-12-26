@@ -1,0 +1,42 @@
+From: Fall Fall <fallfx@outlook.com>
+Subject: [PATCH] mt76: mt7915: stay on 1-HIF when MT7916 hif2 trains to a slower PCIe Gen
+
+When MT7916 hif2 (14c3:790a) negotiates a strictly slower PCIe Gen than
+primary hif1 (14c3:7906) (e.g. ZX279132 G7615 where pcie0 is Gen2 5.0 GT/s
+and pcie1 drops back to Gen1 2.5 GT/s), release hif2 and stay on 1-HIF over
+the Gen2 primary link instead of throttling 5G Band 1 TX/RX to Gen1.
+Symmetric dual-Gen2 boards (e.g. ZX279133 G7615AV5) stay unchanged on 2-HIF.
+
+Signed-off-by: Fall Fall <fallfx@outlook.com>
+---
+--- a/mt7915/pci.c
++++ b/mt7915/pci.c
+@@ -142,6 +142,28 @@ static int mt7915_pci_probe(struct pci_d
+ 
+ 	if (!ret) {
+ 		hif2 = mt7915_pci_init_hif2(pdev);
++		if (hif2 && is_mt7916(mdev)) {
++			struct pci_dev *hif2_dev = container_of(hif2->dev,
++								struct pci_dev,
++								dev);
++			u16 lnksta1 = 0, lnksta2 = 0;
++			u8 spd1, spd2;
++
++			pcie_capability_read_word(pdev, PCI_EXP_LNKSTA,
++						  &lnksta1);
++			pcie_capability_read_word(hif2_dev, PCI_EXP_LNKSTA,
++						  &lnksta2);
++			spd1 = lnksta1 & PCI_EXP_LNKSTA_CLS;
++			spd2 = lnksta2 & PCI_EXP_LNKSTA_CLS;
++			if (spd1 > spd2 && spd2 > 0) {
++				dev_info(mdev->dev,
++					 "hif2 (%s) PCIe Gen%u slower than primary (%s) Gen%u; staying on 1-HIF for full 5G bandwidth\n",
++					 pci_name(hif2_dev), spd2,
++					 pci_name(pdev), spd1);
++				mt7915_put_hif2(hif2);
++				hif2 = NULL;
++			}
++		}
+ 
+ 		ret = pci_alloc_irq_vectors(pdev, 1, 1, PCI_IRQ_ALL_TYPES);
+ 		if (ret < 0) {

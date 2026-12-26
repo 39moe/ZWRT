@@ -583,7 +583,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	switch (proto) {
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -310,6 +310,10 @@
+@@ -271,6 +271,10 @@
  		dev = dev_get_by_index(net, other_tuple->iifidx);
  		if (!dev)
  			return -ENOENT;
@@ -594,7 +594,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  		addr = dev->dev_addr;
  		break;
-@@ -362,6 +366,10 @@
+@@ -323,6 +327,10 @@
  		other_tuple = &flow->tuplehash[!dir].tuple;
  		daddr = &other_tuple->src_v4;
  		dst_cache = this_tuple->dst_cache;
@@ -605,10 +605,9 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		n = dst_neigh_lookup(dst_cache, daddr);
  		if (!n)
  			return -ENOENT;
-@@ -790,15 +798,18 @@
+@@ -751,15 +759,18 @@
  	const struct flow_offload_tuple *other_tuple;
  	const struct flow_offload_tuple *tuple;
- 	bool keep_in_vlan, keep_out_vlan;
 -	int i;
 +	int err, i;
  
@@ -627,8 +626,9 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 +		return err == -EOPNOTSUPP ? -EOPNOTSUPP : -1;
  
  	tuple = &flow->tuplehash[dir].tuple;
- 	keep_in_vlan = tuple->in_vlan_ingress &&
-@@ -1285,7 +1296,7 @@
+ 
+ 	for (i = 0; i < tuple->encap_num; i++) {
+@@ -1236,7 +1247,7 @@
  		.error = -ENODEV,
  		.reason = "no hardware offload callback",
  	};
@@ -637,7 +637,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	int err, i = 0;
  
  	nf_flow_offload_init(&cls_flow, proto, priority, cmd,
-@@ -1340,11 +1351,16 @@
+@@ -1291,11 +1302,16 @@
  		if (err < 0) {
  			/*
  			 * One transiently unavailable backend must not be hidden
@@ -656,7 +656,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  				strscpy(failure.reason,
  					extack._msg ?: nf_flow_hw_error_message(err),
  					sizeof(failure.reason));
-@@ -1908,6 +1924,8 @@
+@@ -1859,6 +1875,8 @@
  #ifdef CONFIG_NF_FLOW_TABLE_SQM
  		if (READ_ONCE(flow->sqm_hw_probe))
  			interval = min_t(u64, interval, HZ);

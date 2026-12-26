@@ -10,20 +10,8 @@ on an uninitialized phy->tx_list and crashes in probe.
 Clear any stale MT_MCU2HOST_INT_STATUS error bits before enabling the
 interrupt, and ignore reset_work until the device has been registered.
 
---- a/mt7615/pci_mac.c
-+++ b/mt7615/pci_mac.c
-@@ -209,6 +209,11 @@ void mt7615_mac_reset_work(struct work_struct *work)
- 	ext_phy = dev->mt76.phys[MT_BAND1];
- 	phy2 = ext_phy ? ext_phy->priv : NULL;
- 
-+	if (!test_bit(MT76_STATE_REGISTERED, &dev->mphy.state)) {
-+		WRITE_ONCE(dev->reset_state, 0);
-+		return;
-+	}
-+
- 	if (!(READ_ONCE(dev->reset_state) & MT_MCU_CMD_STOP_PDMA))
- 		return;
- 
+diff --git a/mt7615/dma.c b/mt7615/dma.c
+index 59d2b3e..fb5e6b7 100644
 --- a/mt7615/dma.c
 +++ b/mt7615/dma.c
 @@ -212,6 +212,9 @@ void mt7615_dma_start(struct mt7615_dev *dev)
@@ -35,3 +23,20 @@ interrupt, and ignore reset_work until the device has been registered.
 +			MT7663_MCU_CMD_ERROR_MASK);
  		mt76_wr(dev, MT_MCU2HOST_INT_ENABLE, MT7663_MCU_CMD_ERROR_MASK);
  	}
+ 
+diff --git a/mt7615/pci_mac.c b/mt7615/pci_mac.c
+index 0aca590..f0dcab9 100644
+--- a/mt7615/pci_mac.c
++++ b/mt7615/pci_mac.c
+@@ -210,6 +210,11 @@ void mt7615_mac_reset_work(struct work_struct *work)
+ 	ext_phy = dev->mt76.phys[MT_BAND1];
+ 	phy2 = ext_phy ? ext_phy->priv : NULL;
+ 
++	if (!test_bit(MT76_STATE_REGISTERED, &dev->mphy.state)) {
++		WRITE_ONCE(dev->reset_state, 0);
++		return;
++	}
++
+ 	if (!(READ_ONCE(dev->reset_state) & MT_MCU_CMD_STOP_PDMA))
+ 		return;
+ 

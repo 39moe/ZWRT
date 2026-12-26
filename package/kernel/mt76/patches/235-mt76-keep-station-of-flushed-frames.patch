@@ -30,11 +30,10 @@ Signed-off-by: ZWRT-Mod <dev@zwrt.local>
 ---
 --- a/tx.c
 +++ b/tx.c
-@@ -234,7 +234,13 @@ mt76_tx_status_skb_get(struct mt76_dev *
+@@ -228,6 +228,14 @@ mt76_tx_status_skb_get(struct mt76_dev *
  		 * and stop waiting for TXS callback.
  		 */
  		idr_remove(&wcid->pktid, cb->pktid);
--		if (pktid < 0)
 +		/* The index of a wcid that goes away can be in use again when
 +		 * the frame completes. Keep it if the wcid stays, as in a
 +		 * reset: mac80211 needs the station to take the frame off its
@@ -42,6 +41,7 @@ Signed-off-by: ZWRT-Mod <dev@zwrt.local>
 +		 */
 +		if (pktid < 0 && cb->wcid < ARRAY_SIZE(dev->wcid) &&
 +		    rcu_access_pointer(dev->wcid[cb->wcid]) != wcid)
- 			cb->wcid = U16_MAX;
++			cb->wcid = U16_MAX;
+ 		mt76_tx_status_clear(skb);
  		__mt76_tx_status_skb_done(dev, skb, MT_TX_CB_TXS_FAILED |
  						    MT_TX_CB_TXS_DONE, list);
