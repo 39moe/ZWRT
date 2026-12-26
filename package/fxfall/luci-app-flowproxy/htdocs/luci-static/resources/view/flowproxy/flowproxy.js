@@ -252,7 +252,9 @@ return view.extend({
                 'click': function() {
                     var parts = targetSel.value.split(':');
                     var setName = parts[0], fieldKind = parts[1];
-                    var cur = uci.get('flowproxy', setName, 'elements') || [];
+                    var el = document.getElementById('cbid.flowproxy.' + setName + '.elements');
+                    var cur = el ? dom.callClassMethod(el, 'getValue') : null;
+                    if (cur == null) cur = uci.get('flowproxy', setName, 'elements') || [];
                     if (!Array.isArray(cur)) cur = cur ? [cur] : [];
                     var next = cur.slice();
                     var added = 0;
@@ -271,6 +273,7 @@ return view.extend({
                             uci.set('flowproxy', setName, 'type', fieldKind === 'mac' ? 'ether_addr' : 'ipv4_addr');
                         }
                         uci.set('flowproxy', setName, 'elements', next);
+                        if (el) dom.callClassMethod(el, 'setValue', next);
                     }
                     ui.hideModal();
                     if (added > 0) {
@@ -1100,7 +1103,8 @@ return view.extend({
         o.inputtitle = _('Pick from online LAN devices...');
         o.inputstyle = 'apply';
         o.onclick = function() {
-            return self.openLanHostPicker(m, 'no_proxy_src_mac:mac', function() { location.reload(); });
+            var cm = s.formvalue('global', 'lan_filter_mode') || uci.get('flowproxy', 'global', 'lan_filter_mode');
+            return self.openLanHostPicker(m, (cm === 'whitelist') ? 'proxy_src_mac:mac' : 'no_proxy_src_mac:mac');
         };
 
         var predefined = [
