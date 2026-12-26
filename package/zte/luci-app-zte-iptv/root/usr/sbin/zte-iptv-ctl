@@ -150,21 +150,54 @@ detect_dsa_reserved_vids() {
 
 # Locate anonymous or named network.@device[*] section for br-lan (zero hardcoding)
 find_br_lan_section() {
-	local target_br sec
+	local target_br base_br sec
 	target_br="$(uci -q get network.lan.device 2>/dev/null || true)"
 	[ -n "${target_br}" ] || target_br="br-lan"
+	base_br="${target_br%%.*}"
 
-	sec="$(uci -q show network 2>/dev/null | awk -F'[.=]' -v target="${target_br}" '
-		$3 == "device" && NF == 3 { cur = $2 }
-		$3 == "name" {
-			val = $0
-			sub(/^[^=]*=/, "", val)
-			gsub(/^'\''|'\''$/, "", val)
-			gsub(/^"|"$/, "", val)
-			if (cur != "" && val == target) {
-				print cur
-				exit
+	sec="$(uci -q show network 2>/dev/null | awk -v target="${target_br}" -v base="${base_br}" '
+		function flush_sec() {
+			if (cur == "" || cur_type != "bridge")
+				return
+			if (cur_name == target && exact == "")
+				exact = cur
+			else if (base != target && cur_name == base && fallback == "")
+				fallback = cur
+		}
+		{
+			line = $0
+			eq = index(line, "=")
+			if (eq == 0 || substr(line, 1, 8) != "network.")
+				next
+			lhs = substr(line, 1, eq - 1)
+			val = substr(line, eq + 1)
+			rest = substr(lhs, 9)
+			dot = index(rest, ".")
+			if (dot == 0) {
+				flush_sec()
+				cur = (val == "device") ? rest : ""
+				cur_name = ""
+				cur_type = ""
+				next
 			}
+			opt_sec = substr(rest, 1, dot - 1)
+			opt = substr(rest, dot + 1)
+			if (cur != "" && opt_sec == cur) {
+				v = val
+				gsub(/^'\''|'\''$/, "", v)
+				gsub(/^"|"$/, "", v)
+				if (opt == "name")
+					cur_name = v
+				else if (opt == "type")
+					cur_type = v
+			}
+		}
+		END {
+			flush_sec()
+			if (exact != "")
+				print exact
+			else if (fallback != "")
+				print fallback
 		}
 	')"
 	if [ -n "${sec}" ]; then

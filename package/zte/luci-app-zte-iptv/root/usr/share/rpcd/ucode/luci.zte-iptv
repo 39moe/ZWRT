@@ -357,9 +357,13 @@ function emit_status() {
 	const main_lan_ip = split('' + raw_main_ip, '/')[0];
 
 	// Single-pass network device scan
-	const target_br = (lan_if.device && length('' + lan_if.device)) ? ('' + lan_if.device) : 'br-lan';
+	// lan.device may be a VLAN on the bridge (e.g. br-lan.1); match the
+	// exact device first, falling back to the parent bridge name (br-lan).
+	const raw_br = (lan_if.device && length('' + lan_if.device)) ? ('' + lan_if.device) : 'br-lan';
+	const target_br = split(raw_br, '.')[0];
 	let br_sec = '';
 	let br_obj = null;
+	let br_is_fallback = false;
 	let dev_anon_idx = 0;
 	let zte_iptv_br_obj = null;
 
@@ -369,9 +373,16 @@ function emit_status() {
 			dev_anon_idx++;
 		if (s['.name'] == 'zte_iptv_br')
 			zte_iptv_br_obj = s;
-		if (!length(br_sec) && s.type == 'bridge' && s.name == target_br) {
-			br_sec = sec;
-			br_obj = s;
+		if (s.type == 'bridge') {
+			if (s.name == raw_br && (!length(br_sec) || br_is_fallback)) {
+				br_sec = sec;
+				br_obj = s;
+				br_is_fallback = false;
+			} else if (raw_br != target_br && s.name == target_br && !length(br_sec)) {
+				br_sec = sec;
+				br_obj = s;
+				br_is_fallback = true;
+			}
 		}
 	});
 
