@@ -672,7 +672,10 @@ struct ux3326_ctx {
 	int i2c_bus;
 	bool cal_loaded;
 	bool calibrated;
-	int last_lut_idx;
+	int last_lut_idx;	/* entry of the temperature tables in use, -1 = none */
+	uint8_t lut_mask;	/* UX3326 tables in use, by index in ux3326_luts[] */
+	bool lut_logged;
+	int64_t lut_ms;		/* when it was last changed */
 	uint32_t poll_seq;
 	uint32_t cal_crc32;
 	uint8_t cal_buf[UX3326_CAL_MAX];
