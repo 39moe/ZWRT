@@ -1,0 +1,92 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-zte-ops 1.0.0\n"
+"Language: zh_Hans\n"
+
+msgid "5-tuple"
+msgstr "五元组"
+
+msgid "Acceleration diagnosis"
+msgstr "加速诊断"
+
+msgid "Acceleration diagnosis (NPU flow table + conntrack)"
+msgstr "加速诊断 (NPU 流表 + conntrack)"
+
+msgid "Bytes"
+msgstr "字节"
+
+msgid "Collects NPU flow table, audit metrics, SQM/NPU/PON state, logs and sanitized configs into /tmp/zte-ops-bundle.tar.gz (no automatic upload)."
+msgstr "把 NPU 流表、审计指标、SQM/NPU/PON 状态、日志与脱敏后的配置打包到 /tmp/zte-ops-bundle.tar.gz（不会自动上传）。"
+
+msgid "Diagnostics bundle"
+msgstr "诊断包"
+
+msgid "Failed to build diagnostics bundle"
+msgstr "生成诊断包失败"
+
+msgid "Flags"
+msgstr "标志"
+
+msgid "Generate diagnostics bundle"
+msgstr "生成诊断包"
+
+msgid "MAC"
+msgstr "MAC"
+
+msgid "Month down/up"
+msgstr "本月 下行/上行"
+
+msgid "NPU acceleration diagnosis, per-client traffic ledger and diagnostics bundle."
+msgstr "NPU 加速诊断、每终端流量账本与诊断包。"
+
+msgid "No hardware flows yet"
+msgstr "暂无硬件流"
+
+msgid "No usable usage records yet"
+msgstr "尚无可用的用量记录"
+
+msgid "No usage records yet"
+msgstr "暂无用量记录"
+
+msgid "Per-client totals (down / up) from the SQM hardware snapshot, kept in /tmp/run/zte-ops (tmpfs)"
+msgstr "按客户端累计（下行 / 上行），数据来自 SQM 硬件快照，保存在 /tmp/run/zte-ops（内存）"
+
+msgid "Queue"
+msgstr "队列"
+
+msgid "Read-only NPU acceleration diagnosis, per-client traffic ledger and diagnostics bundle."
+msgstr "只读 NPU 加速诊断、每终端流量账本与诊断包。"
+
+msgid "Read-only account: write actions are hidden."
+msgstr "只读账户：写操作已隐藏。"
+
+msgid "Today down/up"
+msgstr "今日 下行/上行"
+
+msgid "Top apps"
+msgstr "热门应用"
+
+msgid "Traffic ledger"
+msgstr "流量账本"
+
+msgid "Unable to read NPU status"
+msgstr "无法读取 NPU 状态"
+
+msgid "ZWRT Ops Toolkit"
+msgstr "ZWRT 运维工具"
+
+msgid "command failed"
+msgstr "命令执行失败"
+
+msgid "conntrack"
+msgstr "conntrack"
+
+msgid "hardware flows"
+msgstr "硬件流表"
+
+msgid "hardware offloaded"
+msgstr "已硬件加速"
+
+msgid "software path only"
+msgstr "仅软件路径"

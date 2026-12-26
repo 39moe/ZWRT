@@ -1,0 +1,32 @@
+{
+	"luci-app-zte-ops": {
+		"description": "Read ZWRT ops diagnostics and build a sanitized diagnostics bundle",
+		"read": {
+			"ubus": {
+				"file": [
+					"exec"
+				]
+			},
+			"file": {
+				"/usr/sbin/zte-ops flow --json": [
+					"exec"
+				],
+				"/usr/sbin/zte-ops usage --json": [
+					"exec"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"file": [
+					"exec"
+				]
+			},
+			"file": {
+				"/usr/sbin/zte-ops bundle": [
+					"exec"
+				]
+			}
+		}
+	}
+}
