@@ -178,7 +178,7 @@ static void load_sysfs_extra(const char *netdev, struct pon_sysfs_extra *ex)
 	snprintf(path, sizeof(path), "/sys/class/net/%s/device/pon_status", netdev);
 	fp = fopen(path, "r");
 	if (!fp)
-		fp = fopen("/sys/kernel/debug/zx279133_pon/status", "r");
+		fp = fopen("/sys/kernel/debug/zte-npu-v2-slota/pon_status", "r");
 	if (!fp)
 		return;
 

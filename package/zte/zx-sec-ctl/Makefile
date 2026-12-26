@@ -15,7 +15,7 @@ define Package/zx-sec-ctl
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=ZX279133 BTTL SEC Queue 1 zero-copy, /dev/crypto & kTLS offload utility
-  DEPENDS:=@TARGET_zte_zx279133
+  DEPENDS:=@TARGET_zte
 endef
 
 define Package/zx-sec-ctl/description

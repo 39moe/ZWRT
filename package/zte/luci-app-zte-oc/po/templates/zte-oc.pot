@@ -1,0 +1,320 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "NPU / CCI Frequency"
+msgstr ""
+
+msgid "ZTE ZX279133 NPU / CCI Frequency Control"
+msgstr ""
+
+msgid "Adjust ZX279133 NPU (PPU 1x / SE·TM 1/2 / PVT 1/4), independent CCI bus mux (capped <= 800 MHz), and NPPT/WOE1 clocks. Ethernet SQM/SSCH, PLCR rate limits, and hardware watchdog automatically recalibrate on every change."
+msgstr ""
+
+msgid "NPU PPU (1x)"
+msgstr ""
+
+msgid "SE / PLCR / Eth TM (1/2)"
+msgstr ""
+
+msgid "CCI Coherent Bus"
+msgstr ""
+
+msgid "NPPT / WOE1 / PON USCH"
+msgstr ""
+
+msgid "SQM / PLCR Calibration"
+msgstr ""
+
+msgid "SoC PVT Temp / CPU"
+msgstr ""
+
+msgid "Auto optimal safe"
+msgstr ""
+
+msgid "Factory independent mux 7"
+msgstr ""
+
+msgid "Low-power independent mux 5"
+msgstr ""
+
+msgid "Sync with NPU, mux 6"
+msgstr ""
+
+msgid "Half NPU, mux 4"
+msgstr ""
+
+msgid "Quick Verified Presets"
+msgstr ""
+
+msgid "Stock (688 / 688 / 416)"
+msgstr ""
+
+msgid "CCI+SEC Sweet Spot (800 / 800 / 500)"
+msgstr ""
+
+msgid "High-Margin NPU (1000 / 500 / 500)"
+msgstr ""
+
+msgid "Max Verified (1200 / 600 / 500)"
+msgstr ""
+
+msgid "Independent Clock Controls"
+msgstr ""
+
+msgid "NPU PPU Frequency (pll_1376m)"
+msgstr ""
+
+msgid "Synchronously scales PPU (1x), SE/PLCR/Eth TM (1/2), and PVT (1/4). Verified up to 1200 MHz on SG350H silicon; 1250 MHz (2500 MHz VCO) is blocked in kernel."
+msgstr ""
+
+msgid "CCI Bus Frequency (Independent Mux)"
+msgstr ""
+
+msgid "Independent TOPCRM mux. 500 MHz (mux 7) is completely decoupled from NPU. Options exceeding the 800 MHz safe ceiling (825 MHz physical wall) are automatically filtered out."
+msgstr ""
+
+msgid "NPPT / WOE1 / PON USCH Frequency"
+msgstr ""
+
+msgid "Decoupled from NPU core. Primarily benefits Wi-Fi WOE1 offload and 10G PON upstream USCH scheduling."
+msgstr ""
+
+msgid "Apply on Boot (Crash-Loop Protected)"
+msgstr ""
+
+msgid "Enable automatic apply after boot delay (s):"
+msgstr ""
+
+msgid "Only persisted after clicking Confirm & Save. If a boot crashes during the 15s settle window, the init script automatically disables overclocking on the next boot."
+msgstr ""
+
+msgid "Test & Apply (20s Safe Confirm)"
+msgstr ""
+
+msgid "Restore Factory Clocks"
+msgstr ""
+
+msgid "Confirm New Clock Frequencies"
+msgstr ""
+
+msgid "New frequencies are live now. Please confirm within"
+msgstr ""
+
+msgid "seconds, otherwise the router will automatically roll back to the previous clocks:"
+msgstr ""
+
+msgid "Rollback Now"
+msgstr ""
+
+msgid "Confirm & Save"
+msgstr ""
+
+msgid "Applying frequencies with 20s automatic rollback guard..."
+msgstr ""
+
+msgid "Rolled back to previous clock settings."
+msgstr ""
+
+msgid "Clock configuration confirmed and saved. SQM/PLCR and WDT have been recalibrated automatically."
+msgstr ""
+
+msgid "Confirmation timed out; router automatically rolled back to previous clocks."
+msgstr ""
+
+msgid "Restored to factory stock clocks (NPU 688 MHz / CCI 688 MHz / NPPT 416 MHz) and disabled boot overclock."
+msgstr ""
+
+msgid "Note: Cortex-A53 CPU core voltage (vcc0v8_a53) is physically capped at 881 mV by the external PWM divider (0% duty), so CPU overclocking above 1.3 GHz is intentionally excluded here."
+msgstr ""
+
+msgid "ZTE NPU / CCI Frequency"
+msgstr ""
+
+msgid "ZTE ZX279132 NPU / CCI Frequency Control"
+msgstr ""
+
+msgid "Adjust ZX279132 NPU PPU (pll_2458m/2, 1000..1600 MHz), independent CCI bus mux (590..800 MHz = PPU/2), and NPPT/WOE1 clocks. Ethernet SQM/SSCH, PLCR rate limits, and hardware watchdog automatically recalibrate on every change."
+msgstr ""
+
+msgid "SE / PLCR / SYS"
+msgstr ""
+
+msgid "Sync with pll_2458m/4, mux 3"
+msgstr ""
+
+msgid "Independent pll_lsp, mux 2"
+msgstr ""
+
+msgid "Half CCI (VCO/8), mux 1"
+msgstr ""
+
+msgid "Stock (1000 / 590 / 500)"
+msgstr ""
+
+msgid "Sweet Spot (1400 / 700 / 500)"
+msgstr ""
+
+msgid "High Perf (1500 / 750 / 500)"
+msgstr ""
+
+msgid "Max Verified (1600 / 800 / 500)"
+msgstr ""
+
+msgid "NPU PPU Frequency (pll_2458m)"
+msgstr ""
+
+msgid "Synchronously scales NPU PPU (VCO/2), CCI (VCO/4 = PPU/2), SE/PLCR (VCO/5), and SYS/TM (VCO/8). Verified stable up to 1600 MHz (CCI 800 MHz / VCO 3200 MHz); frequencies above 1600 MHz are blocked in kernel."
+msgstr ""
+
+msgid "TOPCRM 2-bit mux: sync with pll_2458m/4 (mux 3, 590..800 MHz = PPU/2), independent 500 MHz (mux 2, pll_lsp), or half (mux 1, VCO/8)."
+msgstr ""
+
+msgid "ZX279132 defaults to 500 MHz (mux 7, pll_lsp). Switching updates PON USCH calibration automatically."
+msgstr ""
+
+msgid "Restored to factory stock clocks (NPU 1000 MHz / CCI 590 MHz / NPPT 500 MHz) and disabled boot overclock."
+msgstr ""
+
+msgid "Note: ZX279132 core voltage is fixed at ~865 mV (no external PWM regulator). CPU frequency (up to 1.6 GHz) is managed separately under System -> CPU Freq."
+msgstr ""
+
+msgid "Kernel OC sysfs interface (/sys/bus/platform/devices/10e10000.clock-controller/oc_status) is not present on this device or SoC."
+msgstr ""
+
+msgid "Failed to confirm configuration."
+msgstr ""
+
+msgid "Frequency apply failed."
+msgstr ""
+
+msgid "RPC failed (router may have rolled back or rebooted):"
+msgstr ""
+
+msgid "Invalid NPU PPU frequency for this SoC:"
+msgstr ""
+
+msgid "Invalid CCI mode for this SoC:"
+msgstr ""
+
+msgid "Invalid NPPT/WOE1 frequency for this SoC:"
+msgstr ""
+
+msgid "CCI sync mode (pll/2) is blocked above 800 MHz (ZX279133 CCI physical ceiling is 812.5 MHz)."
+msgstr ""
+
+msgid "CCI half mode (pll/4) is only available at NPU >= 1000 MHz."
+msgstr ""
+
+msgid "ZTE OC sysfs interface is not available on this device."
+msgstr ""
+
+msgid "Failed to arm automatic rollback timer."
+msgstr ""
+
+msgid "Kernel rejected frequency transition, error code:"
+msgstr ""
+
+msgid "Sync"
+msgstr ""
+
+msgid "Half"
+msgstr ""
+
+msgid "Independent 500M"
+msgstr ""
+
+msgid "Auto"
+msgstr ""
+
+msgid "SQM ON"
+msgstr ""
+
+msgid "SQM OFF"
+msgstr ""
+
+msgid "fixed"
+msgstr ""
+
+msgid "max"
+msgstr ""
+
+msgid "NPU PPU"
+msgstr ""
+
+msgid "SE / PLCR"
+msgstr ""
+
+msgid "SE / TM"
+msgstr ""
+
+msgid "CCI Bus"
+msgstr ""
+
+msgid "NPPT / WOE1"
+msgstr ""
+
+msgid "SQM / PLCR"
+msgstr ""
+
+msgid "Temp"
+msgstr ""
+
+msgid "688 MHz (Factory stock · SE/TM 344 MHz)"
+msgstr ""
+
+msgid "750 MHz (+9% · SE/TM 375 MHz)"
+msgstr ""
+
+msgid "800 MHz (+16% · CCI 800M sweet spot · SE/TM 400 MHz)"
+msgstr ""
+
+msgid "900 MHz (+31% · SE/TM 450 MHz)"
+msgstr ""
+
+msgid "1000 MHz (+45% · matches 132 stock high margin · SE/TM 500 MHz)"
+msgstr ""
+
+msgid "1100 MHz (+60% · pairs with CCI 550M · SE/TM 550 MHz)"
+msgstr ""
+
+msgid "1200 MHz (+74% · max verified, pairs with CCI 600M · SE/TM 600 MHz)"
+msgstr ""
+
+msgid "416 MHz (Factory stock · pll_fpp/6)"
+msgstr ""
+
+msgid "500 MHz (Recommended for Wi-Fi WOE / PON USCH · built-in clk500m)"
+msgstr ""
+
+msgid "625 MHz (+50% · pll_fpp/4)"
+msgstr ""
+
+msgid "1000 MHz (Factory stock · independent pll_lsp/2 · CCI 590/614 MHz · SE 472/492 MHz)"
+msgstr ""
+
+msgid "1180 MHz (+18% · sync pll_2458m/2 · CCI 590 MHz · SE 472 MHz)"
+msgstr ""
+
+msgid "1229 MHz (+23% · G7615 stock VCO · CCI 614 MHz · SE 492 MHz)"
+msgstr ""
+
+msgid "1300 MHz (+30% · mild stable · CCI 650 MHz · SE 520 MHz)"
+msgstr ""
+
+msgid "1400 MHz (+40% · daily sweet spot · CCI 700 MHz · SE 560 MHz)"
+msgstr ""
+
+msgid "1500 MHz (+50% · high performance · CCI 750 MHz · SE 600 MHz)"
+msgstr ""
+
+msgid "1600 MHz (+60% · max verified stable · CCI 800 MHz · SE 640 MHz)"
+msgstr ""
+
+msgid "500 MHz (Factory stock · independent pll_lsp/4 mux 7)"
+msgstr ""
+
+msgid "PLL/8 sync (295~400 MHz · linked to pll_2458m mux 6)"
+msgstr ""
+
+msgid "250 MHz (Low-power independent mux 5)"
+msgstr ""

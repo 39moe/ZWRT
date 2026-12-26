@@ -2,7 +2,7 @@
 /*
  * zte-auditd: ZWRT ZX279133/ZX279132 NPU-Coordinated Zero-Polling Audit Daemon
  *
- * Wakes strictly via poll(EPOLLIN) on /dev/zx279133-ctl (0% idle CPU),
+ * Wakes strictly via poll(EPOLLIN) on /dev/zte-npu-v2 (0% idle CPU),
  * aggregates 160-byte kernel L7 behavior records in bounded static memory,
  * streams <=96 KiB UBIFS power-cut-safe snapshots in <3 KiB stack chunks,
  * and serves ubus RPCs ("zte.audit") to LuCI without fork/openssl/sqlite/libm.
@@ -33,7 +33,7 @@
 #include <libubox/uloop.h>
 #include <libubus.h>
 
-#include <linux/zte_npu_ctl.h>
+#include <zte/zte_npu_v2_uapi.h>
 #include <netdb.h>
 #include <poll.h>
 #include <zte_core.h>
@@ -57,7 +57,7 @@ static_assert(sizeof(struct zte_npu_audit_op_req) == 128,
 #define ZAUDIT_TOP_N		8U
 #define ZAUDIT_TOP_RULES_N	5U
 #define ZAUDIT_DHCP_LEASES	"/tmp/dhcp.leases"
-#define ZAUDIT_NPU_DEV		"/dev/zx279133-ctl"
+#define ZAUDIT_NPU_DEV		ZTE_NPU_V2_DEV_PATH
 
 #define ZAUDIT_MAX_HIST_CAP	4096U
 #define ZAUDIT_MAX_CLIENTS	128U
@@ -1183,7 +1183,7 @@ static size_t zaudit_metrics_text(char *out, size_t out_sz)
 	kst.version = ZTE_NPU_AUDIT_VERSION;
 	kst.op = ZTE_NPU_AUDIT_OP_GET_STATUS;
 	if (g_ctl_ufd.fd >= 0)
-		(void)ioctl(g_ctl_ufd.fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &kst);
+		(void)ioctl(g_ctl_ufd.fd, ZTE_NPU_V2_IOC_AUDIT_OP, &kst);
 	for (uint32_t i = 0; i < ZAUDIT_MAX_CLIENTS; i++)
 		if (g_clients[i].used)
 			clients++;
@@ -2067,7 +2067,7 @@ static int zaudit_apply_kernel_cfg(int fd, bool force_disable)
 	req.op = ZTE_NPU_AUDIT_OP_SET_CFG;
 	req.cfg_flags = force_disable ? 0U : zaudit_build_kflags(&g_cfg);
 	req.quic_budget_pps = g_cfg.quic_budget_pps;
-	return ioctl(fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &req);
+	return ioctl(fd, ZTE_NPU_V2_IOC_AUDIT_OP, &req);
 }
 
 /* Emit an admission observation event with bounded re-notification. */
@@ -2322,7 +2322,7 @@ static void zaudit_drain_kernel(int fd)
 		req.max_recs = ZTE_NPU_AUDIT_MAX_DRAIN;
 		req.recs_ptr = (uint64_t)(uintptr_t)batch;
 
-		if (ioctl(fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &req) != 0) {
+		if (ioctl(fd, ZTE_NPU_V2_IOC_AUDIT_OP, &req) != 0) {
 			int e = errno;
 			uint64_t mono = zaudit_mono_sec();
 
@@ -2809,7 +2809,7 @@ static int zaudit_ubus_status(struct ubus_context *ctx,
 	kst.version = ZTE_NPU_AUDIT_VERSION;
 	kst.op = ZTE_NPU_AUDIT_OP_GET_STATUS;
 	if (g_ctl_ufd.fd >= 0)
-		(void)ioctl(g_ctl_ufd.fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &kst);
+		(void)ioctl(g_ctl_ufd.fd, ZTE_NPU_V2_IOC_AUDIT_OP, &kst);
 	memset(&kb, 0, sizeof(kb));
 	if (g_persist_loaded)
 		kb = g_kbase;
@@ -3731,7 +3731,7 @@ static int zaudit_ubus_clear(struct ubus_context *ctx,
 		memset(&kreq, 0, sizeof(kreq));
 		kreq.version = ZTE_NPU_AUDIT_VERSION;
 		kreq.op = ZTE_NPU_AUDIT_OP_CLEAR;
-		(void)ioctl(g_ctl_ufd.fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &kreq);
+		(void)ioctl(g_ctl_ufd.fd, ZTE_NPU_V2_IOC_AUDIT_OP, &kreq);
 	}
 
 	memset(g_hist, 0, sizeof(g_hist));
@@ -4787,7 +4787,7 @@ static int zaudit_cli_status(void)
 	memset(&req, 0, sizeof(req));
 	req.version = ZTE_NPU_AUDIT_VERSION;
 	req.op = ZTE_NPU_AUDIT_OP_GET_STATUS;
-	if (ioctl(fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &req) != 0) {
+	if (ioctl(fd, ZTE_NPU_V2_IOC_AUDIT_OP, &req) != 0) {
 		zc_npu_ctl_close(fd);
 		printf("{\"enabled\":0,\"error\":\"ioctl_failed\"}\n");
 		return 1;
@@ -4872,7 +4872,7 @@ int main(int argc, char **argv)
 		memset(&kst, 0, sizeof(kst));
 		kst.version = ZTE_NPU_AUDIT_VERSION;
 		kst.op = ZTE_NPU_AUDIT_OP_GET_STATUS;
-		if (ioctl(g_ctl_ufd.fd, ZTE_NPU_CTL_IOC_AUDIT_OP, &kst) == 0) {
+		if (ioctl(g_ctl_ufd.fd, ZTE_NPU_V2_IOC_AUDIT_OP, &kst) == 0) {
 			g_kbase.total_events = kst.total_events;
 			g_kbase.dns_hits = kst.dns_hits;
 			g_kbase.http_hits = kst.http_hits;

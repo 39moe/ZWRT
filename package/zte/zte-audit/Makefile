@@ -16,13 +16,13 @@ define Package/zte-audit
   SECTION:=net
   CATEGORY:=Network
   TITLE:=ZWRT ZX279133/ZX279132 NPU-Coordinated Zero-Polling L7 Behavior Audit
-  DEPENDS:=@TARGET_zte_zx279133 +kmod-zte-fnoffload +zte-core +libubox +libubus
+  DEPENDS:=@TARGET_zte +kmod-zte-npu-native +zte-core +libubox +libubus
 endef
 
 define Package/zte-audit/description
   Zero-polling NPU-coordinated L7 behavior audit daemon (DNS, HTTP, TLS 1.2/1.3
   SNI/ALPN/ECH, ARMv8-CE QUIC v1/v2 Initial SNI, and NPU-SQM block events) over
-  /dev/zx279133-ctl with 0% steady-state offloaded CPU overhead.
+  /dev/zte-npu-v2 with 0% steady-state offloaded CPU overhead.
 endef
 
 define Package/zte-audit/conffiles
@@ -36,7 +36,7 @@ TARGET_LDFLAGS += -Wl,--gc-sections
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)/include/linux
 	$(CP) ./src/* $(PKG_BUILD_DIR)/
-	$(CP) $(LINUX_DIR)/include/uapi/linux/zte_npu_ctl.h $(PKG_BUILD_DIR)/include/linux/zte_npu_ctl.h
+	$(CP) $(LINUX_DIR)/include/uapi/linux/zte_flow_audit.h $(PKG_BUILD_DIR)/include/linux/zte_flow_audit.h
 endef
 
 define Build/Compile

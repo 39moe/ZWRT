@@ -12,7 +12,7 @@ define Package/sqm-npu-policy
   SECTION:=net
   CATEGORY:=Network
   TITLE:=ZX279133/ZX279132 unified NPU SQM v6.1, L4S ECN, H-QoS & C11 autorate
-  DEPENDS:=@TARGET_zte_zx279133 +zte-core +npu-qos +nftables
+  DEPENDS:=@TARGET_zte +zte-core +npu-qos +nftables
 endef
 
 define Package/sqm-npu-policy/description

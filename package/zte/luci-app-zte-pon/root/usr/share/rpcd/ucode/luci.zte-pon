@@ -13,7 +13,7 @@ const PONCTL = '/usr/sbin/zte-ponctl';
 const PONDCTL = '/usr/bin/zte-pondctl';
 const CALIB_STATE = '/var/run/zte-pon-calib.state';
 const MAX_L2_PON_BRIDGES = 4;
-const DEBUGFS_DIR = '/sys/kernel/debug/zx279133_pon';
+const DEBUGFS_DIR = '/sys/kernel/debug/zte-npu-v2-slota';
 const NPU_SDT_PARAM = '/sys/module/npu/parameters/pon_sdt_wan';
 
 let _tmp_seq = 0;
@@ -176,7 +176,7 @@ function get_capabilities() {
 	const chip = read_calib_chip();
 	let sym10g = !!(dt_dir && stat(`${dt_dir}/zte,symmetric-10g-bosa`));
 	if (!sym10g && length(chip)) {
-		if (substr(chip, 0, 7) == 'GN28L98' || substr(chip, 0, 7) == 'HN28L99' || substr(chip, 0, 6) == 'UX3362')
+		if (substr(chip, 0, 7) == 'GN28L96' || substr(chip, 0, 7) == 'GN28L98' || substr(chip, 0, 7) == 'HN28L99' || substr(chip, 0, 6) == 'UX3362')
 			sym10g = true;
 	}
 
@@ -884,7 +884,7 @@ function build_hw_regs() {
 	const pon_dev = get_pon_dev(c);
 	const pon_sysfs = `/sys/class/net/${pon_dev}/device`;
 
-	if (!stat(`${DEBUGFS_DIR}/hw_regs`) && !stat(`${DEBUGFS_DIR}/status`) && stat('/sys/kernel/debug')) {
+	if (!stat(`${DEBUGFS_DIR}/pon_hw_regs`) && !stat(`${DEBUGFS_DIR}/pon_status`) && stat('/sys/kernel/debug')) {
 		system('mountpoint -q /sys/kernel/debug 2>/dev/null || mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null');
 	}
 
@@ -963,7 +963,7 @@ function build_hw_regs() {
 
 	push(lines, '');
 	push(lines, '=== [4] ZX279133 PON / NPU Hardware Registers ===');
-	const regs = readfile(`${DEBUGFS_DIR}/hw_regs`) || readfile(`${pon_sysfs}/pon_status`);
+	const regs = readfile(`${DEBUGFS_DIR}/pon_hw_regs`) || readfile(`${pon_sysfs}/pon_status`);
 	if (regs) {
 		push(lines, replace(regs, /\n$/, ''));
 	} else if (access(PONCTL, 'x')) {

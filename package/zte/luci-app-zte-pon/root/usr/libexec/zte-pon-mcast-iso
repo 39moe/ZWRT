@@ -6,25 +6,17 @@
 # with mcast_vid) from forwarding to each other, without bridge port
 # isolation.
 #
-# BR_ISOLATED on any pon / pon.<vid> port makes the NPU L2 bridge discovery
-# reject the whole bridge (ZX279133_L2BR_REJ_PON_PORT_INVALID in
-# zx279133-offload-api.c; in /sys/kernel/debug/zx279133-l2br it shows as
-# "reject[..] dev=br-pon-<vid> .. reason=pon_port_invalid"), so the unicast
-# traffic of the bridge ran on the software bridge. Instead, a bridge-family
-# nftables table drops pon.<mvid> <-> pon.<vid> in the software bridge. Only
-# frames the CPU bridges are affected: the hardware L2 bridge forwards known unicast
-# between the unicast PON port and the LAN ports only, and the multicast
-# port does not learn (learning=0, unicast_flood=0).
+# BR_ISOLATED on any pon / pon.<vid> port prevents the NPU L2 bridge from
+# offloading the bridge, forcing unicast traffic onto the software bridge.
+# Instead, a bridge-family nftables table drops pon.<mvid> <-> pon.<vid> in the
+# software bridge. Only frames the CPU bridges are affected: the hardware L2
+# bridge forwards known unicast between the unicast PON port and the LAN ports
+# only, and the multicast port does not learn (learning=0, unicast_flood=0).
 #
 # The bridge filter chain and iifname/oifname are part of nf_tables itself
 # (CONFIG_NF_TABLES_BRIDGE); no extra kmod is needed. Should nft still fail,
 # it falls back to isolate=1 on both ports (safe, but the bridge then stays
 # in software) and says so in the log.
-#
-# Armed in hardware: in /sys/kernel/debug/zx279133-l2br the header line has
-# ppu_armed=1, a "slot[N] .. br=br-pon-<vid> pon=pon.<vid> mcast=pon.<mvid>"
-# line is there with fdb_hw close to fdb_sw (> 0), and there is no reject
-# line with dev=br-pon-<vid>.
 #
 # Usage: zte-pon-mcast-iso [sync]
 # Exit status: 0 hardware-friendly isolation (or nothing to do), 1 fallback.

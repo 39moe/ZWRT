@@ -5,16 +5,14 @@
 # IPTV bridge (br-iptv, mode ipoe_bridge with mcast_vlan, made by
 # zte-iptv-ctl) from forwarding to each other, without bridge port isolation.
 #
-# BR_ISOLATED on a pon / pon.<vid> port makes the NPU L2 bridge discovery
-# reject the whole bridge (ZX279133_L2BR_REJ_PON_PORT_INVALID in
-# zx279133-offload-api.c, "reject[..] dev=br-iptv .. reason=pon_port_invalid"
-# in /sys/kernel/debug/zx279133-l2br), so IPTV unicast and multicast both ran
-# on the software bridge. Instead, a bridge-family nftables table drops
-# <mcast port> <-> <unicast port> in the software bridge. Only frames the CPU
-# bridges are affected: the hardware L2 bridge forwards known unicast between
-# the unicast PON port and the LAN ports only, and the multicast port does not
-# learn (learning=0, unicast_flood=0, which is also how the kernel tells it is
-# the slot's mcast port).
+# BR_ISOLATED on a pon / pon.<vid> port prevents the NPU L2 bridge from
+# offloading the bridge, forcing IPTV unicast and multicast onto the software
+# bridge. Instead, a bridge-family nftables table drops <mcast port> <->
+# <unicast port> in the software bridge. Only frames the CPU bridges are
+# affected: the hardware L2 bridge forwards known unicast between the unicast
+# PON port and the LAN ports only, and the multicast port does not learn
+# (learning=0, unicast_flood=0, which is also how the kernel tells it is the
+# slot's mcast port).
 #
 # The bridge filter chain and iifname/oifname are part of nf_tables itself
 # (CONFIG_NF_TABLES_BRIDGE); no extra kmod is needed. Should nft still fail,

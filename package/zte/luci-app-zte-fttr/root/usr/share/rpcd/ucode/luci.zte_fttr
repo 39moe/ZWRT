@@ -165,7 +165,7 @@ const MGMT_MAX_LEASES = 256;
 const LEASE_MAX = 4096;
 const SLAVE_MAX_CANDIDATES = 8;
 /* FTTR FDB from the kernel (root-only debugfs): MACs learned behind each ONU */
-const FTTR_FDB_PATH = '/sys/kernel/debug/zx279133-fttr-fdb';
+const FTTR_FDB_PATH = '/sys/kernel/debug/zte-npu-v2-slota/fttr_fdb';
 /* The FDB has no periodic aging and only CPU-seen frames refresh an entry.
  * Fresh = the kernel's own ZX279133_FTTR_FDB_AGE (300 s); entries older
  * than the default 12 h DHCP lease time are dropped.

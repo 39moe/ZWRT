@@ -1,0 +1,322 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "NPU / CCI Frequency"
+msgstr "NPU / CCI 频率调节"
+
+msgid "ZTE ZX279133 NPU / CCI Frequency Control"
+msgstr "中兴 ZX279133 NPU / CCI / NPPT 频率调节"
+
+msgid "Adjust ZX279133 NPU (PPU 1x / SE·TM 1/2 / PVT 1/4), independent CCI bus mux (capped <= 800 MHz), and NPPT/WOE1 clocks. Ethernet SQM/SSCH, PLCR rate limits, and hardware watchdog automatically recalibrate on every change."
+msgstr "调节 ZX279133 的 NPU（PPU 1x / SE·TM 1/2 / PVT 1/4）、独立 CCI 总线（硬限 <= 800 MHz）与 NPPT/WOE1 频率。每次调频后，以太网 SQM/SSCH、PLCR 限速桶与硬件看门狗均自动重新校准。"
+
+msgid "NPU PPU (1x)"
+msgstr "NPU 主核 PPU (1x)"
+
+msgid "SE / PLCR / Eth TM (1/2)"
+msgstr "查表/限速/以太网 TM (1/2)"
+
+msgid "CCI Coherent Bus"
+msgstr "CCI 一致性总线"
+
+msgid "NPPT / WOE1 / PON USCH"
+msgstr "NPPT / WOE1 / PON 传输壳"
+
+msgid "SQM / PLCR Calibration"
+msgstr "SQM / PLCR 限速自动校准"
+
+msgid "SoC PVT Temp / CPU"
+msgstr "SoC 温度 / CPU 供电"
+
+msgid "Auto optimal safe"
+msgstr "自动最优安全档"
+
+msgid "Factory independent mux 7"
+msgstr "原厂独立通道 mux 7"
+
+msgid "Low-power independent mux 5"
+msgstr "低功耗独立通道 mux 5"
+
+msgid "Sync with NPU, mux 6"
+msgstr "与 NPU 同频 mux 6"
+
+msgid "Half NPU, mux 4"
+msgstr "NPU 半频 mux 4"
+
+msgid "Quick Verified Presets"
+msgstr "真机实测推荐预设"
+
+msgid "Stock (688 / 688 / 416)"
+msgstr "原厂默认 (688 / 688 / 416)"
+
+msgid "CCI+SEC Sweet Spot (800 / 800 / 500)"
+msgstr "CCI/SEC 甜点 (800 / 800 / 500)"
+
+msgid "High-Margin NPU (1000 / 500 / 500)"
+msgstr "高余量 NPU (1000 / 500 / 500)"
+
+msgid "Max Verified (1200 / 600 / 500)"
+msgstr "最强实测 (1200 / 600 / 500)"
+
+msgid "Independent Clock Controls"
+msgstr "独立频率调节"
+
+msgid "NPU PPU Frequency (pll_1376m)"
+msgstr "NPU PPU 主频 (pll_1376m)"
+
+msgid "Synchronously scales PPU (1x), SE/PLCR/Eth TM (1/2), and PVT (1/4). Verified up to 1200 MHz on SG350H silicon; 1250 MHz (2500 MHz VCO) is blocked in kernel."
+msgstr "同步等比缩放 PPU (1x)、SE/PLCR/以太网 TM (1/2) 与 PVT (1/4)。SG350H 实测最高稳过 1200 MHz；内核已屏蔽 1250 MHz (VCO 2500 MHz 停振线)。"
+
+msgid "CCI Bus Frequency (Independent Mux)"
+msgstr "CCI 总线频率（独立多路开关）"
+
+msgid "Independent TOPCRM mux. 500 MHz (mux 7) is completely decoupled from NPU. Options exceeding the 800 MHz safe ceiling (825 MHz physical wall) are automatically filtered out."
+msgstr "独立切换 TOPCRM 多路开关：500 MHz (mux 7) 与 NPU 完全解耦；超过 800 MHz 安全线（825 MHz 物理墙）的危险组合已自动隐藏。"
+
+msgid "NPPT / WOE1 / PON USCH Frequency"
+msgstr "NPPT / WOE1 / PON 传输壳频率"
+
+msgid "Decoupled from NPU core. Primarily benefits Wi-Fi WOE1 offload and 10G PON upstream USCH scheduling."
+msgstr "与 NPU 核心时钟完全解耦，主要服务于 Wi-Fi WOE1 硬件卸载与 10G PON 上行 USCH 调度。"
+
+msgid "Apply on Boot (Crash-Loop Protected)"
+msgstr "开机自动应用（防重启死循环保护）"
+
+msgid "Enable automatic apply after boot delay (s):"
+msgstr "开机延迟指定秒数后自动生效（秒）："
+
+msgid "Only persisted after clicking Confirm & Save. If a boot crashes during the 15s settle window, the init script automatically disables overclocking on the next boot."
+msgstr "仅在点击「确认保存」后才写入配置；若开机应用后 15 秒稳态窗口内发生异常重启，启动脚本将在下次开机自动关闭超频并回退原厂频率。"
+
+msgid "Test & Apply (20s Safe Confirm)"
+msgstr "应用并测试（20 秒安全确认）"
+
+msgid "Restore Factory Clocks"
+msgstr "恢复原厂默认频率"
+
+msgid "Confirm New Clock Frequencies"
+msgstr "确认新频率配置"
+
+msgid "New frequencies are live now. Please confirm within"
+msgstr "新频率已实时生效。请在"
+
+msgid "seconds, otherwise the router will automatically roll back to the previous clocks:"
+msgstr "秒内点击确认保存，超时或失联将自动回退至原频率："
+
+msgid "Rollback Now"
+msgstr "立即回退"
+
+msgid "Confirm & Save"
+msgstr "确认保存"
+
+msgid "Applying frequencies with 20s automatic rollback guard..."
+msgstr "正在热切频率并启动 20 秒自动回退保护..."
+
+msgid "Rolled back to previous clock settings."
+msgstr "已回退至之前的频率设置。"
+
+msgid "Clock configuration confirmed and saved. SQM/PLCR and WDT have been recalibrated automatically."
+msgstr "频率配置已确认并保存，SQM/PLCR 限速与硬件看门狗已自动完成校准。"
+
+msgid "Confirmation timed out; router automatically rolled back to previous clocks."
+msgstr "确认超时，路由器已自动回退至原频率。"
+
+msgid "Restored to factory stock clocks (NPU 688 MHz / CCI 688 MHz / NPPT 416 MHz) and disabled boot overclock."
+msgstr "已恢复原厂默认频率（NPU 688 / CCI 688 / NPPT 416 MHz）并关闭开机超频。"
+
+msgid "Note: Cortex-A53 CPU core voltage (vcc0v8_a53) is physically capped at 881 mV by the external PWM divider (0% duty), so CPU overclocking above 1.3 GHz is intentionally excluded here."
+msgstr "注：Cortex-A53 核心供电（vcc0v8_a53）受外围 PWM 分压电路物理限制封顶 881 mV（0% 占空比），故本页不提供超过 1.3 GHz 的 CPU 超频。"
+
+msgid "ZTE NPU / CCI Frequency"
+msgstr "中兴 NPU / CCI 频率调节"
+
+msgid "ZTE ZX279132 NPU / CCI Frequency Control"
+msgstr "中兴 ZX279132 NPU / CCI / NPPT 频率调节"
+
+msgid "Adjust ZX279132 NPU PPU (pll_2458m/2, 1000..1600 MHz), independent CCI bus mux (590..800 MHz = PPU/2), and NPPT/WOE1 clocks. Ethernet SQM/SSCH, PLCR rate limits, and hardware watchdog automatically recalibrate on every change."
+msgstr "调节 ZX279132 的 NPU 主核 PPU（pll_2458m/2，1000~1600 MHz）、独立 CCI 总线（590~800 MHz，即 PPU 半频）与 NPPT/WOE1 频率。每次调频后，以太网 SQM/SSCH、PLCR 限速桶与硬件看门狗均自动重新校准。"
+
+msgid "SE / PLCR / SYS"
+msgstr "查表/限速 / SYS 总线"
+
+msgid "Sync with pll_2458m/4, mux 3"
+msgstr "与 pll_2458m/4 同步 mux 3"
+
+msgid "Independent pll_lsp, mux 2"
+msgstr "独立 pll_lsp 通道 mux 2"
+
+msgid "Half CCI (VCO/8), mux 1"
+msgstr "半频 CCI (VCO/8) mux 1"
+
+msgid "Stock (1000 / 590 / 500)"
+msgstr "原厂默认 (1000 / 590 / 500)"
+
+msgid "Sweet Spot (1400 / 700 / 500)"
+msgstr "日常甜点 (1400 / 700 / 500)"
+
+msgid "High Perf (1500 / 750 / 500)"
+msgstr "高性能推荐 (1500 / 750 / 500)"
+
+msgid "Max Verified (1600 / 800 / 500)"
+msgstr "最强实测 (1600 / 800 / 500)"
+
+msgid "NPU PPU Frequency (pll_2458m)"
+msgstr "NPU PPU 主频 (pll_2458m)"
+
+msgid "Synchronously scales NPU PPU (VCO/2), CCI (VCO/4 = PPU/2), SE/PLCR (VCO/5), and SYS/TM (VCO/8). Verified stable up to 1600 MHz (CCI 800 MHz / VCO 3200 MHz); frequencies above 1600 MHz are blocked in kernel."
+msgstr "同步等比缩放 NPU PPU (VCO/2)、CCI (VCO/4 = PPU/2)、SE/PLCR 查表 (VCO/5) 与 SYS/TM (VCO/8)。实测最高稳过 1600 MHz（CCI 800 MHz / VCO 3200 MHz）；内核已屏蔽 1600 MHz 以上死机档位。"
+
+msgid "TOPCRM 2-bit mux: sync with pll_2458m/4 (mux 3, 590..800 MHz = PPU/2), independent 500 MHz (mux 2, pll_lsp), or half (mux 1, VCO/8)."
+msgstr "TOPCRM 二位多路开关：同步 pll_2458m/4 (mux 3，590~800 MHz = PPU/2)、独立 500 MHz (mux 2, pll_lsp) 或半频 (mux 1, VCO/8)。"
+
+msgid "ZX279132 defaults to 500 MHz (mux 7, pll_lsp). Switching updates PON USCH calibration automatically."
+msgstr "ZX279132 出厂默认 500 MHz (mux 7, pll_lsp)，切换后自动更新 PON USCH 限速基准。"
+
+msgid "Restored to factory stock clocks (NPU 1000 MHz / CCI 590 MHz / NPPT 500 MHz) and disabled boot overclock."
+msgstr "已恢复原厂默认频率（NPU 1000 / CCI 590 / NPPT 500 MHz）并关闭开机超频。"
+
+msgid "Note: ZX279132 core voltage is fixed at ~865 mV (no external PWM regulator). CPU frequency (up to 1.6 GHz) is managed separately under System -> CPU Freq."
+msgstr "注：ZX279132 核心电压固定约 865 mV（无外置 PWM 调压）。CPU 频率（最高 1.6 GHz）请在「系统 -> CPU 频率」页面独立管理。"
+
+msgid "Kernel OC sysfs interface (/sys/bus/platform/devices/10e10000.clock-controller/oc_status) is not present on this device or SoC."
+msgstr "当前设备或芯片未提供内核超频 sysfs 接口（/sys/bus/platform/devices/10e10000.clock-controller/oc_status）。"
+
+msgid "Failed to confirm configuration."
+msgstr "确认配置失败。"
+
+msgid "Frequency apply failed."
+msgstr "应用频率失败。"
+
+msgid "RPC failed (router may have rolled back or rebooted):"
+msgstr "RPC 调用失败（路由器可能已自动回退或重启）："
+
+msgid "Invalid NPU PPU frequency for this SoC:"
+msgstr "当前芯片不支持该 NPU PPU 频率："
+
+msgid "Invalid CCI mode for this SoC:"
+msgstr "当前芯片不支持该 CCI 模式："
+
+msgid "Invalid NPPT/WOE1 frequency for this SoC:"
+msgstr "当前芯片不支持该 NPPT/WOE1 频率："
+
+msgid "CCI sync mode (pll/2) is blocked above 800 MHz (ZX279133 CCI physical ceiling is 812.5 MHz)."
+msgstr "NPU 超过 800 MHz 时已禁止 CCI 同步模式（pll/2），因 ZX279133 的 CCI 物理上限为 812.5 MHz。"
+
+msgid "CCI half mode (pll/4) is only available at NPU >= 1000 MHz."
+msgstr "CCI 半频模式（pll/4）仅在 NPU >= 1000 MHz 时可用。"
+
+msgid "ZTE OC sysfs interface is not available on this device."
+msgstr "当前设备未启用 ZTE 超频 sysfs 接口。"
+
+msgid "Failed to arm automatic rollback timer."
+msgstr "启动自动回退保护定时器失败。"
+
+msgid "Kernel rejected frequency transition, error code:"
+msgstr "内核拒绝此次调频切换，错误码："
+
+msgid "Sync"
+msgstr "同步"
+
+msgid "Half"
+msgstr "半频"
+
+msgid "Independent 500M"
+msgstr "独立 500M"
+
+msgid "Auto"
+msgstr "自动"
+
+msgid "SQM ON"
+msgstr "SQM 已启用"
+
+msgid "SQM OFF"
+msgstr "SQM 未启用"
+
+msgid "fixed"
+msgstr "定压"
+
+msgid "max"
+msgstr "上限"
+
+msgid "NPU PPU"
+msgstr "NPU 主核 PPU"
+
+msgid "SE / PLCR"
+msgstr "查表/限速"
+
+msgid "SE / TM"
+msgstr "查表/TM"
+
+msgid "CCI Bus"
+msgstr "CCI 总线"
+
+msgid "NPPT / WOE1"
+msgstr "NPPT / WOE1"
+
+msgid "SQM / PLCR"
+msgstr "SQM / 限速"
+
+msgid "Temp"
+msgstr "温度"
+
+msgid "688 MHz (Factory stock · SE/TM 344 MHz)"
+msgstr "688 MHz (原厂默认 · SE/TM 344 MHz)"
+
+msgid "750 MHz (+9% · SE/TM 375 MHz)"
+msgstr "750 MHz (+9% · SE/TM 375 MHz)"
+
+msgid "800 MHz (+16% · CCI 800M sweet spot · SE/TM 400 MHz)"
+msgstr "800 MHz (+16% · 联超 CCI 800M 甜点 · SE/TM 400 MHz)"
+
+msgid "900 MHz (+31% · SE/TM 450 MHz)"
+msgstr "900 MHz (+31% · SE/TM 450 MHz)"
+
+msgid "1000 MHz (+45% · matches 132 stock high margin · SE/TM 500 MHz)"
+msgstr "1000 MHz (+45% · 追平 132 原厂高余量 · SE/TM 500 MHz)"
+
+msgid "1100 MHz (+60% · pairs with CCI 550M · SE/TM 550 MHz)"
+msgstr "1100 MHz (+60% · 可配 CCI 550M · SE/TM 550 MHz)"
+
+msgid "1200 MHz (+74% · max verified, pairs with CCI 600M · SE/TM 600 MHz)"
+msgstr "1200 MHz (+74% · 实测最强可配 CCI 600M · SE/TM 600 MHz)"
+
+msgid "416 MHz (Factory stock · pll_fpp/6)"
+msgstr "416 MHz (原厂默认 · pll_fpp/6)"
+
+msgid "500 MHz (Recommended for Wi-Fi WOE / PON USCH · built-in clk500m)"
+msgstr "500 MHz (推荐 Wi-Fi WOE / PON USCH · 内置 clk500m)"
+
+msgid "625 MHz (+50% · pll_fpp/4)"
+msgstr "625 MHz (+50% · pll_fpp/4)"
+
+msgid "1000 MHz (Factory stock · independent pll_lsp/2 · CCI 590/614 MHz · SE 472/492 MHz)"
+msgstr "1000 MHz (原厂默认 · 独立 pll_lsp/2 · CCI 590/614 MHz · 查表 472/492 MHz)"
+
+msgid "1180 MHz (+18% · sync pll_2458m/2 · CCI 590 MHz · SE 472 MHz)"
+msgstr "1180 MHz (+18% · 切入 pll_2458m/2 同步 · CCI 590 MHz · 查表 472 MHz)"
+
+msgid "1229 MHz (+23% · G7615 stock VCO · CCI 614 MHz · SE 492 MHz)"
+msgstr "1229 MHz (+23% · 对齐 G7615 出厂 VCO · CCI 614 MHz · 查表 492 MHz)"
+
+msgid "1300 MHz (+30% · mild stable · CCI 650 MHz · SE 520 MHz)"
+msgstr "1300 MHz (+30% · 轻度稳态 · CCI 650 MHz · 查表 520 MHz)"
+
+msgid "1400 MHz (+40% · daily sweet spot · CCI 700 MHz · SE 560 MHz)"
+msgstr "1400 MHz (+40% · 日常甜点 · CCI 700 MHz · 查表 560 MHz)"
+
+msgid "1500 MHz (+50% · high performance · CCI 750 MHz · SE 600 MHz)"
+msgstr "1500 MHz (+50% · 高性能推荐 · CCI 750 MHz · 查表 600 MHz)"
+
+msgid "1600 MHz (+60% · max verified stable · CCI 800 MHz · SE 640 MHz)"
+msgstr "1600 MHz (+60% · 实测最高稳态 · CCI 800 MHz · 查表 640 MHz)"
+
+msgid "500 MHz (Factory stock · independent pll_lsp/4 mux 7)"
+msgstr "500 MHz (原厂默认 · pll_lsp/4 独立通道 mux 7)"
+
+msgid "PLL/8 sync (295~400 MHz · linked to pll_2458m mux 6)"
+msgstr "PLL/8 同步 (295~400 MHz · 随 pll_2458m 联动 mux 6)"
+
+msgid "250 MHz (Low-power independent mux 5)"
+msgstr "250 MHz (节能独立通道 mux 5)"

@@ -238,14 +238,14 @@ int zc_npu_ctl_open(bool writable)
 		return 1000;
 #ifdef ZTE_CORE_UNIT_TEST
 	{
-		const char *dev_env = getenv("ZTE_NPU_CTL_DEV");
+		const char *dev_env = getenv("ZTE_NPU_V2_DEV");
 		if (dev_env && *dev_env) {
 			int mfd = open(dev_env, (writable ? O_RDWR : O_RDONLY) | O_CLOEXEC);
 			return mfd < 0 ? -errno : mfd;
 		}
 	}
 #endif
-	dev_path = zc_rel_path(ZTE_NPU_CTL_DEV_DEFAULT, path_buf, sizeof(path_buf));
+	dev_path = zc_rel_path(ZTE_NPU_V2_DEV_PATH, path_buf, sizeof(path_buf));
 	int fd = open(dev_path, (writable ? O_RDWR : O_RDONLY) | O_CLOEXEC);
 	return fd < 0 ? -errno : fd;
 }
@@ -331,13 +331,13 @@ int zc_npu_sqm_cmd(const char *cmd_text, size_t cmd_len)
 
 		struct zte_npu_sqm_cmd_req req;
 		memset(&req, 0, sizeof(req));
-		req.version = ZTE_NPU_CTL_VERSION;
+		req.version = ZTE_NPU_V2_UAPI_VERSION;
 		req.flags = 0U;
 		req.len = (uint32_t)chunk;
 		req.reserved = 0U;
 		req.buf_ptr = (uint64_t)(uintptr_t)(cmd_text + pos);
 
-		rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_SQM_CMD, &req);
+		rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_V2_IOC_SQM_CMD, &req);
 		if (rc < 0)
 			break;
 		pos += chunk;

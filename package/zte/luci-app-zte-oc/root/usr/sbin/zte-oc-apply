@@ -1,0 +1,149 @@
+#!/bin/sh
+# Safe ZX279133 / ZX279132 NPU / CCI / NPPT frequency helper with rollback timer
+
+SYSFS="/sys/bus/platform/devices/10e10000.clock-controller"
+META="/tmp/run/zte-oc-rollback.meta"
+PIDF="/tmp/run/zte-oc-rollback.pid"
+
+read_soc_defaults() {
+	SOC="zx279133"
+	STOCK_NPU="688"
+	STOCK_CCI="auto"
+	STOCK_NPPT="416"
+	[ -r "$SYSFS/oc_status" ] || return 1
+	local line tok
+	line="$(cat "$SYSFS/oc_status" 2>/dev/null)"
+	for tok in $line; do
+		case "$tok" in
+			soc=*) SOC="${tok#soc=}" ;;
+		esac
+	done
+	if [ "$SOC" = "zx279132" ]; then
+		STOCK_NPU="1000"
+		STOCK_NPPT="500"
+	fi
+	return 0
+}
+
+valid_npu() {
+	if [ "$SOC" = "zx279132" ]; then
+		case "$1" in
+			1000|1180|1229|1300|1400|1500|1600) return 0 ;;
+			*) return 1 ;;
+		esac
+	fi
+	case "$1" in
+		688|750|800|900|1000|1100|1200) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+valid_cci() {
+	if [ "$SOC" = "zx279132" ]; then
+		case "$1" in
+			auto|sync|500|half) return 0 ;;
+			*) return 1 ;;
+		esac
+	fi
+	case "$1" in
+		auto|500|400|sync|half) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+valid_nppt() {
+	if [ "$SOC" = "zx279132" ]; then
+		case "$1" in
+			500|308|250) return 0 ;;
+			*) return 1 ;;
+		esac
+	fi
+	case "$1" in
+		416|500|625) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+apply_clocks() {
+	local npu="$1" cci="$2" nppt="$3"
+	read_soc_defaults || return 19
+	valid_npu "$npu" || return 22
+	valid_cci "$cci" || return 22
+	valid_nppt "$nppt" || return 22
+
+	if [ "$SOC" != "zx279132" ]; then
+		if [ "$cci" = "sync" ] && [ "$npu" -gt 800 ]; then
+			return 22
+		fi
+		if [ "$cci" = "half" ] && [ "$npu" -lt 1000 ]; then
+			return 22
+		fi
+	fi
+
+	printf '%s\n' "$npu" > "$SYSFS/npu_freq_mhz" || return $?
+	printf '%s\n' "$cci" > "$SYSFS/cci_mode" || return $?
+	printf '%s\n' "$nppt" > "$SYSFS/nppt_freq_mhz" || return $?
+	return 0
+}
+
+cancel_timer() {
+	if [ -f "$PIDF" ]; then
+		local pid
+		pid="$(cat "$PIDF" 2>/dev/null)"
+		[ -n "$pid" ] && kill "$pid" 2>/dev/null
+		rm -f "$PIDF"
+	fi
+	rm -f "$META"
+}
+
+case "$1" in
+	apply)
+		apply_clocks "$2" "$3" "$4"
+		;;
+	arm-rollback)
+		# arm-rollback <timeout_sec> <prev_npu> <prev_cci> <prev_nppt>
+		read_soc_defaults || true
+		timeout="${2:-20}"
+		prev_npu="${3:-$STOCK_NPU}"
+		prev_cci="${4:-$STOCK_CCI}"
+		prev_nppt="${5:-$STOCK_NPPT}"
+		mkdir -p /tmp/run
+		cancel_timer
+		now="$(date +%s)"
+		exp=$((now + timeout))
+		cat > "$META" <<EOF
+expires=$exp
+prev_npu=$prev_npu
+prev_cci=$prev_cci
+prev_nppt=$prev_nppt
+EOF
+		(
+			sleep "$timeout"
+			if [ -f "$META" ]; then
+				logger -t zte-oc "Confirm timeout (${timeout}s); rolling back to NPU=${prev_npu} CCI=${prev_cci} NPPT=${prev_nppt}"
+				/usr/sbin/zte-oc-apply apply "$prev_npu" "$prev_cci" "$prev_nppt" >/dev/null 2>&1 || \
+					/usr/sbin/zte-oc-apply rollback stock >/dev/null 2>&1
+				rm -f "$META" "$PIDF"
+			fi
+		) >/dev/null 2>&1 &
+		echo "$!" > "$PIDF"
+		;;
+	cancel-rollback)
+		cancel_timer
+		;;
+	rollback)
+		read_soc_defaults || true
+		prev_npu="$STOCK_NPU"
+		prev_cci="$STOCK_CCI"
+		prev_nppt="$STOCK_NPPT"
+		if [ "$2" != "stock" ] && [ -f "$META" ]; then
+			. "$META"
+		fi
+		cancel_timer
+		apply_clocks "$prev_npu" "$prev_cci" "$prev_nppt"
+		;;
+	*)
+		echo "Usage: $0 {apply <npu> <cci> <nppt>|arm-rollback <sec> <npu> <cci> <nppt>|cancel-rollback|rollback [stock]}" >&2
+		exit 2
+		;;
+esac

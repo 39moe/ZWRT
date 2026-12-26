@@ -4,7 +4,7 @@
 
 set -eu
 
-DEBUGFS_DIR="${ZTE_PON_DEBUGFS_DIR:-/sys/kernel/debug/zx279133_pon}"
+DEBUGFS_DIR="${ZTE_PON_DEBUGFS_DIR:-/sys/kernel/debug/zte-npu-v2-slota}"
 find_pon_netdev() {
 	local p
 	for p in /sys/bus/platform/drivers/zx279133-pon/*/net/*; do
@@ -17,7 +17,7 @@ PON_SYSFS="/sys/class/net/${PON_DEV}/device"
 NPU_SDT_PARAM="/sys/module/npu/parameters/pon_sdt_wan"
 
 ensure_debugfs() {
-	if [ ! -e "$DEBUGFS_DIR/status" ] && [ -d /sys/kernel/debug ]; then
+	if [ ! -e "$DEBUGFS_DIR/pon_status" ] && [ -d /sys/kernel/debug ]; then
 		mountpoint -q /sys/kernel/debug 2>/dev/null || \
 			mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null || true
 	fi
@@ -94,8 +94,8 @@ cmd_summary() {
 
 cmd_regs() {
 	ensure_debugfs
-	if [ -r "$DEBUGFS_DIR/hw_regs" ]; then
-		cat "$DEBUGFS_DIR/hw_regs"
+	if [ -r "$DEBUGFS_DIR/pon_hw_regs" ]; then
+		cat "$DEBUGFS_DIR/pon_hw_regs"
 	elif [ -r "$PON_SYSFS/pon_status" ]; then
 		cat "$PON_SYSFS/pon_status"
 	else

@@ -59,7 +59,7 @@ static bool parse_queue_or_port(const char *s, uint8_t *q_out)
 	uint32_t q;
 
 	if (!s || !*s || strcmp(s, "port") == 0) {
-		*q_out = 8U;
+		*q_out = 0xffU;
 		return true;
 	}
 	if (!parse_u32_strict(s, &q) || q > 7U)
@@ -92,8 +92,8 @@ static int cmd_status(void)
 
 	if (!st)
 		return 1;
-	st->version = ZTE_NPU_CTL_VERSION;
-	rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_GET_QOS_STATUS, st, false);
+	st->version = ZTE_NPU_V2_UAPI_VERSION;
+	rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_GET_QOS_STATUS, st, false);
 	if (rc < 0) {
 		fprintf(stderr, "npu-qos: status query failed: %s\n", strerror(-rc));
 		free(st);
@@ -205,11 +205,11 @@ static int cmd_flags(int argc, char **argv)
 		struct zte_npu_qos_op_req req;
 
 		memset(&req, 0, sizeof(req));
-		req.version = ZTE_NPU_CTL_VERSION;
+		req.version = ZTE_NPU_V2_UAPI_VERSION;
 		req.op = ZTE_NPU_QOS_OP_SET_FLAGS;
 		req.flags_mask = mask;
 		req.flags_val = val;
-		rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &req, true);
+		rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &req, true);
 		if (rc < 0) {
 			fprintf(stderr, "npu-qos: flags update failed: %s\n",
 				strerror(-rc));
@@ -220,8 +220,8 @@ static int cmd_flags(int argc, char **argv)
 	st = calloc(1, sizeof(*st));
 	if (!st)
 		return 1;
-	st->version = ZTE_NPU_CTL_VERSION;
-	rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_GET_QOS_STATUS, st, false);
+	st->version = ZTE_NPU_V2_UAPI_VERSION;
+	rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_GET_QOS_STATUS, st, false);
 	if (rc < 0) {
 		fprintf(stderr, "npu-qos: flags query failed: %s\n",
 			strerror(-rc));
@@ -272,11 +272,11 @@ int npu_qos_main(int argc, char **argv)
 		return cmd_flags(argc, argv);
 
 	memset(&req, 0, sizeof(req));
-	req.version = ZTE_NPU_CTL_VERSION;
+	req.version = ZTE_NPU_V2_UAPI_VERSION;
 
 	if (!strcmp(cmd, "set")) {
 		uint32_t rate = 0, cap = 0;
-		uint8_t queue = 8U;
+		uint8_t queue = 0xffU;
 
 		if (argc < 4 || argc > 6 || !valid_ifname(argv[2])) {
 			npu_qos_usage(stderr);
@@ -304,7 +304,7 @@ int npu_qos_main(int argc, char **argv)
 		req.rate_kbps = rate;
 		req.cap_raw = cap;
 	} else if (!strcmp(cmd, "clear")) {
-		uint8_t queue = 8U;
+		uint8_t queue = 0xffU;
 
 		if (argc < 3 || argc > 4 || !valid_ifname(argv[2])) {
 			npu_qos_usage(stderr);
@@ -362,7 +362,7 @@ int npu_qos_main(int argc, char **argv)
 		return 2;
 	}
 
-	rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &req, true);
+	rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &req, true);
 	if (rc < 0) {
 		fprintf(stderr, "npu-qos: %s failed: %s\n", cmd, strerror(-rc));
 		return 1;

@@ -14,7 +14,7 @@ define Package/zte-core
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=ZWRT ZX279133/ZX279132 SDK, PPU Self-Test & Compat Shim
-  DEPENDS:=@TARGET_zte_zx279133 +zte-client-limits +zte-wan-ports
+  DEPENDS:=@TARGET_zte +zte-client-limits +zte-wan-ports
 endef
 
 define Package/zte-core/description
@@ -26,19 +26,19 @@ define Package/zte-client-limits
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=ZWRT ZX279133/ZX279132 Per-Client Hardware Rate Limiter CLI
-  DEPENDS:=@TARGET_zte_zx279133 +kmod-zte-fnoffload
+  DEPENDS:=@TARGET_zte +kmod-zte-npu-native
 endef
 
 define Package/zte-client-limits/description
   Standalone zero-libm native C11 hardware per-MAC rate limiter control tool
-  (/usr/sbin/zte-client-limits) over /dev/zx279133-ctl.
+  (/usr/sbin/zte-client-limits) over /dev/zte-npu-v2.
 endef
 
 define Package/zte-wan-ports
   SECTION:=net
   CATEGORY:=Network
   TITLE:=ZWRT ZX279133/ZX279132 WAN/LAN Hardware Port Role Synchronizer
-  DEPENDS:=@TARGET_zte_zx279133 +kmod-zte-npu
+  DEPENDS:=@TARGET_zte +kmod-zte-npu-native
 endef
 
 define Package/zte-wan-ports/description
@@ -51,8 +51,7 @@ TARGET_CPPFLAGS += -I$(PKG_BUILD_DIR)/include
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)/include/linux
 	$(CP) ./src/* $(PKG_BUILD_DIR)/
-	$(CP) $(LINUX_DIR)/include/uapi/linux/zte_npu_ctl.h $(PKG_BUILD_DIR)/include/linux/zte_npu_ctl.h
-	$(CP) $(LINUX_DIR)/include/uapi/linux/zte_pon.h $(PKG_BUILD_DIR)/include/linux/zte_pon.h
+	$(CP) $(LINUX_DIR)/include/uapi/linux/zte_flow_audit.h $(PKG_BUILD_DIR)/include/linux/zte_flow_audit.h
 endef
 
 define Build/Compile
@@ -68,8 +67,7 @@ endef
 define Build/InstallDev
 	$(INSTALL_DIR) $(1)/usr/include/linux $(1)/usr/lib
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/zte_core.h $(1)/usr/include/zte_core.h
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/include/linux/zte_npu_ctl.h $(1)/usr/include/linux/zte_npu_ctl.h
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/include/linux/zte_pon.h $(1)/usr/include/linux/zte_pon.h
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/include/linux/zte_flow_audit.h $(1)/usr/include/linux/zte_flow_audit.h
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/libztecore.a $(1)/usr/lib/libztecore.a
 endef
 

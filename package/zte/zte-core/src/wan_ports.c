@@ -105,7 +105,8 @@ static bool detect_dsa_topology(void)
 			/* Exclude bare eth master itself which has dsa_ptr */
 			char drv[64];
 			if (!read_driver_basename(de->d_name, drv, sizeof(drv)) ||
-			    strcmp(drv, "zx279133-eth") != 0) {
+			    (strcmp(drv, "zx279133-eth") != 0 &&
+			     strncmp(drv, "zte-npu-native", 14) != 0)) {
 				is_dsa = true;
 				break;
 			}
@@ -425,10 +426,11 @@ static bool is_eligible_wan_port(const char *ifname, bool is_dsa)
 	if (strcmp(drv, "zx279133-lan-conduit") == 0 || path_exists_rel(dsa_p))
 		return false;
 
-	if (strcmp(drv, "zx279133-pon") == 0 ||
+	if ((strncmp(drv, "zte-npu-native", 14) == 0 &&
+	     strcmp(ifname, "nnp-tap0") != 0) ||
+	    strcmp(drv, "zx279133-pon") == 0 ||
 	    strcmp(drv, "zx279133-eth") == 0 ||
-	    strcmp(drv, "zx279133-ge") == 0 ||
-	    strcmp(drv, "zx279133-sg351-ge") == 0)
+	    strcmp(drv, "zx279133-ge") == 0)
 		return true;
 
 	if (is_usb_wan_netdev(ifname, drv) && usb_wan_npu_supported(is_dsa))
@@ -470,7 +472,8 @@ static bool is_pon_port_name(const char *ifname)
 	if (!ifname || !*ifname)
 		return false;
 	if (read_driver_basename(ifname, drv, sizeof(drv)) &&
-	    strcmp(drv, "zx279133-pon") == 0)
+	    (strcmp(drv, "zx279133-pon") == 0 ||
+	     (strcmp(ifname, "pon") == 0 && strncmp(drv, "zte-npu-native", 14) == 0)))
 		return true;
 	return strcmp(ifname, "pon") == 0 &&
 	       (path_exists_rel("/proc/device-tree/soc/pon@17000000") ||
@@ -902,7 +905,7 @@ void zc_collect_wan_phys_ports(struct zte_npu_wan_ports_req *req_out)
 	bool have_net_doc = false;
 
 	memset(req_out, 0, sizeof(*req_out));
-	req_out->version = ZTE_NPU_CTL_VERSION;
+	req_out->version = ZTE_NPU_V2_UAPI_VERSION;
 	req_out->op = ZTE_NPU_WAN_OP_SYNC;
 
 	if (zc_uci_load("/etc/config/firewall", &fw_doc) == 0) {
@@ -1029,9 +1032,9 @@ int zx279133_wan_ports_main(int argc, char **argv)
 
 	if (argc >= 2 && strcmp(argv[1], "--status") == 0) {
 		zc_collect_wan_phys_ports(&req);
-		req.version = ZTE_NPU_CTL_VERSION;
+		req.version = ZTE_NPU_V2_UAPI_VERSION;
 		req.op = ZTE_NPU_WAN_OP_GET;
-		rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_SYNC_WAN_PORTS, &req, false);
+		rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_SYNC_WAN_PORTS, &req, false);
 		if (rc < 0) {
 			fprintf(stderr, "zx279133-wan-ports: status failed: %s\n",
 				strerror(-rc));
@@ -1051,7 +1054,7 @@ int zx279133_wan_ports_main(int argc, char **argv)
 	{
 		int fd = zc_npu_ctl_open(true);
 		if (fd < 0) {
-			/* Tolerate early boot when kmod-zte-fnoffload is not yet loaded */
+			/* Tolerate early boot when kmod-zte-npu-native is not yet loaded */
 			if (fd == -ENOENT || fd == -ENODEV || fd == -ENXIO)
 				return 0;
 			openlog("zx279133-wan-ports", LOG_PID, LOG_DAEMON);
@@ -1061,7 +1064,7 @@ int zx279133_wan_ports_main(int argc, char **argv)
 				strerror(-fd));
 			return 1;
 		}
-		rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_SYNC_WAN_PORTS, &req);
+		rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_V2_IOC_SYNC_WAN_PORTS, &req);
 		if (rc == -EBUSY && req.count > 0 && !zc_root_prefix()[0]) {
 			for (int wait_i = 0; wait_i < 10; wait_i++) {
 				bool any_busy = false;
@@ -1079,14 +1082,14 @@ int zx279133_wan_ports_main(int argc, char **argv)
 					break;
 				usleep(20000);
 			}
-			rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_SYNC_WAN_PORTS, &req);
+			rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_V2_IOC_SYNC_WAN_PORTS, &req);
 		}
 		if (rc == -EBUSY && req.count > 0) {
 			struct zte_npu_wan_ports_req retry_req;
 			uint32_t kept = 0;
 
 			memset(&retry_req, 0, sizeof(retry_req));
-			retry_req.version = ZTE_NPU_CTL_VERSION;
+			retry_req.version = ZTE_NPU_V2_UAPI_VERSION;
 			retry_req.op = ZTE_NPU_WAN_OP_SYNC;
 			for (uint32_t i = 0; i < req.count && i < ZTE_NPU_WAN_MAX_PORTS; i++) {
 				if (!is_pon_port_name(req.ifnames[i]) &&
@@ -1106,7 +1109,7 @@ int zx279133_wan_ports_main(int argc, char **argv)
 			if (kept < req.count) {
 				retry_req.count = kept;
 				req = retry_req;
-				rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_SYNC_WAN_PORTS, &req);
+				rc = zc_npu_ctl_ioctl(fd, ZTE_NPU_V2_IOC_SYNC_WAN_PORTS, &req);
 			}
 		}
 		zc_npu_ctl_close(fd);
