@@ -10,6 +10,7 @@ if [ "${INTERFACE:-}" = "lan" ]; then
 		ifup|ifupdate)
 			[ "$(uci -q get zte_iptv.main.enabled 2>/dev/null)" = "1" ] || exit 0
 			[ "$(uci -q get zte_iptv.main.mode 2>/dev/null)" = "ipoe_bridge_hybrid" ] || exit 0
+			[ ! -e /var/run/zte-iptv/hybrid-applying ] || exit 0
 			( sleep 1; /usr/sbin/zte-iptv-ctl hybrid-sync >/dev/null 2>&1 ) &
 			;;
 	esac

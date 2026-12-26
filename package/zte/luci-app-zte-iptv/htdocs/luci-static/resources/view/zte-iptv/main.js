@@ -41,10 +41,14 @@ function execIptvCtl(subcmd) {
 		var err = (res && typeof res.stderr === 'string') ? res.stderr.trim() : '';
 		var parsed = parseJsonSafe(out, null);
 
-		if (parsed && parsed.ok === false)
-			throw new Error(parsed.error || err || ('zte-iptv-ctl ' + subcmd + ' 执行失败'));
+		if (parsed && parsed.ok === false) {
+			// Translate the stable message before inserting device names or IDs.
+			if (parsed.msgid)
+				throw new Error(_(parsed.msgid).format(parsed.argument));
+			throw new Error(parsed.error ? _(parsed.error) : err || _('Command failed: %s').format(subcmd));
+		}
 		if (code !== 0)
-			throw new Error((parsed && parsed.error) || err || out.trim() || ('zte-iptv-ctl 退出码 ' + code));
+			throw new Error((parsed && parsed.error) || err || out.trim() || _('zte-iptv-ctl exited with code %d.').format(code));
 
 		return parsed || { ok: true, raw: out };
 	});
@@ -237,16 +241,16 @@ function makeVlanValidator(viewInst, allowEmpty) {
 	return function(section_id, value) {
 		var s = String(value == null ? '' : value).trim();
 		if (!s)
-			return allowEmpty ? true : _('请输入有效的 VLAN ID (1–4094)');
+			return allowEmpty ? true : _('Enter a valid VLAN ID (1–4094).');
 		if (!/^\d+$/.test(s))
-			return _('VLAN ID 必须是 1 到 4094 之间的整数');
+			return _('The VLAN ID must be an integer between 1 and 4094.');
 		var vid = Number(s);
 		if (vid < 1 || vid > 4094)
-			return _('VLAN ID 必须在 1 到 4094 之间');
+			return _('The VLAN ID must be between 1 and 4094.');
 		var reserved = (viewInst && viewInst.statusData && Array.isArray(viewInst.statusData.reserved_vids))
 			? viewInst.statusData.reserved_vids : [];
 		if (reserved.indexOf(vid) !== -1)
-			return _('VLAN %d 为内置交换机硬件传输保留通道（保留 VID：%s），请改用其他 VLAN ID').format(vid, reserved.join(', '));
+			return _('VLAN %d is reserved by the internal switch (reserved IDs: %s). Choose another VLAN ID.').format(vid, reserved.join(', '));
 		return true;
 	};
 }
@@ -622,7 +626,8 @@ return view.extend({
 			uci.load('zte_iptv'),
 			uci.load('zte_omcproxy').catch(function() { return null; }),
 			uci.load('zte_msd').catch(function() { return null; }),
-			this.fetchStatus()
+			this.fetchStatus(),
+			uci.load('network')
 		]).then(function(res) {
 			if (!uci.get('zte_iptv', 'main'))
 				uci.add('zte_iptv', 'iptv', 'main');
@@ -1202,6 +1207,22 @@ return view.extend({
 			]);
 		}
 
+		var extraRows = uci.sections('zte_msd', 'extra').map(function(line) {
+			var device = line.access === 'vlan' ? line.parent + '.' + line.vid :
+				line.access === 'physical' ? line.parent : line.mcast_iface;
+			var info = (msd.extra || {})[line.port];
+			var enabled = msd.enabled && line.enabled === '1';
+			var state = !enabled ? _('Disabled') : !info ? _('Not running') :
+				_('Running · Clients: %d · %s Mbps').format(info.active_clients || 0,
+					((info.total_kbps || 0) / 1000).toFixed(2));
+			return E('tr', {}, [
+				E('td', {}, document.createTextNode(line.label || device || '-')),
+				E('td', {}, document.createTextNode(device || '-')),
+				E('td', {}, ':' + (line.port || '-')),
+				E('td', {}, state)
+			]);
+		});
+
 		var mcastIf = d.mcast_iface || 'any';
 		var igmpIf = d.igmp_iface || mcastIf;
 		var ucastIf = d.ucast_iface || 'any';
@@ -1265,7 +1286,14 @@ return view.extend({
 						_('同频道多终端共享单个环形缓冲区，自动剥离 12B RTP 头输出纯净 MPEG-TS'))
 				])
 			]),
-			chTable
+			chTable,
+			extraRows.length ? E('table', { 'class': 'ziptv-mini-table' }, [
+				E('thead', {}, E('tr', {}, [
+					E('th', {}, _('Additional network')), E('th', {}, _('Multicast interface')),
+					E('th', {}, _('Port')), E('th', {}, _('Status'))
+				])),
+				E('tbody', {}, extraRows)
+			]) : ''
 		]);
 	},
 
@@ -1531,8 +1559,8 @@ return view.extend({
 			self.busyAction = false;
 			syncUiChangesIndicator();
 			self.refreshStatus(false).catch(function() {});
-			var msg = (err && err.message) ? err.message : String(err || _('请检查标红字段'));
-			ui.addNotification(null, E('p', _('应用失败：%s').format(msg)), 'warning');
+			var msg = (err && err.message) ? err.message : String(err || _('Check the highlighted fields.'));
+			ui.addNotification(null, E('p', _('Failed to apply changes: %s').format(msg)), 'warning');
 		});
 	},
 
@@ -1604,7 +1632,7 @@ return view.extend({
 			ui.hideModal();
 			self.busyAction = false;
 			syncUiChangesIndicator();
-			ui.addNotification(null, E('p', _('操作失败：%s').format(err && err.message ? err.message : String(err))), 'error');
+			ui.addNotification(null, E('p', _('Operation failed: %s').format(err && err.message ? err.message : String(err))), 'error');
 		});
 	},
 
@@ -2060,7 +2088,7 @@ return view.extend({
 		return m;
 	},
 
-	buildMsdMap: function() {
+	buildMsdMap: function(st) {
 		var self = this;
 		var m = new form.Map('zte_msd', null, null);
 		var s = m.section(form.NamedSection, 'main', 'msd', _('单播转换双擎参数配置 (zte-iptv-msd)'));
@@ -2196,6 +2224,143 @@ return view.extend({
 		o = s.taboption('fcc_rtsp', form.Value, 'token', _('HTTP 播放鉴权密钥（可选）'),
 			_('设置后访问播放与监控路径需附带鉴权参数，防止外网扫端口盗刷带宽。'));
 		o.placeholder = _('留空表示局域网免密播放');
+
+		var extra = m.section(form.TypedSection, 'extra', _('Additional multicast networks'),
+			_('These receivers follow the main service switch and listen only on the LAN IPv4 address. Configure isolation and multicast rules yourself for existing interfaces. For dedicated ports and VLANs, applying changes creates the required interfaces and firewall rules or removes them when you disable or delete a receiver. Additional receivers do not support FCC or RTSP.'));
+		extra.anonymous = true;
+		extra.addremove = true;
+		extra.addbtntitle = _('Add network');
+
+		o = extra.option(form.Flag, 'enabled', _('Enable'));
+		o.default = '0';
+		o.rmempty = false;
+		o = extra.option(form.Value, 'label', _('Network name'));
+		o.placeholder = _('Optional');
+
+		var mode = extra.option(form.ListValue, 'access', _('Access mode'));
+		mode.value('existing', _('Existing network interface'));
+		mode.value('physical', _('Dedicated Ethernet port (untagged)'));
+		mode.value('vlan', _('802.1Q VLAN'));
+		mode.default = 'existing';
+		mode.rmempty = false;
+
+		var parent = extra.option(form.Value, 'parent', _('Parent interface'),
+			_('Enter an Ethernet device that is not part of a bridge. To share a broadband port, select VLAN and make sure the upstream device passes the VLAN tag.'));
+		parent.depends('access', 'physical');
+		parent.depends('access', 'vlan');
+		parent.rmempty = false;
+		parent.placeholder = 'lan4';
+		var bridged = Object.create(null);
+		function markPorts(ports) {
+			L.toArray(ports).forEach(function(port) {
+				bridged[port.split(':')[0]] = true;
+			});
+		}
+		markPorts(st && st.br_lan && st.br_lan.current_ports);
+		markPorts(st && st.br_iptv && st.br_iptv.ports);
+		uci.sections('network', 'device').forEach(function(dev) {
+			if (dev.type === 'bridge')
+				markPorts(dev.ports);
+		});
+		parent.validate = function(id, value) {
+			if (bridged[value])
+				return _('Remove the interface from its bridge first.');
+			return /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,14}$/.test(value) || _('Enter a valid parent interface name.');
+		};
+		var devices = (st && st.wan_candidates || []).slice();
+		(st && st.br_lan && st.br_lan.all_ports || []).forEach(function(p) {
+			devices.push(p.name);
+		});
+		uci.sections('network', 'interface').forEach(function(net) {
+			if (net.device)
+				devices.push(net.device.split('.')[0]);
+		});
+		devices.forEach(function(dev, i) {
+			if (dev && !bridged[dev] && devices.indexOf(dev) === i && !/^(lo$|br-|@)/.test(dev))
+				parent.value(dev, dev);
+		});
+
+		var checkVid = makeVlanValidator(this, false);
+		o = extra.option(form.Value, 'vid', _('VLAN ID'));
+		o.depends('access', 'vlan');
+		o.rmempty = false;
+		o.validate = function(id, value) {
+			var valid = checkVid(id, value);
+			if (valid !== true)
+				return valid;
+			if (value.charAt(0) === '0')
+				return _('The VLAN ID cannot start with zero.');
+			var dev = extra.formvalue(id, 'parent');
+			if (extra.formvalue(id, 'enabled') === '1' && extra.cfgsections().some(function(other) {
+				return other !== id && extra.formvalue(other, 'enabled') === '1' &&
+					extra.formvalue(other, 'access') === 'vlan' &&
+					extra.formvalue(other, 'parent') === dev && extra.formvalue(other, 'vid') === value;
+			}))
+				return _('Each VLAN on the same parent interface must have a unique ID.');
+			return true;
+		};
+		o = extra.option(form.ListValue, 'pcp', _('VLAN priority (802.1p)'));
+		o.depends('access', 'vlan');
+		for (var prio = 0; prio <= 7; prio++)
+			o.value(String(prio));
+		o.default = '0';
+
+		o = extra.option(form.ListValue, 'proto', _('Address assignment'));
+		o.depends('access', 'physical');
+		o.depends('access', 'vlan');
+		o.value('dhcp', _('DHCP (ignore default route and DNS)'));
+		o.value('static', _('Static IPv4'));
+		o.value('none', _('Unmanaged'));
+		o.default = 'dhcp';
+		o.rmempty = false;
+		o = extra.option(form.Value, 'address', _('IPv4 address / prefix length'));
+		o.depends({ access: 'physical', proto: 'static' });
+		o.depends({ access: 'vlan', proto: 'static' });
+		o.placeholder = '192.0.2.10/24';
+		o.rmempty = false;
+		o.validate = function(id, value) {
+			var parts = value.split('/');
+			if (parts.length === 2 && /^([1-9]|[12][0-9]|3[0-2])$/.test(parts[1]) &&
+			    /^([0-9]{1,3}\.){3}[0-9]{1,3}$/.test(parts[0]) &&
+			    parts[0].split('.').every(function(n) { return +n <= 255; }))
+				return true;
+			return _('Enter an IPv4 address with a prefix length.');
+		};
+
+
+		var src = extra.option(form.ListValue, 'mcast_iface', _('Multicast interface'));
+		src.depends('access', 'existing');
+		src.rmempty = false;
+		var upstream = extra.option(form.ListValue, 'igmp_iface', _('IGMP upstream'));
+		upstream.value('', _('Use the multicast interface'));
+		upstream.optional = true;
+		uci.sections('network', 'interface').forEach(function(net) {
+			var name = net['.name'];
+			if (/^msdx_/.test(name) || !/^[a-zA-Z0-9_]+$/.test(name) || ['lan', 'loopback', 'wan', 'wan6'].includes(name))
+				return;
+			src.value(name, name);
+			upstream.value(name, name);
+		});
+
+		o = extra.option(form.Value, 'port', _('HTTP port'));
+		o.datatype = 'range(1024,65535)';
+		o.rmempty = false;
+		o.validate = function(id, value) {
+			if (!/^[1-9][0-9]{3,4}$/.test(value))
+				return _('Enter a port number between 1024 and 65535.');
+			if (extra.formvalue(id, 'enabled') !== '1')
+				return true;
+			if (+value === +s.formvalue('main', 'port') || extra.cfgsections().some(function(other) {
+				return other !== id && extra.formvalue(other, 'enabled') === '1' &&
+					+extra.formvalue(other, 'port') === +value;
+			}))
+				return _('Another receiver already uses this port.');
+			return true;
+		};
+
+		o = extra.option(form.Value, 'token', _('Playback token'));
+		o.password = true;
+		o.placeholder = _('Optional');
 
 		return m;
 	},

@@ -46,9 +46,13 @@ json_escape() {
 }
 
 fail_json() {
-	local msg="$*"
+	local msg="$*" fields=""
+	if [ "$#" -eq 2 ]; then
+		msg="$(printf "$1" "$2")"
+		fields="$(printf ',"msgid":"%s","argument":"%s"' "$(json_escape "$1")" "$(json_escape "$2")")"
+	fi
 	logger -t zte-iptv -p daemon.err "${msg}" 2>/dev/null || true
-	printf '{"ok":false,"error":"%s"}\n' "$(json_escape "${msg}")"
+	printf '{"ok":false,"error":"%s"%s}\n' "$(json_escape "$msg")" "$fields"
 	exit 1
 }
 
@@ -68,7 +72,12 @@ acquire_lock() {
 	fail_json "另一个 zte-iptv-ctl 任务正在执行，请稍后重试"
 }
 
+MSD_HYBRID_GUARD=0
 release_lock() {
+	if [ "$MSD_HYBRID_GUARD" = 1 ]; then
+		rm -f "$STATE_DIR/hybrid-applying"
+		MSD_HYBRID_GUARD=0
+	fi
 	if [ "${LOCK_HELD}" -eq 1 ]; then
 		flock -u 9 2>/dev/null || true
 		exec 9>&- 2>/dev/null || true
@@ -1368,6 +1377,16 @@ apply_config() {
 		fi
 	fi
 
+	# Also guard against assigning a managed receiver device or VLAN to the primary line.
+	if uci -q show network | grep '^network\.msdx_[0-9]*\.device=' | grep -Fq "='$wan_dev'"; then
+		fail_json 'Another interface or bridge already uses device %s.' "$wan_dev"
+	fi
+	for rvid in "$vlan_id" ${mcast_vlan}; do
+		if uci -q show network | grep '^network\.msdx_[0-9]*_dev\.name=' | grep -Fq "='$wan_dev.$rvid'"; then
+			fail_json 'An additional network already uses VLAN %s.' "$wan_dev.$rvid"
+		fi
+	done
+
 	old_pulled="$(get_tracked_pulled_ports)"
 	bridge_ipoe="$(uci -q get zte_iptv.main.bridge_router_ipoe 2>/dev/null || echo 0)"
 
@@ -1497,8 +1516,7 @@ apply_config() {
 	[ "${table_id}" -ge 1 ] && [ "${table_id}" -le 252 ] || table_id=108
 
 	sync_main="$(uci -q get zte_iptv.main.sync_opt121_main 2>/dev/null || echo 0)"
-	msd_port="$(uci -q get zte_msd.main.port 2>/dev/null || echo 4022)"
-	case "${msd_port}" in ''|*[!0-9]*) msd_port=4022 ;; esac
+	msd_port="$(msd_network_plan ports)" || { printf '%s\n' "$msd_port"; exit 1; }
 
 	if [ "${mode}" != "ipoe_bridge_hybrid" ]; then
 		# Leaving hybrid mode: remove its runtime links and put back the
@@ -1920,41 +1938,85 @@ stop_omc_service() {
 	fi
 }
 
+msd_network_plan() {
+	local result
+	if ! result="$(ucode /usr/share/zte-iptv/msd-net.uc "$@")"; then
+		if [ -z "$result" ]; then
+			result='{"ok":false,"error":"Failed to configure additional networks."}'
+		fi
+		logger -t zte-iptv -p daemon.err "$result" 2>/dev/null || true
+		printf '%s\n' "$result"
+		return 1
+	fi
+	printf '%s' "$result"
+}
+
+sync_msd_networks() {
+	local best_effort="${1:-0}" result
+	if ! result="$(msd_network_plan "$(detect_dsa_reserved_vids)" "$(resolve_wan_dev || true)")"; then
+		if [ "$best_effort" = 1 ]; then
+			logger -t zte-iptv -p daemon.warn "disable-all: skipping MSD network cleanup: $result" 2>/dev/null || true
+			return 0
+		fi
+		printf '%s\n' "$result"
+		exit 1
+	fi
+	mkdir -p "$STATE_DIR"
+	[ "$result" != reload ] || touch "$STATE_DIR/msd-reload"
+	[ "$result" != firewall ] || touch "$STATE_DIR/msd-fw-reload"
+	if [ -f "$STATE_DIR/msd-reload" ]; then
+		# Suppress recursive hybrid-sync until netifd has rebuilt the bridge.
+		if [ "$(uci -q get zte_iptv.main.enabled || true)" = 1 ] &&
+		   [ "$(uci -q get zte_iptv.main.mode || true)" = ipoe_bridge_hybrid ]; then
+			MSD_HYBRID_GUARD=1
+			touch "$STATE_DIR/hybrid-applying"
+		fi
+		if ! ubus call network reload >/dev/null 9>&-; then
+			if [ "$best_effort" = 1 ]; then
+				[ "$MSD_HYBRID_GUARD" = 0 ] || { rm -f "$STATE_DIR/hybrid-applying"; MSD_HYBRID_GUARD=0; }
+				logger -t zte-iptv -p daemon.warn "disable-all: failed to reload network after MSD cleanup" 2>/dev/null || true
+				return 0
+			fi
+			fail_json "Failed to reload the network. Apply the changes again."
+		fi
+		[ "$MSD_HYBRID_GUARD" = 0 ] || sleep 1
+	fi
+	# Restore VLAN membership/snooping after 40-zte-mcast and sync br-lan.<vid>
+	# for hybrid live-only MSD even when no extra network changed.
+	if ! hybrid_runtime_apply >/dev/null 2>&1; then
+		if [ "$best_effort" = 1 ]; then
+			[ "$MSD_HYBRID_GUARD" = 0 ] || { rm -f "$STATE_DIR/hybrid-applying"; MSD_HYBRID_GUARD=0; }
+			logger -t zte-iptv -p daemon.warn "disable-all: failed to restore hybrid bridge after MSD cleanup" 2>/dev/null || true
+			return 0
+		fi
+		fail_json "Failed to restore the hybrid bridge. Apply the changes again."
+	fi
+	MSD_HYBRID_GUARD=0
+	[ -f "$STATE_DIR/msd-reload" ] || [ -f "$STATE_DIR/msd-fw-reload" ] || return 0
+	if ! /sbin/fw4 reload >/dev/null 9>&-; then
+		if [ "$best_effort" = 1 ]; then
+			logger -t zte-iptv -p daemon.warn "disable-all: failed to reload firewall after MSD cleanup" 2>/dev/null || true
+			return 0
+		fi
+		fail_json "Failed to reload the firewall. Apply the changes again."
+	fi
+	rm -f "$STATE_DIR/msd-reload" "$STATE_DIR/msd-fw-reload"
+}
+
 apply_msd_service() {
-	local en msd_port cur_fw_port
-	[ -f /etc/config/zte_msd ] || touch /etc/config/zte_msd
-	uci -q get zte_msd.main >/dev/null 2>&1 || uci set zte_msd.main='msd'
-	uci -q commit zte_msd 2>/dev/null || true
-
-	msd_port="$(uci -q get zte_msd.main.port 2>/dev/null || echo 4022)"
-	case "${msd_port}" in ''|*[!0-9]*) msd_port=4022 ;; esac
-	if uci -q get firewall.zte_iptv_lan_msd >/dev/null 2>&1; then
-		cur_fw_port="$(uci -q get firewall.zte_iptv_lan_msd.dest_port 2>/dev/null || true)"
-		if [ "${cur_fw_port}" != "${msd_port}" ]; then
-			uci set "firewall.zte_iptv_lan_msd.dest_port=${msd_port}"
-			uci -q commit firewall 2>/dev/null || true
-			[ -x /etc/init.d/firewall ] && /etc/init.d/firewall reload >/dev/null 2>&1 9>&- || true
-		fi
+	if [ "$(uci -q get zte_msd.main.enabled || true)" != 1 ]; then
+		stop_msd_service
+		return
 	fi
-
-	en="$(uci -q get zte_msd.main.enabled 2>/dev/null || echo 0)"
-	if [ "${en}" = "1" ]; then
-		[ -x /etc/init.d/zte-iptv-msd ] || fail_json "未找到 /etc/init.d/zte-iptv-msd 服务脚本"
-		# A+B hybrid live-only: expose br-lan.<vid> + CPU self VLAN before MSD starts
-		hybrid_runtime_apply >/dev/null 2>&1 || true
-		/etc/init.d/zte-iptv-msd enable >/dev/null 2>&1 9>&- || true
-		/etc/init.d/zte-iptv-msd restart >/dev/null 2>&1 9>&- || true
-	else
-		if [ -x /etc/init.d/zte-iptv-msd ]; then
-			/etc/init.d/zte-iptv-msd stop >/dev/null 2>&1 9>&- || true
-			/etc/init.d/zte-iptv-msd disable >/dev/null 2>&1 9>&- || true
-		fi
-		# Remove br-lan.<vid> + CPU self VLAN while keeping A+B bridge intact
-		hybrid_runtime_apply >/dev/null 2>&1 || true
-	fi
+	uci commit zte_msd
+	sync_msd_networks
+	[ -x /etc/init.d/zte-iptv-msd ] || fail_json "The MSD service script is missing."
+	/etc/init.d/zte-iptv-msd enable >/dev/null 2>&1 9>&- || true
+	/etc/init.d/zte-iptv-msd restart >/dev/null 2>&1 9>&- || true
 }
 
 stop_msd_service() {
+	local best_effort="${1:-0}"
 	[ -f /etc/config/zte_msd ] || touch /etc/config/zte_msd
 	uci -q get zte_msd.main >/dev/null 2>&1 || uci set zte_msd.main='msd'
 	uci set zte_msd.main.enabled='0'
@@ -1963,7 +2025,7 @@ stop_msd_service() {
 		/etc/init.d/zte-iptv-msd stop >/dev/null 2>&1 9>&- || true
 		/etc/init.d/zte-iptv-msd disable >/dev/null 2>&1 9>&- || true
 	fi
-	hybrid_runtime_apply >/dev/null 2>&1 || true
+	sync_msd_networks "$best_effort"
 }
 
 emit_json_str_array() {
@@ -2020,6 +2082,33 @@ read_json_file_or_null() {
 		esac
 	fi
 	printf 'null'
+}
+
+# A different receiver may be alive while the primary one is waiting.
+read_msd_status() {
+	local file="$1" pid data
+	[ -r "$file" ] || return 1
+	data="$(cat "$file" 2>/dev/null)" || return 1
+	pid="$(printf '%s' "$data" | jsonfilter -e '@.pid' 2>/dev/null)" || return 1
+	case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = /usr/sbin/zte-iptv-msd ] || return 1
+	tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq "$file" || return 1
+	printf '%s' "$data"
+}
+
+emit_extra_msd() {
+	local file port data sep=""
+	printf '{'
+	for file in "${MSD_STATUS_FILE%/*}"/extra_*.json; do
+		[ -f "$file" ] || continue
+		port="${file##*/extra_}"
+		port="${port%.json}"
+		case "$port" in ''|*[!0-9]*) continue ;; esac
+		data="$(read_msd_status "$file")" || continue
+		printf '%s"%s":%s' "$sep" "$port" "$data"
+		sep=,
+	done
+	printf '}'
 }
 
 emit_status_json() {
@@ -2230,7 +2319,6 @@ emit_status_json() {
 	# Companion Daemon 2: zte-iptv-msd
 	[ -x /usr/sbin/zte-iptv-msd ] && msd_inst="true"
 	[ "$(uci -q get zte_msd.main.enabled 2>/dev/null || echo 0)" = "1" ] && msd_en="true"
-	pgrep -f '/usr/sbin/zte-iptv-msd' >/dev/null 2>&1 && msd_run="true"
 	msd_port="$(uci -q get zte_msd.main.port 2>/dev/null || echo 4022)"
 	case "${msd_port}" in ''|*[!0-9]*) msd_port=4022 ;; esac
 	msd_scope="$(uci -q get zte_msd.main.bind_scope 2>/dev/null || echo all)"
@@ -2239,8 +2327,8 @@ emit_status_json() {
 	msd_def_fcc="$(uci -q get zte_msd.main.default_fcc 2>/dev/null || true)"
 	msd_rtsp="$(uci -q get zte_msd.main.enable_rtsp 2>/dev/null || echo 1)"
 	msd_tok="$(uci -q get zte_msd.main.token 2>/dev/null || true)"
-	if [ "${msd_run}" = "true" ]; then
-		msd_daemon_json="$(read_json_file_or_null "${MSD_STATUS_FILE}")"
+	if msd_daemon_json="$(read_msd_status "$MSD_STATUS_FILE")"; then
+		msd_run="true"
 	else
 		msd_daemon_json="null"
 	fi
@@ -2316,7 +2404,9 @@ emit_status_json() {
 	printf '"enable_fcc":%s,"default_fcc":"%s","enable_rtsp":%s,"has_token":%s,' \
 		"$([ "${msd_fcc}" = "1" ] && echo true || echo false)" "$(json_escape "${msd_def_fcc}")" \
 		"$([ "${msd_rtsp}" = "1" ] && echo true || echo false)" "$([ -n "${msd_tok}" ] && echo true || echo false)"
-	printf '"url_lan":"http://%s:%d","url_iptv":"http://%s:%d","daemon":%s},' \
+	printf '"extra":'
+	emit_extra_msd
+	printf ',"url_lan":"http://%s:%d","url_iptv":"http://%s:%d","daemon":%s},' \
 		"$(json_escape "${main_lan_ip}")" "${msd_port}" "$(json_escape "${lan_ip}")" "${msd_port}" "${msd_daemon_json}"
 
 	printf '"pon":{"available":%s,"datapath":%s,"status":%s}' \
@@ -2414,7 +2504,7 @@ case "${cmd}" in
 		;;
 	disable-all)
 		acquire_lock
-		stop_msd_service
+		stop_msd_service 1
 		stop_omc_service
 		[ -f /etc/config/zte_iptv ] || touch /etc/config/zte_iptv
 		uci -q get zte_iptv.main >/dev/null 2>&1 || uci set zte_iptv.main='iptv'

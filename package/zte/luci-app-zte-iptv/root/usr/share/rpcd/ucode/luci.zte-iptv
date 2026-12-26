@@ -4,7 +4,7 @@
 // uci/sysfs/procfs/netifd-ubus reads while preserving 100% JSON schema parity.
 'use strict';
 
-import { access, basename, glob, lsdir, open, popen, readfile, stat } from 'fs';
+import { access, basename, glob, lsdir, open, popen, readfile, readlink, stat } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
@@ -309,6 +309,27 @@ function get_pon_snapshot() {
 	_pon_cache = { available: true, datapath: dp, status: pon_st };
 	_pon_cache_ts = now;
 	return _pon_cache;
+}
+
+// Match the status writer, not just any running receiver.
+function read_msd_status(file) {
+	const data = read_json_file_or_null(file);
+	if (!data || type(data.pid) != 'int' ||
+	    readlink(`/proc/${data.pid}/exe`) != '/usr/sbin/zte-iptv-msd')
+		return null;
+	const cmd = readfile(`/proc/${data.pid}/cmdline`);
+	return cmd && index(split(cmd, '\x00'), file) >= 0 ? data : null;
+}
+
+function extra_msd_status() {
+	const extra = {};
+	for (let file in (glob('/var/run/zte-iptv-msd/extra_*.json') || [])) {
+		const key = match(basename(file), /^extra_([0-9]+)\.json$/);
+		const data = key && read_msd_status(file);
+		if (data)
+			extra[key[1]] = data;
+	}
+	return extra;
 }
 
 function emit_status() {
@@ -641,7 +662,7 @@ function emit_status() {
 	const msd_s = c.get_all('zte_msd', 'main') || {};
 	const msd_inst = !!access('/usr/sbin/zte-iptv-msd', 'x');
 	const msd_en = ('' + (msd_s.enabled ?? '0')) == '1';
-	const msd_run = msd_inst && check_daemon_running('zte-iptv-msd', '/usr/sbin/zte-iptv-msd', MSD_STATUS_FILE);
+	const msd_daemon = msd_inst ? read_msd_status(MSD_STATUS_FILE) : null;
 	const msd_port = to_int(msd_s.port, 4022);
 	const msd_scope = (msd_s.bind_scope != null && length('' + msd_s.bind_scope)) ? ('' + msd_s.bind_scope) : 'all';
 	const msd_prof = (msd_s.profile != null && length('' + msd_s.profile)) ? ('' + msd_s.profile) : '4k_stable';
@@ -649,7 +670,6 @@ function emit_status() {
 	const msd_def_fcc = (msd_s.default_fcc != null) ? ('' + msd_s.default_fcc) : '';
 	const msd_rtsp = ('' + (msd_s.enable_rtsp ?? '1')) == '1';
 	const msd_has_tok = length('' + (msd_s.token ?? '')) > 0;
-	const msd_daemon = msd_run ? read_json_file_or_null(MSD_STATUS_FILE) : null;
 
 	let all_ports = [];
 	for (let p in full_pool)
@@ -726,7 +746,8 @@ function emit_status() {
 		msd: {
 			installed: msd_inst,
 			enabled: msd_en,
-			running: msd_run,
+			running: !!msd_daemon,
+			extra: extra_msd_status(),
 			port: msd_port,
 			bind_scope: msd_scope,
 			profile: msd_prof,
