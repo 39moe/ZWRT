@@ -35,18 +35,29 @@ static bool ci_has(const char *hay, const char *needle)
 
 static bool secret_key(const char *key)
 {
+	static const char *const exact[] = {
+		"sn",
+	};
 	static const char *const words[] = {
 		"password", "passwd", "passphrase", "psk", "secret", "token",
-		"credential", "key",
+		"credential", "key", "private_key", "preshared_key", "loid",
+		"vssn", "pon_tag", "regid", "xgmac_sn_reg", "registration_id",
 	};
 
+	if (!key || !*key)
+		return false;
+	for (size_t i = 0; i < sizeof(exact) / sizeof(exact[0]); i++)
+		if (!strcasecmp(key, exact[i]))
+			return true;
 	for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++)
 		if (ci_has(key, words[i]))
 			return true;
 	return false;
 }
 
-/* Mask the value of sensitive UCI options (option <key> '<value>'). */
+/* Mask the value of sensitive UCI options (option <key> '<value>').
+ * Lines are processed in place without a fixed-size copy so arbitrarily
+ * long lines are neither truncated nor skipped. */
 static void sanitize_config_lines(const char *in, size_t len, struct zc_buf *out)
 {
 	const char *p = in, *end = in + len;
@@ -54,52 +65,72 @@ static void sanitize_config_lines(const char *in, size_t len, struct zc_buf *out
 	while (p < end) {
 		const char *nl = memchr(p, '\n', (size_t)(end - p));
 		size_t l = nl ? (size_t)(nl - p) : (size_t)(end - p);
-		char line[512];
-		size_t cpy = l < sizeof(line) - 1 ? l : sizeof(line) - 1;
+		const char *q = p, *qe = p + l;
+		bool masked = false;
 
-		memcpy(line, p, cpy);
-		line[cpy] = '\0';
-
-		char *q = line;
-		while (*q == ' ' || *q == '\t')
+		while (q < qe && (*q == ' ' || *q == '\t'))
 			q++;
-		if (!strncmp(q, "option ", 7) || !strncmp(q, "list ", 5)) {
-			char *ks = q + (q[0] == 'o' ? 7 : 5);
-			char *ke = ks;
+		if ((qe - q > 7 && !strncmp(q, "option ", 7)) ||
+		    (qe - q > 5 && !strncmp(q, "list ", 5))) {
+			const char *ks = q + (q[0] == 'o' ? 7 : 5);
+			const char *ke = ks;
+			char key[64];
+			size_t klen;
 
-			while (*ke && *ke != ' ' && *ke != '\t')
+			while (ke < qe && *ke != ' ' && *ke != '\t' &&
+			       *ke != '\r')
 				ke++;
-			if (secret_key(ks) && *ke) {
-				*ke = '\0';
-				zc_buf_printf(out, "%s '***'\n", q);
-				goto next;
+			klen = (size_t)(ke - ks);
+			if (klen > 0 && klen < sizeof(key)) {
+				memcpy(key, ks, klen);
+				key[klen] = '\0';
+				if (secret_key(key) && ke < qe) {
+					zc_buf_putn(out, p, (size_t)(ke - p));
+					zc_buf_puts(out, " '***'\n");
+					masked = true;
+				}
 			}
 		}
-		zc_buf_putn(out, line, cpy);
-		zc_buf_puts(out, "\n");
-next:
+		if (!masked) {
+			zc_buf_putn(out, p, l);
+			zc_buf_puts(out, "\n");
+		}
 		p = nl ? nl + 1 : end;
 	}
 }
 
-/* Mask credential-bearing assignments in free-form logs (dmesg/logread).
- * Covers UCI-style option lines, key=value pairs, HTTP headers and JSON
- * fields; unknown operator passwords are never echoed verbatim. */
-static bool log_secret_word(const char *p, size_t *wlen)
+/* Mask credential-bearing assignments in free-form logs (dmesg/logread)
+ * and JSON status output (PON status, UCI-style option lines, key=value
+ * pairs, HTTP headers and JSON fields).  Covers PON identifiers as well as
+ * passwords/tokens; unknown operator secrets are never echoed verbatim. */
+static bool log_secret_word(const char *p, size_t rem, size_t *wlen)
 {
 	static const char *const words[] = {
 		"password", "passwd", "passphrase", "psk", "secret",
 		"token", "credential", "sysauth_http", "sysauth",
 		"ubus_rpc_session", "authorization", "cookie", "api_key",
+		"private_key", "preshared_key", "factory_loid_password",
+		"factory_regid", "pon_regid", "loid_passwd", "loid_password",
+		"fttr_loid_passwd", "fttr_loid_password", "enh_sec_psk",
+		"registration_id", "xgmac_sn_reg", "pon_tag", "vssn",
+		"regid", "loid", "sn",
 	};
 
 	for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
 		size_t n = strlen(words[i]);
 
-		if (!strncasecmp(p, words[i], n)) {
-			*wlen = n;
-			return true;
+		if (rem < n || strncasecmp(p, words[i], n) != 0)
+			continue;
+		/* Require a whole key/token: never mask a prefix of a longer
+		 * identifier (e.g. "sn" inside "snmp", "loid" in a word). */
+		if (rem > n) {
+			unsigned char c = (unsigned char)p[n];
+
+			if (isalnum(c) || c == '_' || c == '-')
+				continue;
 		}
+		*wlen = n;
+		return true;
 	}
 	return false;
 }
@@ -112,63 +143,64 @@ static bool is_val_delim(char c)
 }
 
 /* logread can emit NUL-separated records; treat both '\n' and '\0' as record
- * boundaries so a secret in one record cannot be skipped while scanning the
- * next one. */
+ * boundaries.  Records are scanned in place, so a long single-line JSON
+ * document is fully processed instead of being cut at a fixed line buffer. */
 static void sanitize_log_lines(const char *in, size_t len, struct zc_buf *out)
 {
 	const char *p = in, *end = in + len;
 
 	while (p < end) {
 		const char *sep = p;
-		size_t l;
-		char line[512];
-		size_t cpy, i = 0, emitted = 0;
+		size_t rl, i = 0, emitted = 0;
 
 		while (sep < end && *sep != '\n' && *sep != '\0')
 			sep++;
-		l = (size_t)(sep - p);
-		cpy = l < sizeof(line) - 1 ? l : sizeof(line) - 1;
-
-		memcpy(line, p, cpy);
-		line[cpy] = '\0';
-		while (i < cpy) {
+		rl = (size_t)(sep - p);
+		while (i < rl) {
 			size_t wlen = 0;
 			bool boundary = (i == 0) ||
-				!(isalnum((unsigned char)line[i - 1]) ||
-				  line[i - 1] == '_');
+				!(isalnum((unsigned char)p[i - 1]) ||
+				  p[i - 1] == '_');
 
-			if (boundary && log_secret_word(line + i, &wlen)) {
+			if (boundary && log_secret_word(p + i, rl - i, &wlen)) {
 				size_t j = i + wlen;
 				size_t val_start, val_end;
-				bool has_val = false;
 
-				while (j < cpy && (line[j] == ' ' || line[j] == '\t'))
+				while (j < rl && (p[j] == ' ' || p[j] == '\t'))
 					j++;
-				if (j < cpy && (line[j] == '=' || line[j] == ':'))
+				if (j < rl && (p[j] == '"' || p[j] == '\''))
 					j++;
-				while (j < cpy && (line[j] == ' ' || line[j] == '\t' ||
-						  line[j] == '\'' || line[j] == '"'))
+				while (j < rl && (p[j] == ' ' || p[j] == '\t'))
+					j++;
+				if (j < rl && (p[j] == '=' || p[j] == ':'))
+					j++;
+				while (j < rl && (p[j] == ' ' || p[j] == '\t'))
+					j++;
+				if (j < rl && (p[j] == '"' || p[j] == '\''))
 					j++;
 				val_start = j;
-				while (j < cpy && !is_val_delim(line[j]))
+				while (j < rl && !is_val_delim(p[j]))
 					j++;
 				val_end = j;
-				has_val = (val_end > val_start);
-				/* Emit only the unwritten slice [emitted, i). */
-				zc_buf_putn(out, line + emitted, i - emitted);
-				zc_buf_putn(out, line + i, wlen);
-				if (has_val) {
-					zc_buf_puts(out, "=***");
+				if (val_end > val_start) {
+					/* Keep the key and its separator/quotes,
+					 * replace only the value so JSON stays
+					 * structurally intact. */
+					zc_buf_putn(out, p + emitted,
+						    val_start - emitted);
+					zc_buf_puts(out, "***");
 					i = val_end;
+					emitted = i;
 				} else {
+					/* No value to mask: leave the text
+					 * untouched and keep scanning. */
 					i += wlen;
 				}
-				emitted = i;
 				continue;
 			}
 			i++;
 		}
-		zc_buf_putn(out, line + emitted, cpy - emitted);
+		zc_buf_putn(out, p + emitted, rl - emitted);
 		zc_buf_puts(out, "\n");
 		p = (sep < end) ? sep + 1 : end;
 	}
@@ -348,17 +380,14 @@ int ops_cmd_bundle(int argc, char **argv)
 		return 1;
 	}
 
-	/* Own collectors */
+	/* Own read-only collectors */
 	{
 		char *av1[] = { "/usr/sbin/zte-ops", "flow", "--json", "--top",
 				"20", NULL };
 		char *av2[] = { "/usr/sbin/zte-ops", "usage", "--json", NULL };
-		char *av3[] = { "/usr/sbin/zte-ops", "fiber", "--json",
-				"--history", "30", NULL };
 
 		collect_cmd(tmp, "flow.json", av1, false);
 		collect_cmd(tmp, "usage.json", av2, false);
-		collect_cmd(tmp, "fiber.json", av3, false);
 	}
 	/* Audit / SQM / NPU / PON (best effort, missing ones are skipped) */
 	{
@@ -374,11 +403,13 @@ int ops_cmd_bundle(int argc, char **argv)
 		char *av7[] = { "/bin/dmesg", NULL };
 		char *av8[] = { "/sbin/logread", NULL };
 
-		collect_cmd(tmp, "audit-status.json", av1, false);
-		collect_cmd(tmp, "audit-metrics.txt", av2, false);
-		collect_cmd(tmp, "sqm-status.json", av3, false);
-		collect_cmd(tmp, "npu-qos-status.txt", av4, false);
-		collect_cmd(tmp, "pon-status.json", av5, false);
+		collect_cmd(tmp, "audit-status.json", av1, true);
+		collect_cmd(tmp, "audit-metrics.txt", av2, true);
+		collect_cmd(tmp, "sqm-status.json", av3, true);
+		collect_cmd(tmp, "npu-qos-status.txt", av4, true);
+		/* PON status carries sn/xgmac_sn_reg/loid/pon_tag/vssn/regid:
+		 * always sanitize it as a single (possibly long) JSON line. */
+		collect_cmd(tmp, "pon-status.json", av5, true);
 		collect_cmd(tmp, "ppu-selftest.json", av6, false);
 		collect_cmd(tmp, "dmesg.txt", av7, true);
 		collect_cmd(tmp, "logread.txt", av8, true);
@@ -389,11 +420,8 @@ int ops_cmd_bundle(int argc, char **argv)
 	collect_file(tmp, "proc-ipv6-route.txt", "/proc/net/ipv6_route", false);
 	collect_file(tmp, "proc-loadavg.txt", "/proc/loadavg", false);
 	/* Config copies (secrets masked) */
-	collect_file(tmp, "config-zte_ops.txt", "/etc/config/zte_ops", true);
 	collect_file(tmp, "config-zte_audit.txt", "/etc/config/zte_audit", true);
 	collect_file(tmp, "config-sqm-npu.txt", "/etc/config/sqm-npu", true);
-	/* Runtime state from zte-ops */
-	collect_file(tmp, "state-auto.tsv", OPS_AUTO_FILE, false);
 
 	/* Archive: created atomically with mode 0600 (umask 0077 above). */
 	if (create_private_archive(out_path, tmp) != 0) {

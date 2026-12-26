@@ -171,7 +171,6 @@ int ops_usage_sample(bool quiet)
 {
 	struct zte_npu_sqm_mac_rec *macs;
 	uint32_t nlive = 0;
-	struct zc_uci_doc doc;
 	uint32_t keep_days = OPS_USAGE_RETAIN_DAYS;
 	time_t now = time(NULL);
 	int today = day_of(now);
@@ -180,33 +179,12 @@ int ops_usage_sample(bool quiet)
 
 	if (ops_ensure_dir() != 0)
 		return -1;
-	memset(&doc, 0, sizeof(doc));
-	if (zc_uci_load(OPS_CFG_PATH, &doc) == 0) {
-		const struct zc_uci_sec *u = ops_sec_first(&doc, "usage");
-
-		if (u) {
-			if (!zc_uci_get_bool(u, "enabled", true)) {
-				zc_uci_free(&doc);
-				return 0;
-			}
-			keep_days = zc_uci_get_u32(u, "retain_days",
-						   OPS_USAGE_RETAIN_DAYS);
-			if (keep_days < 2U)
-				keep_days = 2U;
-			if (keep_days > 730U)
-				keep_days = 730U;
-			cutoff = day_of(now - (time_t)keep_days * 86400);
-		}
-	}
 
 	macs = calloc(OPS_LIVE_MACS, sizeof(*macs));
-	if (!macs) {
-		zc_uci_free(&doc);
+	if (!macs)
 		return -1;
-	}
 	if (usage_live(macs, OPS_LIVE_MACS, &nlive) != 0) {
 		free(macs);
-		zc_uci_free(&doc);
 		return -1;
 	}
 
@@ -280,31 +258,7 @@ int ops_usage_sample(bool quiet)
 		printf("sampled clients=%u ledger_rows=%zu day=%d\n",
 		       nlive, g_nrows, today);
 	free(macs);
-	zc_uci_free(&doc);
 	return 0;
-}
-
-bool ops_usage_month_bytes(const char *mac, uint64_t *rx, uint64_t *tx)
-{
-	time_t now = time(NULL);
-	int month = day_of(now) / 100;
-	bool found = false;
-
-	*rx = 0;
-	*tx = 0;
-	if (!mac || !*mac)
-		return false;
-	rows_load();
-	for (size_t i = 0; i < g_nrows; i++) {
-		if (g_rows[i].day / 100 != month)
-			continue;
-		if (strcasecmp(g_rows[i].mac, mac) != 0)
-			continue;
-		*rx += g_rows[i].rx;
-		*tx += g_rows[i].tx;
-		found = true;
-	}
-	return found;
 }
 
 int ops_usage_json(struct zc_buf *jb, int days)

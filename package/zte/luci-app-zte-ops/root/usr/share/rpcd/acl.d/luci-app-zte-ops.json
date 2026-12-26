@@ -1,6 +1,6 @@
 {
 	"luci-app-zte-ops": {
-		"description": "Read ZWRT ops diagnostics; run the policy tick and build a diagnostics bundle",
+		"description": "Read ZWRT ops diagnostics and build a sanitized diagnostics bundle",
 		"read": {
 			"ubus": {
 				"file": [
@@ -13,12 +13,6 @@
 				],
 				"/usr/sbin/zte-ops usage --json": [
 					"exec"
-				],
-				"/usr/sbin/zte-ops fiber --json --history 60": [
-					"exec"
-				],
-				"/usr/sbin/zte-ops policy --json": [
-					"exec"
 				]
 			}
 		},
@@ -29,9 +23,6 @@
 				]
 			},
 			"file": {
-				"/usr/sbin/zte-ops policy tick --json": [
-					"exec"
-				],
 				"/usr/sbin/zte-ops bundle": [
 					"exec"
 				]

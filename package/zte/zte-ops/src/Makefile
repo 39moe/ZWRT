@@ -10,9 +10,7 @@ OPS_OBJS := \
 	ops_main.o \
 	ops_flow.o \
 	ops_usage.o \
-	ops_fiber.o \
-	ops_bundle.o \
-	ops_policy.o
+	ops_bundle.o
 
 all: zte-ops
 
