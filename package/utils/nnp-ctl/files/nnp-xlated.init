@@ -3,7 +3,7 @@
 #
 # Disabled by default (`option enabled '0'` in `/etc/config/nnp-xlate`).
 # Bridges kmod-nat46 (464XLAT/SIIT/MAP-T) & Jool (RFC 6146 NAT64) to
-# `/dev/zte-npu-v2` ABI 2.4 IOCTL 0x10/0x11 when `v2-xlate` or `v2-xlate-mc`
+# `/dev/nnp` ABI 2.4 IOCTL 0x10/0x11 when `nnp-xlate` or `nnp`
 # microcode profile is active.
 
 START=96
@@ -23,7 +23,7 @@ start_service() {
 	[ "$enabled" -eq 1 ] || return 0
 	[ -x "$PROG" ] || return 0
 
-	config_get dev main dev "/dev/zte-npu-v2"
+	config_get dev main dev "/dev/nnp"
 	config_get nat46_ctl main nat46_ctl ""
 	config_get conntrack main conntrack ""
 	config_get jool_csv main jool_csv ""

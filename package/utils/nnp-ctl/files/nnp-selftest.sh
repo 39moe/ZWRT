@@ -8,7 +8,7 @@ set -eu
 
 CTL_BIN="${NNP_CTL_BIN:-nnp-ctl}"
 WATCHDOG_SEC="${NNP_WATCHDOG_SEC:-60}"
-DBG="${NNP_DBG_DIR:-/sys/kernel/debug/zte-npu-native}"
+DBG="${NNP_DBG_DIR:-/sys/kernel/debug/nnp}"
 FW_ROOT="${NNP_FW_ROOT:-/lib/firmware/zte}"
 ALIVE_FLAG="${NNP_ALIVE_FLAG:-/tmp/nnp_alive_confirmed}"
 WD_PID_FILE="${NNP_WD_PID_FILE:-/tmp/nnp_watchdog.pid}"
@@ -28,7 +28,7 @@ resolve_nppt_pdev() {
 }
 
 rollback_oem_now() {
-	rmmod zte_npu_native 2>/dev/null || true
+	rmmod nnp 2>/dev/null || true
 	NPPT_PDEV="$(resolve_nppt_pdev || true)"
 	if [ -n "$NPPT_PDEV" ] && [ -d "/sys/bus/platform/drivers/zx279133-eth" ] && \
 	   [ ! -e "/sys/bus/platform/devices/$NPPT_PDEV/driver" ]; then
