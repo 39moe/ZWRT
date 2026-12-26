@@ -1785,7 +1785,8 @@ int nnp_idm_classify_rx_desc(uint32_t w1, uint32_t m3,
 	port = (uint8_t)((w1 >> 16) & 0x3fU);
 	if (port == 0U && m3_carries_low_port && (m3 & 0x3fU) != 0U)
 		port = (uint8_t)(m3 & 0x3fU);
-	if ((port < 1U || port > 6U) && !(port >= 49U && port <= 51U))
+	if ((port < 1U || port > 6U) && !(port >= 16U && port <= 47U) &&
+	    !(port >= 49U && port <= 51U))
 		port = prim;
 
 	sync64 = nnp_idm_dma_sync_len64(len, buf_cap);

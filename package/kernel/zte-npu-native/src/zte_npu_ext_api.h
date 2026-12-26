@@ -25,10 +25,11 @@ enum zte_npu_ext_hook_id {
 	ZTE_NPU_HOOK_MAX         = 3,
 };
 
-#define ZTE_NPU_EXT_MIN_SLOTS    5U
-#define ZTE_NPU_EXT_MAX_SLOTS    50U
-#define ZTE_NPU_EXT_POOL_START   4096U
-#define ZTE_NPU_EXT_POOL_END     8176U
+#define ZTE_NPU_EXT_MIN_SLOTS          5U
+#define ZTE_NPU_EXT_MAX_SLOTS          50U
+#define ZTE_NPU_EXT_SPA_PROG_MAX_SLOTS 256U
+#define ZTE_NPU_EXT_POOL_START         4096U
+#define ZTE_NPU_EXT_POOL_END           8176U
 
 int zte_npu_ext_hook_register(enum zte_npu_ext_hook_id hook_id,
 			      const char *name,
@@ -36,6 +37,21 @@ int zte_npu_ext_hook_register(enum zte_npu_ext_hook_id hook_id,
 			      u16 slot_count,
 			      u32 *out_handle);
 int zte_npu_ext_hook_unregister(u32 handle);
+
+struct zte_npu_ext_spa_prog_desc {
+	const char *name;
+	const u64  *words;
+	u16         slot_count;
+	u16         pad0;
+	u64         pass1_ports_mask; /* restricted to WOE ports 49..54 */
+	u64         pass2_ports_mask; /* restricted to RX vports 16..47 */
+	u16        *out_alloc_pc;
+	u16        *out_pass2_entry_pc;
+};
+
+int zte_npu_ext_spa_prog_register(const struct zte_npu_ext_spa_prog_desc *desc,
+				  u32 *out_handle);
+int zte_npu_ext_spa_prog_unregister(u32 handle);
 
 /* =========================================================================
  * 2. Optional Wi-Fi WOE Layer (`SDT 0` bit 10 gate + `SDT 12` STA/BA)
@@ -253,7 +269,19 @@ int nnp_wifi_flow_setup_tc(u8 band_idx, u8 chip_gen,
 			   struct net_device *netdev, bool rx_offload_en,
 			   u32 tc_type, void *type_data);
 
-/* Raw 802.11 (`WRXE` 0x57525845) CPU Q11 RX punt bridge (`nnp` -> `zte-nnp-wed`) */
+/* Raw 802.11 (`WRXE` 0x57525845) & ZX132 0x62/0x63/BIT(29) Q11 RX punt bridge */
+#define NNP_WIFI_132_RX_VPORT_BASE	16U
+#define NNP_WIFI_RX_PUNT_CB_MAGIC	0x5A57504DU /* "ZWPM" */
+
+struct nnp_wifi_rx_punt_meta {
+	u32 magic;
+	u32 w1;
+	u32 m0;
+	u32 m3;
+	u8  cpu_q;
+	u8  pad[3];
+};
+
 typedef int (*nnp_wifi_rx_punt_cb_t)(u8 hw_vport, struct sk_buff *skb, void *ctx);
 int nnp_wifi_register_rx_punt_cb(nnp_wifi_rx_punt_cb_t cb, void *ctx);
 void nnp_wifi_unregister_rx_punt_cb(nnp_wifi_rx_punt_cb_t cb);

@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Internal coordination prototypes between `znpb_v2_kmod.c`,
- * `znpb_v2_ext_hooks.c`, and `znpb_v2_ctl_cdev.c`.
+ * `znpb_v2_ext_hooks.c`, `znpb_v2_ctl_cdev.c`, and `znpb_v2_xlate_offload.c`.
  */
 #ifndef __ZNPB_V2_EXT_INTERNAL_H__
 #define __ZNPB_V2_EXT_INTERNAL_H__
 
 #include <linux/types.h>
+#include "zte_npu_ext_api.h"
+
+#define ZNPB_V2_HAS_XLATE_OFFLOAD 1
 
 struct dentry;
 struct seq_file;
@@ -62,9 +65,25 @@ struct net_device *zv2_wifi_ndev_for_tx_warmup_rcu(const struct znpb_v2_kmod_pri
 						   u32 idm_meta3);
 int zv2_wifi_rx_punt_deliver(struct znpb_v2_kmod_priv *vpriv, u8 hw_port,
 			     struct sk_buff *skb);
+bool zv2_wifi_rx_punt_active(const struct znpb_v2_kmod_priv *vpriv);
+bool zv2_wifi_132_rx_pass2_active(const struct znpb_v2_kmod_priv *vpriv);
+void zv2_wifi_set_132_rx_pass2_active(struct znpb_v2_kmod_priv *vpriv,
+				      bool active);
+u8 zv2_wifi_132_rx_vport_for_band(const struct znpb_v2_kmod_priv *vpriv,
+				  u8 band_idx);
 void zv2_wifi_dbg_record_rx(struct znpb_v2_kmod_priv *vpriv, u8 q, u32 w1,
 			    u32 m3, const void *pkt, u16 len);
 struct seq_file;
 void zv2_wifi_dbg_dump(const struct znpb_v2_kmod_priv *vpriv, struct seq_file *m);
+
+/* znpb_v2_xlate_offload.c (ABI 2.4 NAT46/NAT64 Cross-AF Control Plane) */
+int zv2_xlate_offload_init(struct znpb_v2_kmod_priv *vpriv);
+void zv2_xlate_offload_exit(struct znpb_v2_kmod_priv *vpriv);
+void zv2_xlate_offload_on_fw_reload(struct znpb_v2_kmod_priv *vpriv);
+long zv2_xlate_offload_flow_op_ioctl(struct znpb_v2_kmod_priv *vpriv,
+				     void __user *argp);
+long zv2_xlate_offload_stats_ioctl(struct znpb_v2_kmod_priv *vpriv,
+				   void __user *argp);
+int zv2_xlate_offload_debugfs_show(struct seq_file *m, void *v);
 
 #endif /* __ZNPB_V2_EXT_INTERNAL_H__ */
