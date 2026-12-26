@@ -667,6 +667,7 @@ void znpb_hw_prepare_gephy_smac(struct znpb_priv *priv);
 void znpb_smac_link_up(struct znpb_priv *priv, unsigned int smac_idx,
 		       int speed, int duplex);
 void znpb_smac_link_down(struct znpb_priv *priv, unsigned int smac_idx);
+void znpb_zx279132_sync_xmac1_up_mux(struct znpb_priv *priv);
 
 /* znpb_xmac.c */
 int znpb_xmac_probe_init(struct znpb_priv *priv, struct net_device *ndev);

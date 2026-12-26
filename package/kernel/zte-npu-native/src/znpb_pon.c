@@ -53,6 +53,8 @@ void znpb_pon_sync_carrier(struct znpb_pon_ctx *pon)
 		netif_carrier_on(pon->ndev);
 	else
 		netif_carrier_off(pon->ndev);
+	znpb_zx279132_sync_xmac1_up_mux(
+		((struct znpb_netdev_priv *)netdev_priv(pon->ndev))->core);
 }
 
 void znpb_pon_read_ugem_tx_cnt(struct znpb_pon_ctx *pon, u32 *out_pkts)
@@ -1205,8 +1207,10 @@ static int znpb_pon_ndo_stop(struct net_device *ndev)
 
 	netif_stop_queue(ndev);
 	netif_carrier_off(ndev);
-	if (priv)
+	if (priv) {
+		znpb_zx279132_sync_xmac1_up_mux(priv);
 		znpb_flow_offload_flush_port(priv, np->hw_port);
+	}
 	return 0;
 }
 

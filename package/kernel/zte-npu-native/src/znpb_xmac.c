@@ -758,6 +758,7 @@ static void znpb_mac_link_down(struct phylink_config *config, unsigned int mode,
 
 	mutex_lock(&priv->xmac_lock);
 	WRITE_ONCE(priv->primary_link_up, false);
+	znpb_zx279132_sync_xmac1_up_mux(priv);
 	if (!znpb_is_xmac1_10gbaser(priv, interface)) {
 		znpb_xmac_set_enabled(priv, false);
 		writel(0U, priv->nppt_base + znpb_xmac_sopc_send_reg(priv));
@@ -818,6 +819,7 @@ static void znpb_mac_link_up(struct phylink_config *config,
 		/* XMAC1 was pre-initialized in znpb_mac_prepare() before MMD3 3.1 poll. */
 		znpb_xmac_set_pause(priv, tx_pause, rx_pause);
 		WRITE_ONCE(priv->primary_link_up, true);
+		znpb_zx279132_sync_xmac1_up_mux(priv);
 		goto out_unlock;
 	} else if (interface == PHY_INTERFACE_MODE_10GBASER) {
 		if (speed != SPEED_10000)
@@ -891,6 +893,7 @@ static void znpb_mac_link_up(struct phylink_config *config,
 
 	znpb_xmac_set_pause(priv, tx_pause, rx_pause);
 	WRITE_ONCE(priv->primary_link_up, true);
+	znpb_zx279132_sync_xmac1_up_mux(priv);
 
 out_gate:
 	znpb_nppt_gate_put(priv, gate);

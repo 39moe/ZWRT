@@ -2116,6 +2116,53 @@ static void znpb_smct_prepare(struct znpb_priv *priv)
  * the multi-port routing clock tree; if `has_pon_port`, enable `pon_route=1` and
  * `ZNPB_ROUTE_CTRL (0x2438) |= BIT(2)`.
  */
+/*
+ * ZX279132 NPPT+0x0010 (`lan_up_en` BIT(3) + 1-based `up_idx=6`, `BIT(8)=0`):
+ * On dual-uplink PON+XMAC1 boards (G7615 V1 / G100, `primary_hw_port=6`),
+ * route `hw_port=6` USCH->UOPC to XMAC1 (`0x404e`) whenever Ethernet XMAC1
+ * link is UP and PON is not in active O5 carrier-UP state, while keeping
+ * `NPPT+0x0010` cleared (`0x4040`) for PON O1..O5 whenever XMAC1 is link-down
+ * or PON optical carrier is UP.
+ */
+void znpb_zx279132_sync_xmac1_up_mux(struct znpb_priv *priv)
+{
+	struct net_device *pon_ndev;
+	unsigned long flags;
+	bool pon_o5_up;
+	bool use_xmac1;
+	u32 val;
+
+	if (!priv || !priv->is_zx279132 || !priv->nppt_base)
+		return;
+	if (!priv->multi_port_mode)
+		return;
+	if (priv->primary_hw_port != 6U) {
+		if (!priv->has_pon_port)
+			return;
+		spin_lock_irqsave(&priv->gate_lock, flags);
+		val = readl(priv->nppt_base + 0x0010U);
+		val &= ~(0x107U | BIT(3));
+		writel(val, priv->nppt_base + 0x0010U);
+		spin_unlock_irqrestore(&priv->gate_lock, flags);
+		return;
+	}
+
+	pon_ndev = READ_ONCE(priv->pon_ndev);
+	pon_o5_up = priv->has_pon_port && pon_ndev &&
+		    netif_running(pon_ndev) && netif_carrier_ok(pon_ndev);
+	use_xmac1 = !priv->has_pon_port ||
+		    (READ_ONCE(priv->primary_link_up) && !pon_o5_up);
+
+	spin_lock_irqsave(&priv->gate_lock, flags);
+	val = readl(priv->nppt_base + 0x0010U);
+	if (use_xmac1)
+		val = (val & ~(0x107U | BIT(3))) | 6U | BIT(3);
+	else
+		val &= ~(0x107U | BIT(3));
+	writel(val, priv->nppt_base + 0x0010U);
+	spin_unlock_irqrestore(&priv->gate_lock, flags);
+}
+
 static void znpb_route_clk_set(struct znpb_priv *priv, bool enable)
 {
 	u32 val;
@@ -2143,16 +2190,10 @@ static void znpb_route_clk_set(struct znpb_priv *priv, bool enable)
 				val = (val & ~(0x107U | BIT(3))) | GENMASK(19, 15);
 				writel(val, priv->nppt_base + 0x0010U);
 			} else {
-				/* ZX279132 PON WAN: clear lan_up_en & up_idx so hw_port 6 routes to PON */
-				val = readl(priv->nppt_base + 0x0010U);
-				val &= ~(0x107U | BIT(3));
-				writel(val, priv->nppt_base + 0x0010U);
+				znpb_zx279132_sync_xmac1_up_mux(priv);
 			}
 		} else if (priv->is_zx279132 && priv->primary_hw_port == 6U) {
-			/* ZX279132 non-PON XMAC1 (hw_port=6) 10G SFP uplink: lan_up_en + up_idx=6 */
-			val = readl(priv->nppt_base + 0x0010U);
-			val = (val & ~(0x107U | BIT(3))) | 6U | BIT(3);
-			writel(val, priv->nppt_base + 0x0010U);
+			znpb_zx279132_sync_xmac1_up_mux(priv);
 		}
 	} else if (!priv->is_zx279132) {
 		writel(readl(priv->nppt_base + ZNPB_ROUTE_CLK) | BIT(0),

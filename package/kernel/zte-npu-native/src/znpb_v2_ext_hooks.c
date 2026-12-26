@@ -43,6 +43,7 @@
 
 struct zv2_ext_mod {
 	bool active;
+	bool hw_attached;
 	u8 hook_id;
 	u16 alloc_pc;
 	u16 alloc_slots;
@@ -50,12 +51,14 @@ struct zv2_ext_mod {
 	u16 tail_pc;
 	u16 next_pc;
 	u32 handle;
+	u64 *saved_words;
 	char name[ZTE_NPU_V2_EXT_HOOK_NAME_LEN];
 	struct list_head link;
 };
 
 struct zv2_ext_spa_prog {
 	bool active;
+	bool hw_attached;
 	u16 alloc_pc;
 	u16 alloc_slots;
 	u16 slot_count;
@@ -64,6 +67,7 @@ struct zv2_ext_spa_prog {
 	u64 pass1_ports_mask;
 	u64 pass2_ports_mask;
 	u32 orig_spa[64];
+	u64 *saved_words;
 	char name[ZTE_NPU_V2_EXT_HOOK_NAME_LEN];
 };
 
@@ -548,36 +552,21 @@ static struct zv2_ext_mod *zv2_ext_find_mod_locked(struct zv2_ext_mgr *mgr,
 	return NULL;
 }
 
-static int zv2_ext_register_locked(struct zv2_ext_mgr *mgr,
-				   enum zte_npu_ext_hook_id hook_id,
-				   const char *name, const u64 *words,
-				   u16 slot_count, u32 *out_handle,
-				   u16 *out_alloc_pc, u16 *out_alloc_slots)
+static int zv2_ext_hw_install_mod_locked(struct zv2_ext_mgr *mgr,
+					 struct zv2_ext_mod *mod)
 {
 	struct znpb_priv *priv = &mgr->vpriv->base;
-	struct zv2_ext_mod *mod;
 	struct zv2_ext_mod *old_head = NULL;
 	unsigned long start_blk;
 	u16 alloc_slots, num_blks, alloc_pc, anchor_pc, next_pc, off;
 	u64 cluster[4];
-	u32 handle;
 	int ret;
 
-	if ((u32)hook_id >= ZTE_NPU_HOOK_MAX || !words || !out_handle)
-		return -EINVAL;
-	if (!mgr->hooks_ready || !priv->pps_base || !mgr->vpriv->v2_drv ||
-	    !mgr->vpriv->v2_drv->fw_loaded)
+	if (!mgr->hooks_ready || !priv->pps_base || !mod->saved_words)
 		return -ENODEV;
-	if (slot_count < ZTE_NPU_EXT_MIN_SLOTS ||
-	    slot_count > ZTE_NPU_EXT_MAX_SLOTS)
-		return -EINVAL;
 
-	alloc_slots = ALIGN(slot_count + 1U, 4U);
+	alloc_slots = ALIGN(mod->slot_count + 1U, 4U);
 	num_blks = alloc_slots / 4U;
-
-	mod = zv2_ext_alloc_mod_slot_locked(mgr);
-	if (!mod)
-		return -ENOSPC;
 
 	start_blk = bitmap_find_next_zero_area(mgr->block_bitmap,
 					       mgr->pool_total_blocks,
@@ -591,14 +580,14 @@ static int zv2_ext_register_locked(struct zv2_ext_mgr *mgr,
 	    (u32)alloc_pc + (u32)alloc_slots > ZTE_NPU_EXT_POOL_END)
 		return -ERANGE;
 
-	anchor_pc = mgr->hook_pc[hook_id];
-	if (!list_empty(&mgr->chains[hook_id]))
-		old_head = list_first_entry(&mgr->chains[hook_id],
+	anchor_pc = mgr->hook_pc[mod->hook_id];
+	if (!list_empty(&mgr->chains[mod->hook_id]))
+		old_head = list_first_entry(&mgr->chains[mod->hook_id],
 					    struct zv2_ext_mod, link);
-	next_pc = old_head ? old_head->alloc_pc : mgr->hook_ret_pc[hook_id];
+	next_pc = old_head ? old_head->alloc_pc : mgr->hook_ret_pc[mod->hook_id];
 
-	ret = zv2_ext_validate_and_stage(words, slot_count, alloc_pc,
-					 alloc_slots, next_pc, false,
+	ret = zv2_ext_validate_and_stage(mod->saved_words, mod->slot_count,
+					 alloc_pc, alloc_slots, next_pc, false,
 					 mgr->stage_words);
 	if (ret)
 		return ret;
@@ -632,29 +621,71 @@ static int zv2_ext_register_locked(struct zv2_ext_mgr *mgr,
 	bitmap_set(mgr->block_bitmap, start_blk, num_blks);
 	mgr->pool_used_blocks += num_blks;
 
+	mod->alloc_pc = alloc_pc;
+	mod->alloc_slots = alloc_slots;
+	mod->tail_pc = alloc_pc + mod->slot_count;
+	mod->next_pc = next_pc;
+	mod->hw_attached = true;
+	list_add(&mod->link, &mgr->chains[mod->hook_id]);
+	mgr->active_count++;
+	return 0;
+}
+
+static int zv2_ext_register_locked(struct zv2_ext_mgr *mgr,
+				   enum zte_npu_ext_hook_id hook_id,
+				   const char *name, const u64 *words,
+				   u16 slot_count, u32 *out_handle,
+				   u16 *out_alloc_pc, u16 *out_alloc_slots)
+{
+	struct znpb_priv *priv = &mgr->vpriv->base;
+	struct zv2_ext_mod *mod;
+	u64 *copy;
+	u32 handle;
+	int ret;
+
+	if ((u32)hook_id >= ZTE_NPU_HOOK_MAX || !words || !out_handle)
+		return -EINVAL;
+	if (!mgr->hooks_ready || !priv->pps_base || !mgr->vpriv->v2_drv ||
+	    !mgr->vpriv->v2_drv->fw_loaded)
+		return -ENODEV;
+	if (slot_count < ZTE_NPU_EXT_MIN_SLOTS ||
+	    slot_count > ZTE_NPU_EXT_MAX_SLOTS)
+		return -EINVAL;
+
+	mod = zv2_ext_alloc_mod_slot_locked(mgr);
+	if (!mod)
+		return -ENOSPC;
+
+	copy = kmemdup(words, (size_t)slot_count * sizeof(u64), GFP_KERNEL);
+	if (!copy)
+		return -ENOMEM;
+
 	handle = ++mgr->next_handle;
 	if (!handle)
 		handle = ++mgr->next_handle;
 
 	memset(mod, 0, sizeof(*mod));
+	INIT_LIST_HEAD(&mod->link);
 	mod->active = true;
 	mod->hook_id = (u8)hook_id;
-	mod->alloc_pc = alloc_pc;
-	mod->alloc_slots = alloc_slots;
 	mod->slot_count = slot_count;
-	mod->tail_pc = alloc_pc + slot_count;
-	mod->next_pc = next_pc;
 	mod->handle = handle;
+	mod->saved_words = copy;
 	strscpy(mod->name, (name && name[0]) ? name : "unnamed",
 		sizeof(mod->name));
-	list_add(&mod->link, &mgr->chains[hook_id]);
-	mgr->active_count++;
+
+	ret = zv2_ext_hw_install_mod_locked(mgr, mod);
+	if (ret) {
+		kfree(mod->saved_words);
+		memset(mod, 0, sizeof(*mod));
+		return ret;
+	}
 
 	*out_handle = handle;
 	if (out_alloc_pc)
-		*out_alloc_pc = alloc_pc;
+		*out_alloc_pc = mod->alloc_pc;
 	if (out_alloc_slots)
-		*out_alloc_slots = alloc_slots;
+		*out_alloc_slots = mod->alloc_slots;
 	return 0;
 }
 
@@ -664,49 +695,55 @@ static int zv2_ext_unregister_locked(struct zv2_ext_mgr *mgr, u32 handle)
 	struct zv2_ext_mod *mod;
 	struct zv2_ext_mod *prev_mod = NULL;
 	u16 pred_pc, start_blk, num_blks;
-	int ret;
+	int ret = 0;
 
 	mod = zv2_ext_find_mod_locked(mgr, handle);
 	if (!mod)
 		return -ENOENT;
 
-	/* Step 1: Restore predecessor (anchor if head, else prev module tail JMP) */
-	if (mod->link.prev == &mgr->chains[mod->hook_id]) {
-		pred_pc = mgr->hook_pc[mod->hook_id];
-	} else {
-		prev_mod = list_prev_entry(mod, link);
-		pred_pc = prev_mod->tail_pc;
+	if (mod->hw_attached) {
+		/* Step 1: Restore predecessor (anchor if head, else prev module tail JMP) */
+		if (mod->link.prev == &mgr->chains[mod->hook_id]) {
+			pred_pc = mgr->hook_pc[mod->hook_id];
+		} else {
+			prev_mod = list_prev_entry(mod, link);
+			pred_pc = prev_mod->tail_pc;
+		}
+
+		ret = zv2_ext_patch_jmp_slot(priv, pred_pc, mod->alloc_pc, mod->next_pc);
+		if (ret)
+			return ret;
+
+		if (prev_mod)
+			prev_mod->next_pc = mod->next_pc;
+
+		/* Step 2: Drain all micro-engines before scrubbing freed IRAM slots */
+		zv2_ext_drain_mes(priv);
+
+		/* Step 3: Scrub freed range to IDLE and verify 100% readback == IDLE */
+		ret = zv2_ext_scrub_and_verify_idle(priv, mod->alloc_pc, mod->alloc_slots);
+		if (ret)
+			return ret;
+
+		/* Step 4: Release bitmap and module slot */
+		start_blk = (mod->alloc_pc - mgr->pool_start_pc) / 4U;
+		num_blks = mod->alloc_slots / 4U;
+		bitmap_clear(mgr->block_bitmap, start_blk, num_blks);
+		if (mgr->pool_used_blocks >= num_blks)
+			mgr->pool_used_blocks -= num_blks;
+		else
+			mgr->pool_used_blocks = 0U;
+
+		list_del_init(&mod->link);
+		mod->hw_attached = false;
+		if (mgr->active_count > 0U)
+			mgr->active_count--;
 	}
 
-	ret = zv2_ext_patch_jmp_slot(priv, pred_pc, mod->alloc_pc, mod->next_pc);
-	if (ret)
-		return ret;
-
-	if (prev_mod)
-		prev_mod->next_pc = mod->next_pc;
-
-	/* Step 2: Drain all micro-engines before scrubbing freed IRAM slots */
-	zv2_ext_drain_mes(priv);
-
-	/* Step 3: Scrub freed range to IDLE and verify 100% readback == IDLE */
-	ret = zv2_ext_scrub_and_verify_idle(priv, mod->alloc_pc, mod->alloc_slots);
-	if (ret)
-		return ret;
-
-	/* Step 4: Release bitmap and module slot */
-	start_blk = (mod->alloc_pc - mgr->pool_start_pc) / 4U;
-	num_blks = mod->alloc_slots / 4U;
-	bitmap_clear(mgr->block_bitmap, start_blk, num_blks);
-	if (mgr->pool_used_blocks >= num_blks)
-		mgr->pool_used_blocks -= num_blks;
-	else
-		mgr->pool_used_blocks = 0U;
-
-	list_del_init(&mod->link);
+	kfree(mod->saved_words);
+	mod->saved_words = NULL;
 	mod->active = false;
-	if (mgr->active_count > 0U)
-		mgr->active_count--;
-	return 0;
+	return ret;
 }
 
 static int zv2_ext_run_selftest_locked(struct zv2_ext_mgr *mgr,
@@ -775,7 +812,11 @@ static int zv2_ext_run_selftest_locked(struct zv2_ext_mgr *mgr,
 	return 0;
 }
 
-static void zv2_ext_reset_state_locked(struct zv2_ext_mgr *mgr)
+static int zv2_ext_hw_install_spa_prog_locked(struct zv2_ext_mgr *mgr,
+					      struct zv2_ext_spa_prog *sp);
+static int zv2_ext_spa_prog_unregister_locked(struct zv2_ext_mgr *mgr, u32 handle);
+
+static void zv2_ext_reset_hw_state_locked(struct zv2_ext_mgr *mgr)
 {
 	unsigned int i;
 
@@ -785,20 +826,22 @@ static void zv2_ext_reset_state_locked(struct zv2_ext_mgr *mgr)
 	mgr->pool_total_blocks = ZV2_EXT_MAX_BLOCKS;
 	mgr->pool_used_blocks = 0U;
 	mgr->active_count = 0U;
+	mgr->spa_prog_active_count = 0U;
 	bitmap_zero(mgr->block_bitmap, ZV2_EXT_MAX_BLOCKS);
 	for (i = 0U; i < ZTE_NPU_HOOK_MAX; ++i) {
 		mgr->hook_pc[i] = 0U;
 		mgr->hook_ret_pc[i] = 0U;
 		INIT_LIST_HEAD(&mgr->chains[i]);
 	}
-	memset(mgr->mods, 0, sizeof(mgr->mods));
-	memset(mgr->spa_progs, 0, sizeof(mgr->spa_progs));
-	mgr->spa_prog_active_count = 0U;
+	for (i = 0U; i < ZV2_EXT_MAX_MODULES; ++i) {
+		mgr->mods[i].hw_attached = false;
+		INIT_LIST_HEAD(&mgr->mods[i].link);
+	}
+	for (i = 0U; i < ZV2_EXT_MAX_SPA_PROGS; ++i)
+		mgr->spa_progs[i].hw_attached = false;
 	if (mgr->vpriv)
 		zv2_wifi_set_132_rx_pass2_active(mgr->vpriv, false);
 }
-
-static int zv2_ext_spa_prog_unregister_locked(struct zv2_ext_mgr *mgr, u32 handle);
 
 int zv2_ext_hooks_init(struct znpb_v2_kmod_priv *vpriv)
 {
@@ -813,7 +856,7 @@ int zv2_ext_hooks_init(struct znpb_v2_kmod_priv *vpriv)
 
 	mutex_lock(&g_zv2_ext_lock);
 	mgr->vpriv = vpriv;
-	zv2_ext_reset_state_locked(mgr);
+	zv2_ext_reset_hw_state_locked(mgr);
 	g_zv2_ext_mgr = mgr;
 	mutex_unlock(&g_zv2_ext_lock);
 
@@ -824,7 +867,7 @@ int zv2_ext_hooks_init(struct znpb_v2_kmod_priv *vpriv)
 void zv2_ext_hooks_exit(struct znpb_v2_kmod_priv *vpriv)
 {
 	struct zv2_ext_mgr *mgr;
-	unsigned int h;
+	unsigned int i;
 
 	mutex_lock(&g_zv2_ext_lock);
 	mgr = g_zv2_ext_mgr;
@@ -833,23 +876,35 @@ void zv2_ext_hooks_exit(struct znpb_v2_kmod_priv *vpriv)
 		return;
 	}
 
-	if (mgr->hooks_ready && mgr->vpriv && mgr->vpriv->base.pps_base) {
-		unsigned int s;
-
-		for (s = 0U; s < ZV2_EXT_MAX_SPA_PROGS; ++s) {
-			if (mgr->spa_progs[s].active)
-				(void)zv2_ext_spa_prog_unregister_locked(
-					mgr, mgr->spa_progs[s].handle);
+	for (i = 0U; i < ZV2_EXT_MAX_SPA_PROGS; ++i) {
+		if (!mgr->spa_progs[i].active)
+			continue;
+		if (mgr->hooks_ready && mgr->spa_progs[i].hw_attached &&
+		    mgr->vpriv && mgr->vpriv->base.pps_base) {
+			(void)zv2_ext_spa_prog_unregister_locked(
+				mgr, mgr->spa_progs[i].handle);
+		} else {
+			kfree(mgr->spa_progs[i].saved_words);
+			memset(&mgr->spa_progs[i], 0, sizeof(mgr->spa_progs[i]));
 		}
-		for (h = 0U; h < ZTE_NPU_HOOK_MAX; ++h) {
-			while (!list_empty(&mgr->chains[h])) {
-				struct zv2_ext_mod *mod = list_first_entry(
-					&mgr->chains[h], struct zv2_ext_mod, link);
-				if (zv2_ext_unregister_locked(mgr, mod->handle) != 0) {
-					list_del_init(&mod->link);
-					mod->active = false;
-				}
+	}
+	for (i = 0U; i < ZV2_EXT_MAX_MODULES; ++i) {
+		if (!mgr->mods[i].active)
+			continue;
+		if (mgr->hooks_ready && mgr->mods[i].hw_attached &&
+		    mgr->vpriv && mgr->vpriv->base.pps_base) {
+			if (zv2_ext_unregister_locked(mgr, mgr->mods[i].handle) != 0) {
+				list_del_init(&mgr->mods[i].link);
+				kfree(mgr->mods[i].saved_words);
+				mgr->mods[i].saved_words = NULL;
+				mgr->mods[i].hw_attached = false;
+				mgr->mods[i].active = false;
 			}
+		} else {
+			kfree(mgr->mods[i].saved_words);
+			mgr->mods[i].saved_words = NULL;
+			mgr->mods[i].hw_attached = false;
+			mgr->mods[i].active = false;
 		}
 	}
 
@@ -863,7 +918,8 @@ int zv2_ext_hooks_sync_manifest(struct znpb_v2_kmod_priv *vpriv)
 	struct zv2_ext_mgr *mgr;
 	const struct nnp_v2_ext_hooks_info *eh;
 	u16 start_pc, end_pc;
-	unsigned int i;
+	u32 min_h, prev_h = 0U;
+	unsigned int i, replayed_mods = 0U, replayed_spa = 0U;
 
 	if (!vpriv)
 		return -EINVAL;
@@ -875,9 +931,15 @@ int zv2_ext_hooks_sync_manifest(struct znpb_v2_kmod_priv *vpriv)
 		return -ENODEV;
 	}
 
-	zv2_ext_reset_state_locked(mgr);
+	zv2_ext_reset_hw_state_locked(mgr);
 
+	/*
+	 * Keep active consumers (e.g., `zte-nnp-wed` `woe132_tx_meta` & `woe132_rx_ingress`)
+	 * retained in memory while probe firmware or non-ext_hooks firmware is active, so
+	 * switching back to any production `ext_hooks`-capable profile re-attaches cleanly.
+	 */
 	if (!vpriv->v2_drv || !vpriv->v2_drv->fw_loaded ||
+	    vpriv->v2_drv->is_probe_mode ||
 	    !vpriv->v2_drv->manifest.ext_hooks.present) {
 		mutex_unlock(&g_zv2_ext_lock);
 		return 0;
@@ -899,6 +961,50 @@ int zv2_ext_hooks_sync_manifest(struct znpb_v2_kmod_priv *vpriv)
 	mgr->pool_end_pc = end_pc;
 	mgr->pool_total_blocks = (end_pc - start_pc) / 4U;
 	mgr->hooks_ready = true;
+
+	/* Replay retained hook modules in original registration order (ascending handle) */
+	for (;;) {
+		struct zv2_ext_mod *best = NULL;
+
+		min_h = U32_MAX;
+		for (i = 0U; i < ZV2_EXT_MAX_MODULES; ++i) {
+			struct zv2_ext_mod *m = &mgr->mods[i];
+
+			if (m->active && !m->hw_attached && m->saved_words &&
+			    m->handle > prev_h && m->handle <= min_h) {
+				min_h = m->handle;
+				best = m;
+			}
+		}
+		if (!best)
+			break;
+		prev_h = best->handle;
+		if (zv2_ext_hw_install_mod_locked(mgr, best) == 0)
+			replayed_mods++;
+		else
+			dev_warn(vpriv->base.dev,
+				 "ext-hook: replay failed for mod handle=%u (%s)\n",
+				 best->handle, best->name);
+	}
+
+	/* Replay retained SPA ingress programs (e.g., `woe132_rx_ingress`) */
+	for (i = 0U; i < ZV2_EXT_MAX_SPA_PROGS; ++i) {
+		struct zv2_ext_spa_prog *sp = &mgr->spa_progs[i];
+
+		if (!sp->active || sp->hw_attached || !sp->saved_words)
+			continue;
+		if (zv2_ext_hw_install_spa_prog_locked(mgr, sp) == 0)
+			replayed_spa++;
+		else
+			dev_warn(vpriv->base.dev,
+				 "ext-hook: replay failed for spa_prog handle=%u (%s)\n",
+				 sp->handle, sp->name);
+	}
+
+	if (replayed_mods || replayed_spa)
+		dev_info(vpriv->base.dev,
+			 "ext-hook: auto-replayed %u hook mod(s) + %u spa_prog(s) onto new firmware\n",
+			 replayed_mods, replayed_spa);
 
 	mutex_unlock(&g_zv2_ext_lock);
 	return 0;
@@ -1062,8 +1168,8 @@ int zv2_ext_hooks_debugfs_show(struct seq_file *m, void *v)
 
 		if (!sp->active)
 			continue;
-		seq_printf(m, "spa_prog[%u]: handle=%u name=%s pc=[%u..%u) payload=%u p1_mask=0x%llx p2_mask=0x%llx p2_pc=%u\n",
-			   h, sp->handle, sp->name,
+		seq_printf(m, "spa_prog[%u]: handle=%u name=%s attached=%u pc=[%u..%u) payload=%u p1_mask=0x%llx p2_mask=0x%llx p2_pc=%u\n",
+			   h, sp->handle, sp->name, sp->hw_attached ? 1U : 0U,
 			   sp->alloc_pc, sp->alloc_pc + sp->alloc_slots,
 			   sp->slot_count,
 			   (unsigned long long)sp->pass1_ports_mask,
@@ -1075,48 +1181,22 @@ int zv2_ext_hooks_debugfs_show(struct seq_file *m, void *v)
 	return 0;
 }
 
-static int zv2_ext_spa_prog_register_locked(
-	struct zv2_ext_mgr *mgr, const struct zte_npu_ext_spa_prog_desc *desc,
-	u32 *out_handle)
+static int zv2_ext_hw_install_spa_prog_locked(struct zv2_ext_mgr *mgr,
+					      struct zv2_ext_spa_prog *sp)
 {
-	const u64 p1_allowed = GENMASK_ULL(54, 49);
-	const u64 p2_allowed = GENMASK_ULL(47, 16);
 	struct znpb_priv *priv = &mgr->vpriv->base;
-	struct zv2_ext_spa_prog *sp = NULL;
 	unsigned long start_blk;
-	u64 all_ports;
-	u32 attr22, spa49_val = 0U, handle;
+	u64 all_ports = sp->pass1_ports_mask | sp->pass2_ports_mask;
+	u32 attr22, spa49_val = 0U;
 	u16 alloc_slots, num_blks, alloc_pc, pass2_pc, off;
-	unsigned int i, p;
+	unsigned int p;
 	int ret;
 
-	if (!desc || !desc->words || !out_handle)
-		return -EINVAL;
 	if (!mgr->hooks_ready || !priv->pps_base || !mgr->vpriv->v2_drv ||
-	    !mgr->vpriv->v2_drv->fw_loaded)
+	    !mgr->vpriv->v2_drv->fw_loaded || !sp->saved_words)
 		return -ENODEV;
-	if (desc->slot_count < ZTE_NPU_EXT_MIN_SLOTS ||
-	    desc->slot_count > ZTE_NPU_EXT_SPA_PROG_MAX_SLOTS)
-		return -EINVAL;
-	if (desc->pass1_ports_mask == 0ULL ||
-	    (desc->pass1_ports_mask & ~p1_allowed) != 0ULL ||
-	    (desc->pass2_ports_mask & ~p2_allowed) != 0ULL)
-		return -EINVAL;
 
-	all_ports = desc->pass1_ports_mask | desc->pass2_ports_mask;
-	for (i = 0U; i < ZV2_EXT_MAX_SPA_PROGS; ++i) {
-		if (mgr->spa_progs[i].active) {
-			if ((mgr->spa_progs[i].pass1_ports_mask |
-			     mgr->spa_progs[i].pass2_ports_mask) & all_ports)
-				return -EBUSY;
-		} else if (!sp) {
-			sp = &mgr->spa_progs[i];
-		}
-	}
-	if (!sp)
-		return -ENOSPC;
-
-	alloc_slots = ALIGN(desc->slot_count, 4U);
+	alloc_slots = ALIGN(sp->slot_count, 4U);
 	num_blks = alloc_slots / 4U;
 	start_blk = bitmap_find_next_zero_area(mgr->block_bitmap,
 					       mgr->pool_total_blocks,
@@ -1130,7 +1210,7 @@ static int zv2_ext_spa_prog_register_locked(
 	    (u32)alloc_pc + (u32)alloc_slots > ZTE_NPU_EXT_POOL_END)
 		return -ERANGE;
 
-	ret = zv2_ext_validate_and_stage(desc->words, desc->slot_count,
+	ret = zv2_ext_validate_and_stage(sp->saved_words, sp->slot_count,
 					 alloc_pc, alloc_slots, 0U, true,
 					 mgr->stage_words);
 	if (ret)
@@ -1147,7 +1227,7 @@ static int zv2_ext_spa_prog_register_locked(
 		}
 	}
 
-	memset(sp, 0, sizeof(*sp));
+	memset(sp->orig_spa, 0, sizeof(sp->orig_spa));
 	attr22 = priv->is_zx279132 ? 0U : 0x00c00000U;
 
 	/* Step 2: Save original SPA entries & self-discover Pass 2 entry PC from SPA[49] */
@@ -1184,7 +1264,7 @@ static int zv2_ext_spa_prog_register_locked(
 	for (p = 16U; p <= 47U; ++p) {
 		u32 cur;
 
-		if (!(desc->pass2_ports_mask & BIT_ULL(p)))
+		if (!(sp->pass2_ports_mask & BIT_ULL(p)))
 			continue;
 		cur = (sp->orig_spa[p] & ~0x00ffffffU) | attr22 |
 		      (((u32)pass2_pc & 0x3fffU) << 1) | BIT(0);
@@ -1197,7 +1277,7 @@ static int zv2_ext_spa_prog_register_locked(
 	for (p = 49U; p <= 54U; ++p) {
 		u32 cur;
 
-		if (!(desc->pass1_ports_mask & BIT_ULL(p)))
+		if (!(sp->pass1_ports_mask & BIT_ULL(p)))
 			continue;
 		cur = (sp->orig_spa[p] & ~0x00ffffffU) | attr22 |
 		      (((u32)alloc_pc & 0x3fffU) << 1) | BIT(0);
@@ -1210,29 +1290,13 @@ static int zv2_ext_spa_prog_register_locked(
 	bitmap_set(mgr->block_bitmap, start_blk, num_blks);
 	mgr->pool_used_blocks += num_blks;
 
-	handle = ++mgr->next_handle;
-	if (!handle)
-		handle = ++mgr->next_handle;
-
-	sp->active = true;
 	sp->alloc_pc = alloc_pc;
 	sp->alloc_slots = alloc_slots;
-	sp->slot_count = desc->slot_count;
 	sp->pass2_entry_pc = pass2_pc;
-	sp->handle = handle;
-	sp->pass1_ports_mask = desc->pass1_ports_mask;
-	sp->pass2_ports_mask = desc->pass2_ports_mask;
-	strscpy(sp->name, (desc->name && desc->name[0]) ? desc->name : "spa_prog",
-		sizeof(sp->name));
+	sp->hw_attached = true;
 	mgr->spa_prog_active_count++;
-	if (desc->pass2_ports_mask != 0ULL)
+	if (sp->pass2_ports_mask != 0ULL)
 		zv2_wifi_set_132_rx_pass2_active(mgr->vpriv, true);
-
-	*out_handle = handle;
-	if (desc->out_alloc_pc)
-		*desc->out_alloc_pc = alloc_pc;
-	if (desc->out_pass2_entry_pc)
-		*desc->out_pass2_entry_pc = pass2_pc;
 	return 0;
 
 err_restore_spa:
@@ -1246,6 +1310,80 @@ err_restore_spa:
 	return ret;
 }
 
+static int zv2_ext_spa_prog_register_locked(
+	struct zv2_ext_mgr *mgr, const struct zte_npu_ext_spa_prog_desc *desc,
+	u32 *out_handle)
+{
+	const u64 p1_allowed = GENMASK_ULL(54, 49);
+	const u64 p2_allowed = GENMASK_ULL(47, 16);
+	struct znpb_priv *priv = &mgr->vpriv->base;
+	struct zv2_ext_spa_prog *sp = NULL;
+	u64 all_ports;
+	u64 *copy;
+	u32 handle;
+	unsigned int i;
+	int ret;
+
+	if (!desc || !desc->words || !out_handle)
+		return -EINVAL;
+	if (!mgr->hooks_ready || !priv->pps_base || !mgr->vpriv->v2_drv ||
+	    !mgr->vpriv->v2_drv->fw_loaded)
+		return -ENODEV;
+	if (desc->slot_count < ZTE_NPU_EXT_MIN_SLOTS ||
+	    desc->slot_count > ZTE_NPU_EXT_SPA_PROG_MAX_SLOTS)
+		return -EINVAL;
+	if (desc->pass1_ports_mask == 0ULL ||
+	    (desc->pass1_ports_mask & ~p1_allowed) != 0ULL ||
+	    (desc->pass2_ports_mask & ~p2_allowed) != 0ULL)
+		return -EINVAL;
+
+	all_ports = desc->pass1_ports_mask | desc->pass2_ports_mask;
+	for (i = 0U; i < ZV2_EXT_MAX_SPA_PROGS; ++i) {
+		if (mgr->spa_progs[i].active) {
+			if ((mgr->spa_progs[i].pass1_ports_mask |
+			     mgr->spa_progs[i].pass2_ports_mask) & all_ports)
+				return -EBUSY;
+		} else if (!sp) {
+			sp = &mgr->spa_progs[i];
+		}
+	}
+	if (!sp)
+		return -ENOSPC;
+
+	copy = kmemdup(desc->words, (size_t)desc->slot_count * sizeof(u64),
+		       GFP_KERNEL);
+	if (!copy)
+		return -ENOMEM;
+
+	handle = ++mgr->next_handle;
+	if (!handle)
+		handle = ++mgr->next_handle;
+
+	memset(sp, 0, sizeof(*sp));
+	sp->active = true;
+	sp->slot_count = desc->slot_count;
+	sp->handle = handle;
+	sp->pass1_ports_mask = desc->pass1_ports_mask;
+	sp->pass2_ports_mask = desc->pass2_ports_mask;
+	sp->saved_words = copy;
+	strscpy(sp->name, (desc->name && desc->name[0]) ? desc->name : "spa_prog",
+		sizeof(sp->name));
+
+	ret = zv2_ext_hw_install_spa_prog_locked(mgr, sp);
+	if (ret) {
+		kfree(sp->saved_words);
+		memset(sp, 0, sizeof(*sp));
+		return ret;
+	}
+
+	*out_handle = handle;
+	if (desc->out_alloc_pc)
+		*desc->out_alloc_pc = sp->alloc_pc;
+	if (desc->out_pass2_entry_pc)
+		*desc->out_pass2_entry_pc = sp->pass2_entry_pc;
+	return 0;
+}
+
 static int zv2_ext_spa_prog_unregister_locked(struct zv2_ext_mgr *mgr,
 					      u32 handle)
 {
@@ -1254,7 +1392,7 @@ static int zv2_ext_spa_prog_unregister_locked(struct zv2_ext_mgr *mgr,
 	u16 start_blk, num_blks;
 	bool any_p2 = false;
 	unsigned int i, p;
-	int ret;
+	int ret = 0;
 
 	if (!handle)
 		return -EINVAL;
@@ -1268,40 +1406,44 @@ static int zv2_ext_spa_prog_unregister_locked(struct zv2_ext_mgr *mgr,
 	if (!sp)
 		return -ENOENT;
 
-	/* Step 1: Restore Pass 1 SPA FIRST to stop new entries into alloc_pc */
-	mutex_lock(&priv->np_ind_lock);
-	for (p = 49U; p <= 54U; ++p) {
-		if (sp->pass1_ports_mask & BIT_ULL(p))
-			(void)znpb_spa_indirect_write(priv, p, 0U, sp->orig_spa[p]);
+	if (sp->hw_attached) {
+		/* Step 1: Restore Pass 1 SPA FIRST to stop new entries into alloc_pc */
+		mutex_lock(&priv->np_ind_lock);
+		for (p = 49U; p <= 54U; ++p) {
+			if (sp->pass1_ports_mask & BIT_ULL(p))
+				(void)znpb_spa_indirect_write(priv, p, 0U, sp->orig_spa[p]);
+		}
+		mutex_unlock(&priv->np_ind_lock);
+
+		/* Step 2: Drain all micro-engines before restoring Pass 2 SPA */
+		zv2_ext_drain_mes(priv);
+
+		mutex_lock(&priv->np_ind_lock);
+		for (p = 16U; p <= 47U; ++p) {
+			if (sp->pass2_ports_mask & BIT_ULL(p))
+				(void)znpb_spa_indirect_write(priv, p, 0U, sp->orig_spa[p]);
+		}
+		mutex_unlock(&priv->np_ind_lock);
+
+		zv2_ext_drain_mes(priv);
+
+		/* Step 3: 100% IDLE scrub + readback verify freed IRAM */
+		ret = zv2_ext_scrub_and_verify_idle(priv, sp->alloc_pc, sp->alloc_slots);
+
+		start_blk = (sp->alloc_pc - mgr->pool_start_pc) / 4U;
+		num_blks = sp->alloc_slots / 4U;
+		bitmap_clear(mgr->block_bitmap, start_blk, num_blks);
+		if (mgr->pool_used_blocks >= num_blks)
+			mgr->pool_used_blocks -= num_blks;
+		if (mgr->spa_prog_active_count > 0U)
+			mgr->spa_prog_active_count--;
 	}
-	mutex_unlock(&priv->np_ind_lock);
 
-	/* Step 2: Drain all micro-engines before restoring Pass 2 SPA */
-	zv2_ext_drain_mes(priv);
-
-	mutex_lock(&priv->np_ind_lock);
-	for (p = 16U; p <= 47U; ++p) {
-		if (sp->pass2_ports_mask & BIT_ULL(p))
-			(void)znpb_spa_indirect_write(priv, p, 0U, sp->orig_spa[p]);
-	}
-	mutex_unlock(&priv->np_ind_lock);
-
-	zv2_ext_drain_mes(priv);
-
-	/* Step 3: 100% IDLE scrub + readback verify freed IRAM */
-	ret = zv2_ext_scrub_and_verify_idle(priv, sp->alloc_pc, sp->alloc_slots);
-
-	start_blk = (sp->alloc_pc - mgr->pool_start_pc) / 4U;
-	num_blks = sp->alloc_slots / 4U;
-	bitmap_clear(mgr->block_bitmap, start_blk, num_blks);
-	if (mgr->pool_used_blocks >= num_blks)
-		mgr->pool_used_blocks -= num_blks;
-	if (mgr->spa_prog_active_count > 0U)
-		mgr->spa_prog_active_count--;
+	kfree(sp->saved_words);
 	memset(sp, 0, sizeof(*sp));
 
 	for (i = 0U; i < ZV2_EXT_MAX_SPA_PROGS; ++i) {
-		if (mgr->spa_progs[i].active &&
+		if (mgr->spa_progs[i].active && mgr->spa_progs[i].hw_attached &&
 		    mgr->spa_progs[i].pass2_ports_mask != 0ULL) {
 			any_p2 = true;
 			break;
