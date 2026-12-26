@@ -84,3 +84,27 @@ msgstr "路径无响应"
 
 msgid "Read-only account"
 msgstr "只读账户"
+
+msgid "Only UCI logical WAN interfaces are listed; LAN bridges are never modified. Dynamic IPv6 companion interfaces (for example wan_6) are mapped to the static interface they belong to."
+msgstr "仅列出 UCI 逻辑 WAN 接口，绝不修改 LAN 网桥。动态 IPv6 伴随接口（例如 wan_6）会映射到其所属的静态接口。"
+
+msgid "Dynamic IPv6 interface: %s"
+msgstr "动态 IPv6 接口：%s"
+
+msgid "Probe settings saved."
+msgstr "探测设置已保存。"
+
+msgid "IPv6 targets"
+msgstr "IPv6 目标"
+
+msgid "Total probe timeout (seconds)"
+msgstr "探测总超时（秒）"
+
+msgid "Save probe settings"
+msgstr "保存探测设置"
+
+msgid "Invalid IPv6 target: "
+msgstr "无效的 IPv6 目标："
+
+msgid "Timeout must be between 1 and 12 seconds."
+msgstr "超时必须在 1 到 12 秒之间。"

@@ -27,6 +27,7 @@
 				],
 				"uci": [
 					"set",
+					"delete",
 					"commit",
 					"revert",
 					"apply"

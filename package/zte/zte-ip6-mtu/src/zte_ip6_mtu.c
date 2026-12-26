@@ -50,8 +50,10 @@
  * therefore corresponds to path MTU = P + 48 and TCP MSS = P + 8. */
 #define IPV6_HDR 40U
 #define ICMPV6_HDR 8U
-#define MSS_MIN 1200U
+#define IPV6_MIN_MTU 1280U
+#define MSS_MIN (IPV6_MIN_MTU - IPV6_HDR)
 #define PROBE_MAX_SEC 12U
+#define LINK_WAIT_MS 18000ULL
 
 #define CFG_PATH "/etc/config/zte_ip6_mtu"
 #define MAX_IFNAME 32
@@ -111,6 +113,97 @@ static bool name_valid(const char *name)
 static bool iface_dev_valid(const char *name)
 {
 	return name_valid(name) && if_nametoindex(name) > 0;
+}
+
+/* --------------------------- UCI line parsing ---------------------------- */
+
+#define UCI_TOK_LEN 160
+
+/* Split one UCI line into tokens.  Accepts unquoted, single- and
+ * double-quoted values (the writer may emit any of them) and strips the
+ * line terminator, so callers never depend on a particular quoting style. */
+static int uci_split(char *line, char tok[][UCI_TOK_LEN], int maxtok)
+{
+	char *p = line;
+	int n = 0;
+
+	while (*p && n < maxtok) {
+		while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+			p++;
+		if (!*p)
+			break;
+		if (*p == '#')
+			break;
+		size_t o = 0;
+		char *d = tok[n];
+
+		if (*p == '\'' || *p == '"') {
+			char q = *p++;
+
+			while (*p && *p != q) {
+				if (o + 1U < UCI_TOK_LEN)
+					d[o++] = *p;
+				p++;
+			}
+			if (*p == q)
+				p++;
+		} else {
+			while (*p && *p != ' ' && *p != '\t' && *p != '\r' &&
+			       *p != '\n') {
+				if (o + 1U < UCI_TOK_LEN)
+					d[o++] = *p;
+				p++;
+			}
+		}
+		d[o] = '\0';
+		n++;
+	}
+	return n;
+}
+
+struct net_iface_info {
+	bool found;
+	bool defaultroute;
+	char proto[32];
+};
+
+/* Look up a static `config interface '<name>'` section in
+ * /etc/config/network.  Returns 0 when the section exists, 1 otherwise. */
+static int network_iface_lookup(const char *name, struct net_iface_info *info)
+{
+	char line[512];
+	bool in_sec = false;
+	FILE *f = fopen("/etc/config/network", "r");
+
+	memset(info, 0, sizeof(*info));
+	if (!f)
+		return 1;
+	while (fgets(line, sizeof(line), f)) {
+		char tok[8][UCI_TOK_LEN];
+		int n = uci_split(line, tok, 8);
+
+		if (n < 2)
+			continue;
+		if (!strcmp(tok[0], "config")) {
+			if (in_sec)
+				break;
+			if (n >= 3 && !strcmp(tok[1], "interface")) {
+				in_sec = !strcmp(tok[2], name);
+				if (in_sec)
+					info->found = true;
+			}
+			continue;
+		}
+		if (!in_sec || strcmp(tok[0], "option") || n < 3)
+			continue;
+		if (!strcmp(tok[1], "proto")) {
+			snprintf(info->proto, sizeof(info->proto), "%s", tok[2]);
+		} else if (!strcmp(tok[1], "defaultroute")) {
+			info->defaultroute = !strcmp(tok[2], "1");
+		}
+	}
+	fclose(f);
+	return info->found ? 0 : 1;
 }
 
 /* ------------------------------ config ---------------------------------- */
@@ -268,7 +361,8 @@ static int iface_mtu(const char *name, unsigned int *mtu)
 
 /* Find the interface carrying the lowest-metric default IPv6 route.
  * /proc/net/ipv6_route is sorted by prefix, not by metric, so taking the
- * first default route can pick a backup WAN. */
+ * first default route can pick a backup WAN.  The 128-bit prefix fields
+ * must be parsed as strings: 32 hex digits overflow unsigned long. */
 static int find_wan_iface(char *out, size_t outlen)
 {
 	FILE *f = fopen("/proc/net/ipv6_route", "r");
@@ -279,21 +373,23 @@ static int find_wan_iface(char *out, size_t outlen)
 		return -1;
 
 	while (fgets(line, sizeof(line), f)) {
-		unsigned long dest_prefix = 0, dest_plen = 0, src_prefix = 0, src_plen = 0;
-		unsigned long next_prefix = 0, next_plen = 0;
-		unsigned long metric = 0, ref = 0, flags = 0;
-		char iface[MAX_IFNAME] = "";
+		char tok[10][UCI_TOK_LEN];
+		int n = uci_split(line, tok, 10);
+		unsigned long dest_plen, metric, flags;
+		const char *iface;
 
-		if (sscanf(line, "%lx %lx %lx %lx %lx %lx %lx %lx %lx %31s",
-			   &dest_prefix, &dest_plen, &src_prefix, &src_plen,
-			   &next_prefix, &next_plen, &metric, &ref, &flags,
-			   iface) < 10)
+		if (n < 10)
 			continue;
-		if (dest_plen != 0)
+		/* tokens: dest plen src plen gateway metric ref use flags iface */
+		dest_plen = strtoul(tok[1], NULL, 16);
+		metric = strtoul(tok[5], NULL, 16);
+		flags = strtoul(tok[8], NULL, 16);
+		iface = tok[9];
+		if (dest_plen != 0UL)
 			continue;
 		if (!iface[0] || !strcmp(iface, "lo"))
 			continue;
-		if (flags & 0x0200)
+		if (flags & 0x0200UL)	/* RTF_REJECT */
 			continue;
 		if (!name_valid(iface))
 			continue;
@@ -399,43 +495,15 @@ static int resolve_l3_device(const char *logical, char *out, size_t outlen)
 
 /* PPPoE adds 8 bytes of encapsulation on top of the kernel IP MTU; native
  * IPoE/DHCPv6 links have no such overhead.  Determine it from the UCI
- * interface proto, falling back to the kernel device name. */
+ * interface proto (quote-style independent), falling back to the kernel
+ * device name. */
 static unsigned int pppoe_overhead(const char *logical, const char *ifname)
 {
-	char line[512], want[64];
-	bool in_sec = false;
-	FILE *f;
+	struct net_iface_info info;
 
-	if (logical && name_valid(logical)) {
-		snprintf(want, sizeof(want), "config interface '%s'", logical);
-		f = fopen("/etc/config/network", "r");
-		if (f) {
-			while (fgets(line, sizeof(line), f)) {
-				char *p = line;
-
-				while (*p == ' ' || *p == '\t')
-					p++;
-				if (!strncmp(p, "config ", 7)) {
-					in_sec = !strncmp(p, want, strlen(want));
-					continue;
-				}
-				if (!in_sec || strncmp(p, "option proto ", 13))
-					continue;
-				p += 13;
-				char *e = p;
-
-				while (*e && *e != '\n' && *e != '\r' &&
-				       *e != ' ' && *e != '\t')
-					e++;
-				*e = '\0';
-				char *val = strip_quotes(p);
-
-				fclose(f);
-				return !strcmp(val, "pppoe") ? PPPOE_HDR : 0U;
-			}
-			fclose(f);
-		}
-	}
+	if (logical && name_valid(logical) &&
+	    network_iface_lookup(logical, &info) == 0)
+		return !strcmp(info.proto, "pppoe") ? PPPOE_HDR : 0U;
 	if (ifname && !strncmp(ifname, "pppoe-", 6U))
 		return PPPOE_HDR;
 	return 0U;
@@ -447,66 +515,50 @@ static unsigned int pppoe_overhead(const char *logical, const char *ifname)
  * section would silently change the wrong interface and ifdown it. */
 static bool uci_wan_interface(const char *name)
 {
-	char line[512];
-	bool in_sec = false, is_wan = false;
-	FILE *f;
+	struct net_iface_info info;
 
 	if (!name_valid(name) || !strcmp(name, "lan") || if_nametoindex(name) > 0)
 		return false;
-	f = fopen("/etc/config/network", "r");
-	if (!f)
+	if (network_iface_lookup(name, &info) != 0)
 		return false;
-	while (fgets(line, sizeof(line), f)) {
-		char *p = line, *val, *e;
+	if (strstr(name, "wan") || info.defaultroute)
+		return true;
+	return !strcmp(info.proto, "pppoe") || !strcmp(info.proto, "dhcpv6") ||
+	       !strcmp(info.proto, "dhcp");
+}
 
-		/* strip_quotes() looks at the last character, so drop the
-		 * fgets() line terminator before tokenising. */
-		line[strcspn(line, "\r\n")] = '\0';
-		while (*p == ' ' || *p == '\t')
-			p++;
-		if (!strncmp(p, "config ", 7)) {
-			if (in_sec)
-				break;
-			p += 7;
-			while (*p == ' ' || *p == '\t')
-				p++;
-			if (strncmp(p, "interface", 9))
-				continue;
-			p += 9;
-			while (*p == ' ' || *p == '\t')
-				p++;
-			val = strip_quotes(p);
-			e = val;
-			while (*e && *e != '\n' && *e != '\r' && *e != ' ' &&
-			       *e != '\t')
-				e++;
-			*e = '\0';
-			in_sec = !strcmp(val, name);
-			if (in_sec)
-				is_wan = (strstr(name, "wan") != NULL);
-			continue;
-		}
-		if (!in_sec)
-			continue;
-		if (!strncmp(p, "option proto ", 13)) {
-			p += 13;
-			val = strip_quotes(p);
-			e = val;
-			while (*e && *e != '\n' && *e != '\r' && *e != ' ' &&
-			       *e != '\t' && *e != '\'')
-				e++;
-			*e = '\0';
-			if (!strcmp(val, "pppoe") || !strcmp(val, "dhcpv6") ||
-			    !strcmp(val, "dhcp"))
-				is_wan = true;
-		} else if (!strncmp(p, "option defaultroute ", 20)) {
-			p += 20;
-			if (!strncmp(strip_quotes(p), "1", 1))
-				is_wan = true;
+/* Map a dynamic IPv6 interface (e.g. "wan_6", or "wan6" on older setups)
+ * back to the static UCI logical WAN section it belongs to.  Returns true
+ * and writes the static section name to out when one exists. */
+static bool normalize_wan_logical(const char *in, char *out, size_t outlen)
+{
+	char base[MAX_IFNAME];
+	size_t n;
+
+	if (!in || !*in || !out || outlen == 0U)
+		return false;
+	if (uci_wan_interface(in)) {
+		snprintf(out, outlen, "%s", in);
+		return true;
+	}
+	n = strlen(in);
+	if (n >= 3U && !strcmp(in + n - 2U, "_6") && n - 2U < sizeof(base)) {
+		memcpy(base, in, n - 2U);
+		base[n - 2U] = '\0';
+		if (uci_wan_interface(base)) {
+			snprintf(out, outlen, "%s", base);
+			return true;
 		}
 	}
-	fclose(f);
-	return in_sec && is_wan;
+	if (n >= 2U && in[n - 1U] == '6' && n - 1U < sizeof(base)) {
+		memcpy(base, in, n - 1U);
+		base[n - 1U] = '\0';
+		if (uci_wan_interface(base)) {
+			snprintf(out, outlen, "%s", base);
+			return true;
+		}
+	}
+	return false;
 }
 
 /* Read the first global IPv6 address of an interface. */
@@ -573,18 +625,24 @@ static uint16_t icmp6_checksum(const struct in6_addr *src,
 
 /* Send one ICMPv6 echo request with IPV6_DONTFRAG bound to the given
  * interface.  Unlike a SYN-only TCP connect(), this actually emits a
- * payload-sized datagram and therefore detects egress path-MTU limits. */
+ * payload-sized datagram and therefore detects egress path-MTU limits.
+ * An ICMP6_FILTER admits only echo replies and packet-too-big errors, and
+ * the receive loop keeps draining until the reply arrives or the caller's
+ * monotonic deadline expires, so stray RA/NA/NS traffic cannot make a
+ * probe look failed. */
 static int icmp_size_ok(const char *iface, const char *target,
 			unsigned int payload, unsigned int timeout_ms,
 			uint16_t ident)
 {
 	struct sockaddr_in6 sa, local;
 	socklen_t local_len = sizeof(local);
+	struct icmp6_filter filt;
 	struct icmp6_hdr *ih;
 	uint8_t pkt[ICMPV6_HDR + MAX_ICMP_PAYLOAD];
 	uint8_t rbuf[ICMPV6_HDR + MAX_ICMP_PAYLOAD + 256U];
 	struct pollfd pfd;
 	char addrbuf[64];
+	uint64_t deadline;
 	int fd, on = 1, rc = -1;
 	size_t total = ICMPV6_HDR + payload;
 
@@ -597,7 +655,12 @@ static int icmp_size_ok(const char *iface, const char *target,
 	fd = socket(AF_INET6, SOCK_RAW, IPPROTO_ICMPV6);
 	if (fd < 0)
 		return -1;
-	if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, iface,
+	ICMP6_FILTER_SETBLOCKALL(&filt);
+	ICMP6_FILTER_SETPASS(ICMP6_ECHO_REPLY, &filt);
+	ICMP6_FILTER_SETPASS(ICMP6_PACKET_TOO_BIG, &filt);
+	if (setsockopt(fd, IPPROTO_ICMPV6, ICMP6_FILTER, &filt,
+		       sizeof(filt)) < 0 ||
+	    setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, iface,
 		       (socklen_t)strlen(iface) + 1U) < 0 ||
 	    setsockopt(fd, IPPROTO_IPV6, IPV6_DONTFRAG, &on, sizeof(on)) < 0 ||
 	    connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
@@ -631,21 +694,50 @@ static int icmp_size_ok(const char *iface, const char *target,
 		return -1;
 	}
 
-	pfd.fd = fd;
-	pfd.events = POLLIN;
-	pfd.revents = 0;
-	if (poll(&pfd, 1, (int)timeout_ms) > 0 && (pfd.revents & POLLIN)) {
-		ssize_t n = recv(fd, rbuf, sizeof(rbuf), 0);
+	deadline = mono_ms() + timeout_ms;
+	for (;;) {
+		uint64_t now = mono_ms();
+		ssize_t n;
 		struct icmp6_hdr *rh;
+		int pr;
 
-		if (n >= (ssize_t)ICMPV6_HDR) {
-			rh = (struct icmp6_hdr *)rbuf;
-			if (rh->icmp6_type == ICMP6_ECHO_REPLY &&
-			    rh->icmp6_id == ident &&
-			    rh->icmp6_seq == ih->icmp6_seq &&
-			    icmp6_checksum(&sa.sin6_addr, &local.sin6_addr,
-					   rbuf, (size_t)n) == 0)
-				rc = 0;
+		if (now >= deadline)
+			break;
+		pfd.fd = fd;
+		pfd.events = POLLIN;
+		pfd.revents = 0;
+		pr = poll(&pfd, 1, (int)(deadline - now));
+		if (pr < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (pr == 0)
+			break;
+		if (!(pfd.revents & POLLIN)) {
+			if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))
+				break;
+			continue;
+		}
+		n = recv(fd, rbuf, sizeof(rbuf), MSG_DONTWAIT);
+		if (n < 0) {
+			if (errno == EINTR || errno == EAGAIN ||
+			    errno == EWOULDBLOCK)
+				continue;
+			break;
+		}
+		if (n < (ssize_t)ICMPV6_HDR)
+			continue;
+		rh = (struct icmp6_hdr *)rbuf;
+		if (rh->icmp6_type == ICMP6_PACKET_TOO_BIG)
+			break;	/* path is smaller than this probe */
+		if (rh->icmp6_type == ICMP6_ECHO_REPLY &&
+		    rh->icmp6_id == ident &&
+		    rh->icmp6_seq == ih->icmp6_seq &&
+		    icmp6_checksum(&sa.sin6_addr, &local.sin6_addr,
+				   rbuf, (size_t)n) == 0) {
+			rc = 0;
+			break;
 		}
 	}
 	close(fd);
@@ -702,6 +794,7 @@ static int run_probe(const struct mtu_cfg *c, struct probe_result *r,
 {
 	char iface[MAX_IFNAME] = "";
 	char logical[MAX_IFNAME] = "";
+	char argname[MAX_IFNAME] = "";
 	unsigned int cur = 0, hi, lo;
 	unsigned int icmp_mss = 0, best_mss = 0;
 	uint64_t deadline;
@@ -715,24 +808,28 @@ static int run_probe(const struct mtu_cfg *c, struct probe_result *r,
 				r->iface);
 			return -1;
 		}
-		/* The UI passes UCI logical names (e.g. "wan"); resolve them
-		 * to the kernel L3 device (e.g. "pppoe-wan"), and accept an
-		 * actual kernel device name as well. */
-		if (iface_mtu(r->iface, &test_mtu) == 0 && test_mtu > 0U) {
+		/* The UI can hand over a dynamic IPv6 companion such as
+		 * "wan_6"; map it to its static logical WAN section ("wan")
+		 * first.  Kernel device names are still accepted as-is. */
+		if (normalize_wan_logical(r->iface, argname, sizeof(argname)))
+			snprintf(r->iface, sizeof(r->iface), "%s", argname);
+		else
+			snprintf(argname, sizeof(argname), "%s", r->iface);
+		if (iface_mtu(argname, &test_mtu) == 0 && test_mtu > 0U) {
 			char wan_dev[MAX_IFNAME] = "";
 
-			snprintf(iface, sizeof(iface), "%s", r->iface);
+			snprintf(iface, sizeof(iface), "%s", argname);
 			/* Only inherit the configured logical name when the
 			 * kernel device actually belongs to it. */
 			if (c->iface[0] &&
 			    resolve_l3_device(c->iface, wan_dev, sizeof(wan_dev)) == 0 &&
 			    !strcmp(wan_dev, iface))
 				snprintf(logical, sizeof(logical), "%s", c->iface);
-		} else if (resolve_l3_device(r->iface, iface, sizeof(iface)) == 0) {
-			snprintf(logical, sizeof(logical), "%s", r->iface);
+		} else if (resolve_l3_device(argname, iface, sizeof(iface)) == 0) {
+			snprintf(logical, sizeof(logical), "%s", argname);
 		} else {
 			fprintf(stderr, "zte-ip6-mtu: invalid interface name: %s\n",
-				r->iface);
+				argname);
 			return -1;
 		}
 	} else {
@@ -768,6 +865,10 @@ static int run_probe(const struct mtu_cfg *c, struct probe_result *r,
 		fprintf(stderr,
 			"zte-ip6-mtu: no probe target configured in %s (add list target '...')\n",
 			CFG_PATH);
+	} else if (cur < IPV6_MIN_MTU) {
+		fprintf(stderr,
+			"zte-ip6-mtu: current MTU %u is below the IPv6 minimum %u\n",
+			cur, IPV6_MIN_MTU);
 	} else {
 		icmp_mss = icmp_mss_scan(c, iface, lo, hi, deadline);
 		if (icmp_mss) {
@@ -838,15 +939,15 @@ static int link_restart(const char *iface)
 	char *argv_up[] = { (char *)"ifup", (char *)iface, NULL };
 
 	(void)run_cmd(argv_down);
-	sleep(2);
 	return run_cmd(argv_up) == 0 ? 0 : -1;
 }
 
 static int run_apply(const struct mtu_cfg *c, struct probe_result *r,
 		     unsigned int value, bool have_value)
 {
-	char iface[MAX_IFNAME];
-	unsigned int i;
+	char raw[MAX_IFNAME], iface[MAX_IFNAME];
+	unsigned int overhead, min_mtu, expected;
+	uint64_t deadline;
 
 	/* --iface selects the target logical interface; only fall back to the
 	 * configured one when the caller did not pass an explicit interface. */
@@ -855,7 +956,7 @@ static int run_apply(const struct mtu_cfg *c, struct probe_result *r,
 			fprintf(stderr, "zte-ip6-mtu: invalid interface name\n");
 			return -1;
 		}
-		snprintf(iface, sizeof(iface), "%s", r->iface);
+		snprintf(raw, sizeof(raw), "%s", r->iface);
 	} else {
 		if (!c->iface[0]) {
 			fprintf(stderr,
@@ -867,11 +968,23 @@ static int run_apply(const struct mtu_cfg *c, struct probe_result *r,
 			fprintf(stderr, "zte-ip6-mtu: unsafe configured iface name\n");
 			return -1;
 		}
-		snprintf(iface, sizeof(iface), "%s", c->iface);
+		snprintf(raw, sizeof(raw), "%s", c->iface);
 	}
 
+	/* Accept dynamic IPv6 companions (wan_6/wan6) by mapping them to the
+	 * static UCI logical WAN section before changing any state. */
+	if (!normalize_wan_logical(raw, iface, sizeof(iface)) ||
+	    !uci_wan_interface(iface)) {
+		fprintf(stderr,
+			"zte-ip6-mtu: refusing to change %s: not a UCI logical WAN interface\n",
+			raw);
+		return -1;
+	}
+	if (!r->iface[0] || strcmp(r->iface, iface) != 0)
+		snprintf(r->iface, sizeof(r->iface), "%s", iface);
+
 	if (!have_value) {
-		if (run_probe(c, r, r->iface[0] != '\0') < 0)
+		if (run_probe(c, r, true) < 0)
 			return -1;
 		if (!r->measured) {
 			fprintf(stderr,
@@ -882,16 +995,13 @@ static int run_apply(const struct mtu_cfg *c, struct probe_result *r,
 		value = r->uci_mtu;
 	}
 
-	if (value < 576U || value > 9000U) {
-		fprintf(stderr, "zte-ip6-mtu: refusing an out of range MTU: %u\n",
-			value);
-		return -1;
-	}
-
-	if (!uci_wan_interface(iface)) {
+	overhead = pppoe_overhead(iface, NULL);
+	min_mtu = IPV6_MIN_MTU + overhead;
+	if (value < min_mtu || value > 9000U) {
 		fprintf(stderr,
-			"zte-ip6-mtu: refusing to change %s: not a UCI logical WAN interface\n",
-			iface);
+			"zte-ip6-mtu: refusing MTU %u: IPv6 needs at least %u%s\n",
+			value, min_mtu,
+			overhead ? " (1280 kernel MTU + PPPoE overhead)" : "");
 		return -1;
 	}
 
@@ -900,33 +1010,30 @@ static int run_apply(const struct mtu_cfg *c, struct probe_result *r,
 		return -1;
 	}
 
+	expected = value - overhead;
+	deadline = mono_ms() + LINK_WAIT_MS;
 	if (link_restart(iface) != 0)
 		fprintf(stderr, "zte-ip6-mtu: the link did not restart cleanly\n");
 
-	for (i = 0; i < 40U; i++) {
-		/* A UCI logical interface (e.g. "wan") is not necessarily a
-		 * kernel device (e.g. "pppoe-wan"), and that device may come
-		 * back only after ifup: resolve it on every poll. */
-		char check_iface[MAX_IFNAME];
+	for (;;) {
+		/* The UCI logical interface ("wan") is not the kernel device
+		 * ("pppoe-wan"); resolve l3_device on every poll until the
+		 * restarted link reports the new kernel MTU or the bounded
+		 * wait expires (kept well below the rpcd 30s exec limit). */
+		char dev[MAX_IFNAME];
 		unsigned int now = 0;
 
-		sleep(1);
-		if (r->iface[0] && iface_mtu(r->iface, &now) == 0 && now > 0U)
-			snprintf(check_iface, sizeof(check_iface), "%s", r->iface);
-		else if (r->iface[0] && !strcmp(r->iface, c->iface) &&
-			 find_wan_iface(check_iface, sizeof(check_iface)) == 0)
-			; /* configured logical WAN -> its kernel device */
-		else
-			snprintf(check_iface, sizeof(check_iface), "%s",
-				 r->iface[0] ? r->iface : iface);
-
-		if (iface_mtu(check_iface, &now) == 0 && now > 0U) {
+		if (resolve_l3_device(iface, dev, sizeof(dev)) == 0 &&
+		    iface_mtu(dev, &now) == 0 && now == expected) {
 			r->current_mtu = now;
 			printf("applied=%u\n", value);
 			printf("kernel_mtu=%u\n", now);
-			printf("iface=%s\n", check_iface);
+			printf("iface=%s\n", dev);
 			return 0;
 		}
+		if (mono_ms() >= deadline)
+			break;
+		sleep(1);
 	}
 
 	fprintf(stderr, "zte-ip6-mtu: the interface did not come back\n");
@@ -938,10 +1045,19 @@ static int run_status(struct mtu_cfg *c, struct probe_result *r, bool json)
 	unsigned int cur = 0;
 
 	if (r->iface[0]) {
-		char dev[MAX_IFNAME];
+		char want[MAX_IFNAME], dev[MAX_IFNAME];
 
-		if (!iface_dev_valid(r->iface)) {
-			if (resolve_l3_device(r->iface, dev, sizeof(dev)) != 0 ||
+		if (!name_valid(r->iface)) {
+			fprintf(stderr, "zte-ip6-mtu: invalid interface name: %s\n",
+				r->iface);
+			return -1;
+		}
+		if (!normalize_wan_logical(r->iface, want, sizeof(want)))
+			snprintf(want, sizeof(want), "%s", r->iface);
+		if (iface_dev_valid(want)) {
+			snprintf(r->iface, sizeof(r->iface), "%s", want);
+		} else {
+			if (resolve_l3_device(want, dev, sizeof(dev)) != 0 ||
 			    !iface_dev_valid(dev)) {
 				fprintf(stderr, "zte-ip6-mtu: invalid interface name: %s\n",
 					r->iface);

@@ -37,60 +37,88 @@ return view.extend({
 	/*
 	 * Only UCI logical WAN interfaces are eligible: kernel devices such as
 	 * br-lan must never be passed to --iface (that would write a nonexistent
-	 * network.br-lan.mtu and fail on ifdown).
+	 * network.br-lan.mtu and fail on ifdown).  A dynamic IPv6 interface
+	 * returned by network.getWAN6Networks() on PPPoE dual-stack links
+	 * (e.g. wan_6) is mapped to the static UCI interface it belongs to.
 	 */
 	collectTargets: function(runtime) {
 		var self = this;
 		var byName = {};
-		var targets = [];
-		var sections = uci.sections('network', 'interface') || [];
+		var order = [];
+		var runtimeNames = {};
 
-		(runtime || []).forEach(function(p) {
-			var name = p.getName && p.getName();
-			if (!name)
-				return;
-			var l3 = p.getL3Device && p.getL3Device();
-			var dev = p.getDevice && p.getDevice();
-			var addrs = [];
-			try { addrs = l3 ? l3.getIP6Addrs() : []; }
-			catch (e) { addrs = []; }
-
-			byName[name] = {
-				name: name,
-				device: l3 ? l3.getName() : (dev ? dev.getName() : ''),
-				proto: p.getProtocol ? p.getProtocol() : '',
-				mtu: l3 ? (l3.getMTU() || 0) : 0,
-				address: self.firstGlobal(addrs)
-			};
-		});
-
-		sections.forEach(function(s) {
+		(uci.sections('network', 'interface') || []).forEach(function(s) {
 			var name = s['.name'];
-			if (!name || byName[name])
+			if (!name || /^(lan|loopback)$/i.test(name))
 				return;
 			var proto = s.proto || '';
 			var isWan = /wan/i.test(name) || proto === 'pppoe' ||
-				proto === 'dhcpv6' || s.defaultroute === '1';
-			if (!isWan || /^lan$/i.test(name))
+				proto === 'dhcpv6' || proto === 'dhcp' ||
+				s.defaultroute === '1';
+			if (!isWan)
 				return;
 			byName[name] = {
 				name: name,
 				device: s.device || '',
 				proto: proto,
 				mtu: 0,
-				address: ''
+				address: '',
+				dynamic6: ''
 			};
+			order.push(name);
 		});
 
-		Object.keys(byName).sort().forEach(function(name) {
-			var t = byName[name];
-			/* Drop LAN bridges that might match a proto heuristic. */
-			if (t.name === 'lan' || t.device === 'br-lan')
+		(runtime || []).forEach(function(p) {
+			var name = p.getName && p.getName();
+			if (!name || runtimeNames[name])
 				return;
-			targets.push(t);
+			runtimeNames[name] = true;
+
+			var l3 = p.getL3Device && p.getL3Device();
+			var devname = l3 ? l3.getName() : '';
+			var addrs = [];
+			try { addrs = l3 ? l3.getIP6Addrs() : []; }
+			catch (e) { addrs = []; }
+			var addr = self.firstGlobal(addrs);
+
+			var target = name;
+			if (!byName[target]) {
+				var base = name.replace(/_6$/, '');
+				if (base !== name && byName[base])
+					target = base;
+			}
+			if (!byName[target]) {
+				if (!/wan/i.test(name))
+					return;
+				byName[name] = {
+					name: name,
+					device: '',
+					proto: p.getProtocol ? p.getProtocol() : '',
+					mtu: 0,
+					address: '',
+					dynamic6: ''
+				};
+				order.push(name);
+				target = name;
+			}
+			var t = byName[target];
+			if (devname)
+				t.device = devname;
+			if (!t.proto && p.getProtocol && p.getProtocol())
+				t.proto = p.getProtocol();
+			if (!t.mtu && l3 && l3.getMTU && l3.getMTU())
+				t.mtu = l3.getMTU();
+			if (addr && !t.address)
+				t.address = addr;
+			if (target !== name)
+				t.dynamic6 = name;
 		});
 
-		return targets;
+		return order.map(function(name) {
+			return byName[name];
+		}).filter(function(t) {
+			return t && t.name !== 'lan' && t.device !== 'br-lan';
+		});
 	},
 
 	firstGlobal: function(addrs) {
@@ -182,7 +210,7 @@ return view.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, [ _('WAN uplink interfaces') ]),
 				E('div', { 'class': 'cbi-section-descr' }, [
-					_('Only UCI logical WAN interfaces are listed; LAN bridges are never modified.')
+					_('Only UCI logical WAN interfaces are listed; LAN bridges are never modified. Dynamic IPv6 companion interfaces (for example wan_6) are mapped to the static interface they belong to.')
 				]),
 				E('div', { 'class': 'cbi-section-node' }, [
 					E('table', { 'class': 'table' }, [
@@ -198,7 +226,12 @@ return view.extend({
 						E('tbody', {}, targets.map(function(t) {
 							return E('tr', { 'data-iface': t.name }, [
 								E('td', {}, [ E('strong', {}, [ t.name ]) ]),
-								E('td', {}, [ (t.device || '-') + ' / ' + (t.proto || '-') ]),
+								E('td', {}, [
+									(t.device || '-') + ' / ' + (t.proto || '-'),
+									t.dynamic6 ? E('div', { 'class': 'cbi-muted' }, [
+										_('Dynamic IPv6 interface: %s').format(t.dynamic6)
+									]) : null
+								]),
 								E('td', { 'class': 'cbi-value-field' }, [ t.address || '-' ]),
 								E('td', {}, [ String(t.mtu || '-') ]),
 								E('td', { 'class': 'cbi-value-field zac-measured' }, [ '-' ]),
@@ -297,12 +330,14 @@ return view.extend({
 			return;
 		}
 
-		uci.delete_values(self.CFG, 'global', 'target');
-		targets.forEach(function(v) {
-			uci.add(self.CFG, 'global', 'target', v);
-		});
+		/* OpenWrt 25.12 L.uci has no delete_values()/commit():
+		 * passing an array to set() replaces the list, null removes the
+		 * option, and save()/apply() perform the rpcd commit. */
+		uci.set(self.CFG, 'global', 'target', targets.length ? targets : null);
 		uci.set(self.CFG, 'global', 'timeout', String(Math.floor(t)));
-		return uci.commit(self.CFG).then(function() {
+		return uci.save().then(function() {
+			return uci.apply();
+		}).then(function() {
 			note.textContent = _('Probe settings saved.');
 		}).catch(function(err) {
 			note.textContent = String(err && err.message ? err.message : err);
