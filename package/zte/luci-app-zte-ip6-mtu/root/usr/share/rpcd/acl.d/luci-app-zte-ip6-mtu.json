@@ -1,0 +1,50 @@
+{
+	"luci-app-zte-ip6-mtu": {
+		"description": "Read IPv6 uplink state; measure and apply the path MTU",
+		"read": {
+			"ubus": {
+				"network.device": [
+					"status"
+				],
+				"luci-rpc": [
+					"getNetworkDevices",
+					"getHostHints"
+				],
+				"uci": [
+					"get",
+					"state"
+				]
+			},
+			"uci": [
+				"network",
+				"zte_ip6_mtu"
+			]
+		},
+		"write": {
+			"ubus": {
+				"file": [
+					"exec"
+				],
+				"uci": [
+					"set",
+					"delete",
+					"commit",
+					"revert",
+					"apply"
+				]
+			},
+			"file": {
+				"/usr/sbin/zte-ip6-mtu probe --json --iface *": [
+					"exec"
+				],
+				"/usr/sbin/zte-ip6-mtu apply --iface *": [
+					"exec"
+				]
+			},
+			"uci": [
+				"network",
+				"zte_ip6_mtu"
+			]
+		}
+	}
+}
