@@ -12,6 +12,7 @@
 #include <linux/errno.h>
 #include <linux/etherdevice.h>
 #include <linux/fs.h>
+#include <linux/if_vlan.h>
 #include <linux/io.h>
 #include <linux/ktime.h>
 #include <linux/miscdevice.h>
@@ -22,6 +23,7 @@
 #include <linux/poll.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
+#include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
 #include <net/net_namespace.h>
@@ -125,6 +127,8 @@ struct zv2_ctl_state {
 	u32 wan_enable;
 	u64 wan_mask;
 	char wan_ifnames[ZTE_NPU_WAN_MAX_PORTS][16];
+	bool wan_dl_pipe_enabled;
+	u64 wan_dl_pipe_mask;
 
 	/* TUN_OP / SDT 16 state */
 	bool tun_enabled;
@@ -147,6 +151,46 @@ struct zv2_ctl_state {
 static DEFINE_MUTEX(g_zv2_ctl_lock);
 static struct zv2_ctl_state *g_zv2_ctl;
 
+struct zv2_client_plcr_shadow {
+	u8 mac[ETH_ALEN];
+	u16 ul_meter;
+	u16 dl_meter;
+	bool active;
+};
+
+static DEFINE_SPINLOCK(g_zv2_client_plcr_lock);
+static struct zv2_client_plcr_shadow g_zv2_client_plcr[ZTE_NPU_V2_MAX_CLIENTS];
+
+u16 zv2_ctl_lookup_client_plcr(const struct znpb_v2_kmod_priv *vpriv,
+			       const u8 *src_mac, const u8 *dst_mac)
+{
+	unsigned long flags;
+	u16 meter = 0U;
+	u32 i;
+
+	(void)vpriv;
+	if (!src_mac && !dst_mac)
+		return 0U;
+
+	spin_lock_irqsave(&g_zv2_client_plcr_lock, flags);
+	for (i = 0U; i < ZTE_NPU_V2_MAX_CLIENTS; ++i) {
+		const struct zv2_client_plcr_shadow *e = &g_zv2_client_plcr[i];
+
+		if (!e->active)
+			continue;
+		if (src_mac && e->ul_meter && ether_addr_equal(e->mac, src_mac)) {
+			meter = e->ul_meter;
+			break;
+		}
+		if (dst_mac && e->dl_meter && ether_addr_equal(e->mac, dst_mac)) {
+			meter = e->dl_meter;
+			break;
+		}
+	}
+	spin_unlock_irqrestore(&g_zv2_client_plcr_lock, flags);
+	return meter;
+}
+
 static u64 zv2_ctl_seeded_port_bmap(const struct nnp_v2_driver *drv)
 {
 	u64 bmap = 0ULL;
@@ -165,15 +209,13 @@ static u64 zv2_ctl_seeded_port_bmap(const struct nnp_v2_driver *drv)
 	return bmap;
 }
 
-static bool zv2_resolve_ifname_to_hw_port(const struct znpb_v2_kmod_priv *vpriv,
-					  const char *ifname, u8 *out_hw_port)
+static bool zv2_match_phys_ifname(const struct znpb_priv *priv,
+				  const char *ifname, u8 *out_hw_port)
 {
-	const struct znpb_priv *priv = &vpriv->base;
 	u32 i;
 
-	if (!ifname || !ifname[0] || !out_hw_port)
+	if (!ifname || !ifname[0])
 		return false;
-
 	if (priv->primary_ndev && !strcmp(priv->primary_ndev->name, ifname)) {
 		*out_hw_port = priv->primary_hw_port;
 		return true;
@@ -196,16 +238,113 @@ static bool zv2_resolve_ifname_to_hw_port(const struct znpb_v2_kmod_priv *vpriv,
 	return false;
 }
 
-static u32 zv2_bps_to_kbps_ceil(u64 bps)
+static bool zv2_resolve_ifname_to_hw_port(const struct znpb_v2_kmod_priv *vpriv,
+					  const char *ifname, u8 *out_hw_port)
+{
+	const struct znpb_priv *priv = &vpriv->base;
+	struct net_device *ndev, *lower;
+	struct list_head *iter;
+	const char *dot;
+	bool found = false;
+
+	if (!ifname || !ifname[0] || !out_hw_port)
+		return false;
+
+	if (zv2_match_phys_ifname(priv, ifname, out_hw_port))
+		return true;
+
+	/* Strip VLAN suffix (e.g. lan1.45 -> lan1) for any WAN/LAN port */
+	dot = strchr(ifname, '.');
+	if (dot && dot > ifname && (size_t)(dot - ifname) < IFNAMSIZ) {
+		char base[IFNAMSIZ];
+		size_t n = (size_t)(dot - ifname);
+
+		memcpy(base, ifname, n);
+		base[n] = '\0';
+		if (zv2_match_phys_ifname(priv, base, out_hw_port))
+			return true;
+	}
+
+	/* Walk lower netdevices (VLAN / bridge / PPPoE / macvlan) */
+	ndev = dev_get_by_name(&init_net, ifname);
+	if (!ndev)
+		return false;
+
+	if (is_vlan_dev(ndev)) {
+		struct net_device *real = vlan_dev_real_dev(ndev);
+
+		if (real && zv2_match_phys_ifname(priv, real->name, out_hw_port))
+			found = true;
+	}
+	if (!found) {
+		rcu_read_lock();
+		netdev_for_each_lower_dev(ndev, lower, iter) {
+			if (zv2_match_phys_ifname(priv, lower->name, out_hw_port)) {
+				found = true;
+				break;
+			}
+			if (is_vlan_dev(lower)) {
+				struct net_device *real = vlan_dev_real_dev(lower);
+
+				if (real && zv2_match_phys_ifname(priv, real->name,
+								  out_hw_port)) {
+					found = true;
+					break;
+				}
+			}
+		}
+		rcu_read_unlock();
+	}
+	dev_put(ndev);
+	return found;
+}
+
+static u32 zv2_bps_to_kbps_ceil(u64 bytes_per_sec)
 {
 	u64 kbps;
 
-	if (!bps)
+	if (!bytes_per_sec)
 		return 0U;
-	kbps = div_u64(bps + 999ULL, 1000ULL);
+	/* UAPI upload_bps/download_bps are bytes/sec (125 B/s = 1 kbps). */
+	kbps = div_u64(bytes_per_sec * 8ULL + 999ULL, 1000ULL);
 	if (kbps > 10000000ULL)
 		kbps = 10000000ULL;
 	return (u32)kbps;
+}
+
+static u32 zv2_default_plcr_burst(u32 kbps)
+{
+	u64 bytes = (u64)kbps * 20ULL; /* ~160 ms burst for unpaced LAN TCP TSO */
+
+	return (u32)clamp_t(u64, bytes, 262144ULL, 2097152ULL);
+}
+
+/* Caller holds g_zv2_ctl_lock AND priv->datapath_lock */
+static int zv2_ctl_sync_sqm_feat_locked(struct zv2_ctl_state *ctl)
+{
+	struct znpb_v2_kmod_priv *vpriv = ctl->vpriv;
+	bool need_sqm;
+	u32 i;
+	u64 bmap;
+
+	if (!vpriv->v2_drv || !vpriv->v2_drv->fw_loaded ||
+	    !(vpriv->v2_drv->manifest.hdr.supported_feature_mask &
+	      NNP_V2_FEAT_SQM))
+		return 0;
+
+	need_sqm = !!(ctl->qos_flags & ZTE_NPU_QOS_F_SQM_ENABLED) ||
+		   ctl->wan_dl_pipe_enabled;
+	for (i = 0U; !need_sqm && i < ZTE_NPU_V2_MAX_CLIENTS; ++i) {
+		if (ctl->client_used[i] &&
+		    (ctl->clients[i].upload_bps > 0ULL ||
+		     ctl->clients[i].download_bps > 0ULL))
+			need_sqm = true;
+	}
+	bmap = zv2_ctl_seeded_port_bmap(vpriv->v2_drv);
+	if (!bmap)
+		return 0;
+	return nnp_v2_drv_set_feature_ports(vpriv->v2_drv, bmap,
+					    NNP_V2_FEAT_SQM, need_sqm);
 }
 
 /* =========================================================================
@@ -267,8 +406,28 @@ static long zv2_ctl_set_client(struct zv2_ctl_state *ctl, void __user *argp)
 	/* Clearing a client when both upload & download rates are 0 */
 	if (req.upload_bps == 0ULL && req.download_bps == 0ULL) {
 		if (slot >= 0) {
+			unsigned long sflags;
+			u16 ul_meter = (u16)(ZV2_CTL_CLIENT_PLCR_BASE + (u32)slot * 2U);
+			u16 dl_meter = (u16)(ul_meter + 1U);
+
 			ctl->client_used[slot] = false;
 			memset(&ctl->clients[slot], 0, sizeof(ctl->clients[slot]));
+
+			spin_lock_irqsave(&g_zv2_client_plcr_lock, sflags);
+			memset(&g_zv2_client_plcr[slot], 0,
+			       sizeof(g_zv2_client_plcr[slot]));
+			spin_unlock_irqrestore(&g_zv2_client_plcr_lock, sflags);
+
+			mutex_lock(&priv->datapath_lock);
+			if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded) {
+				(void)nnp_v2_drv_plcr_meter_set(
+					vpriv->v2_drv, ul_meter, 0U, 0U, 0U, 0U);
+				(void)nnp_v2_drv_plcr_meter_set(
+					vpriv->v2_drv, dl_meter, 0U, 0U, 0U, 0U);
+				(void)zv2_ctl_sync_sqm_feat_locked(ctl);
+				zv2_flow_offload_flush_all_locked(vpriv);
+			}
+			mutex_unlock(&priv->datapath_lock);
 		}
 		mutex_unlock(&g_zv2_ctl_lock);
 		return 0;
@@ -283,34 +442,56 @@ static long zv2_ctl_set_client(struct zv2_ctl_state *ctl, void __user *argp)
 
 	ul_kbps = zv2_bps_to_kbps_ceil(req.upload_bps);
 	dl_kbps = zv2_bps_to_kbps_ceil(req.download_bps);
-	burst = req.burst_bytes ? req.burst_bytes : ZV2_CTL_DEFAULT_BURST_BYTES;
+	burst = req.burst_bytes ? req.burst_bytes :
+		zv2_default_plcr_burst(max(ul_kbps, dl_kbps));
 
-	mutex_lock(&priv->datapath_lock);
-	if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded) {
+	{
+		unsigned long sflags;
 		u16 ul_meter = (u16)(ZV2_CTL_CLIENT_PLCR_BASE + (u32)slot * 2U);
 		u16 dl_meter = (u16)(ul_meter + 1U);
+		u32 ul_burst = req.burst_bytes ? req.burst_bytes :
+			       zv2_default_plcr_burst(ul_kbps);
+		u32 dl_burst = req.burst_bytes ? req.burst_bytes :
+			       zv2_default_plcr_burst(dl_kbps);
 
-		if (ul_kbps > 0U)
-			hw_err = nnp_v2_drv_plcr_meter_set(vpriv->v2_drv, ul_meter,
-							   ul_kbps, burst,
-							   ul_kbps, burst);
-		if (!hw_err && dl_kbps > 0U)
-			hw_err = nnp_v2_drv_plcr_meter_set(vpriv->v2_drv, dl_meter,
-							   dl_kbps, burst,
-							   dl_kbps, burst);
-	} else {
-		hw_err = -ENODEV;
+		ctl->client_used[slot] = true;
+		ether_addr_copy(ctl->clients[slot].mac, req.mac);
+		ctl->clients[slot].slot = (u8)slot;
+		ctl->clients[slot].burst_bytes = burst;
+		ctl->clients[slot].upload_bps = req.upload_bps;
+		ctl->clients[slot].download_bps = req.download_bps;
+
+		mutex_lock(&priv->datapath_lock);
+		if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded) {
+			hw_err = nnp_v2_drv_plcr_meter_set(
+				vpriv->v2_drv, ul_meter,
+				ul_kbps, ul_kbps ? ul_burst : 0U,
+				ul_kbps, ul_kbps ? ul_burst : 0U);
+			if (!hw_err)
+				hw_err = nnp_v2_drv_plcr_meter_set(
+					vpriv->v2_drv, dl_meter,
+					dl_kbps, dl_kbps ? dl_burst : 0U,
+					dl_kbps, dl_kbps ? dl_burst : 0U);
+		} else {
+			hw_err = -ENODEV;
+		}
+
+		spin_lock_irqsave(&g_zv2_client_plcr_lock, sflags);
+		ether_addr_copy(g_zv2_client_plcr[slot].mac, req.mac);
+		g_zv2_client_plcr[slot].ul_meter = (!hw_err && ul_kbps) ? ul_meter : 0U;
+		g_zv2_client_plcr[slot].dl_meter = (!hw_err && dl_kbps) ? dl_meter : 0U;
+		g_zv2_client_plcr[slot].active = (hw_err == 0);
+		spin_unlock_irqrestore(&g_zv2_client_plcr_lock, sflags);
+
+		if (!hw_err && vpriv->v2_drv && vpriv->v2_drv->fw_loaded) {
+			(void)zv2_ctl_sync_sqm_feat_locked(ctl);
+			zv2_flow_offload_flush_all_locked(vpriv);
+		}
+		mutex_unlock(&priv->datapath_lock);
 	}
-	mutex_unlock(&priv->datapath_lock);
 
-	ctl->client_used[slot] = true;
-	ether_addr_copy(ctl->clients[slot].mac, req.mac);
-	ctl->clients[slot].slot = (u8)slot;
 	ctl->clients[slot].programmed = (hw_err == 0) ? 1U : 0U;
 	ctl->clients[slot].error = hw_err;
-	ctl->clients[slot].burst_bytes = burst;
-	ctl->clients[slot].upload_bps = req.upload_bps;
-	ctl->clients[slot].download_bps = req.download_bps;
 	mutex_unlock(&g_zv2_ctl_lock);
 
 	return 0;
@@ -472,24 +653,14 @@ static long zv2_ctl_qos_op(struct zv2_ctl_state *ctl, void __user *argp)
 		}
 
 		mutex_lock(&priv->datapath_lock);
-		if (port_ok && hw_port < NNP_TM_UNI_HW_PORT_MAX) {
+		if (port_ok && hw_port >= NNP_TM_UNI_HW_PORT_MIN &&
+		    hw_port <= NNP_TM_UNI_HW_PORT_MAX) {
 			if (req->queue == 0xffU)
-				hw_rc = znpb_tm_configure_port_shaper(priv, hw_port,
-								      req->rate_kbps);
+				hw_rc = znpb_tm_configure_port_shaper_locked(
+					priv, hw_port, req->rate_kbps);
 			else if (req->queue < 8U)
-				hw_rc = znpb_tm_configure_queue_shaper(
+				hw_rc = znpb_tm_configure_queue_shaper_locked(
 					priv, hw_port, req->queue, req->rate_kbps, 1U);
-		}
-		if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded &&
-		    req->queue == 0xffU && port_ok &&
-		    ((hw_port < 64U && (ctl->wan_mask & BIT_ULL(hw_port))) ||
-		     (priv->has_pon_port && hw_port == priv->pon_hw_port))) {
-			u32 burst = ZV2_CTL_DEFAULT_BURST_BYTES;
-
-			(void)nnp_v2_drv_sqm_wan_pipe_set(
-				vpriv->v2_drv, BIT_ULL(hw_port),
-				req->rate_kbps > 0U, false,
-				req->rate_kbps, burst, req->rate_kbps, burst);
 		}
 		mutex_unlock(&priv->datapath_lock);
 
@@ -518,18 +689,14 @@ static long zv2_ctl_qos_op(struct zv2_ctl_state *ctl, void __user *argp)
 			}
 		}
 		mutex_lock(&priv->datapath_lock);
-		if (port_ok && hw_port < NNP_TM_UNI_HW_PORT_MAX) {
+		if (port_ok && hw_port >= NNP_TM_UNI_HW_PORT_MIN &&
+		    hw_port <= NNP_TM_UNI_HW_PORT_MAX) {
 			if (req->queue == 0xffU)
-				(void)znpb_tm_configure_port_shaper(priv, hw_port, 0U);
+				(void)znpb_tm_configure_port_shaper_locked(
+					priv, hw_port, 0U);
 			else if (req->queue < 8U)
-				(void)znpb_tm_configure_queue_shaper(
+				(void)znpb_tm_configure_queue_shaper_locked(
 					priv, hw_port, req->queue, 0U, 1U);
-		}
-		if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded &&
-		    req->queue == 0xffU && port_ok && hw_port < 64U) {
-			(void)nnp_v2_drv_sqm_wan_pipe_set(
-				vpriv->v2_drv, BIT_ULL(hw_port), false, false,
-				0U, 0U, 0U, 0U);
 		}
 		mutex_unlock(&priv->datapath_lock);
 		break;
@@ -557,13 +724,17 @@ static long zv2_ctl_qos_op(struct zv2_ctl_state *ctl, void __user *argp)
 			sp_mask = (u8)GENMASK(7, req->strict_queue);
 
 		mutex_lock(&priv->datapath_lock);
-		if (port_ok && hw_port < NNP_TM_UNI_HW_PORT_MAX) {
-			hw_rc = znpb_tm_set_ssch_mode(priv, hw_port, sp_mask);
+		if (port_ok && hw_port >= NNP_TM_UNI_HW_PORT_MIN &&
+		    hw_port <= NNP_TM_UNI_HW_PORT_MAX) {
+			u32 ssch_port = (u32)(hw_port - 1U);
+
+			hw_rc = znpb_tm_set_ssch_mode_locked(priv, hw_port,
+							     sp_mask);
 			for (i = 0U; !hw_rc && i < 8U; ++i) {
 				if (req->weights[i] > 0U)
-					hw_rc = znpb_tm_configure_queue_shaper(
+					hw_rc = znpb_tm_configure_queue_shaper_locked(
 						priv, hw_port, (u8)i,
-						priv->ssch_queue_rate_kbps[hw_port * 8U + i],
+						priv->ssch_queue_rate_kbps[ssch_port * 8U + i],
 						(u16)min_t(u32, req->weights[i], 0xffffU));
 			}
 		}
@@ -590,9 +761,17 @@ static long zv2_ctl_qos_op(struct zv2_ctl_state *ctl, void __user *argp)
 				break;
 			}
 		}
-		if (port_ok && hw_port < NNP_TM_UNI_HW_PORT_MAX) {
+		if (port_ok && hw_port >= NNP_TM_UNI_HW_PORT_MIN &&
+		    hw_port <= NNP_TM_UNI_HW_PORT_MAX) {
+			u32 ssch_port = (u32)(hw_port - 1U);
+
 			mutex_lock(&priv->datapath_lock);
-			(void)znpb_tm_set_ssch_mode(priv, hw_port, 0U);
+			(void)znpb_tm_set_ssch_mode_locked(priv, hw_port, 0U);
+			for (i = 0U; i < 8U; ++i)
+				(void)znpb_tm_configure_queue_shaper_locked(
+					priv, hw_port, (u8)i,
+					priv->ssch_queue_rate_kbps[ssch_port * 8U + i],
+					0x1000U);
 			mutex_unlock(&priv->datapath_lock);
 		}
 		break;
@@ -602,23 +781,60 @@ static long zv2_ctl_qos_op(struct zv2_ctl_state *ctl, void __user *argp)
 
 		ctl->qos_flags = new_flags;
 		if (mask & ZTE_NPU_QOS_F_SQM_ENABLED) {
-			bool sqm_en = !!(new_flags & ZTE_NPU_QOS_F_SQM_ENABLED);
-
 			mutex_lock(&priv->datapath_lock);
-			if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded &&
-			    (vpriv->v2_drv->manifest.hdr.supported_feature_mask &
-			     NNP_V2_FEAT_SQM)) {
-				u64 bmap = zv2_ctl_seeded_port_bmap(vpriv->v2_drv);
-
-				if (bmap)
-					ret = nnp_v2_drv_set_feature_ports(
-						vpriv->v2_drv, bmap,
-						NNP_V2_FEAT_SQM, sqm_en);
-			}
+			ret = zv2_ctl_sync_sqm_feat_locked(ctl);
 			mutex_unlock(&priv->datapath_lock);
 		}
 		break;
 	}
+	case ZTE_NPU_QOS_OP_WAN_DL_PIPE_SET: {
+		u64 wan_bmap = 0ULL;
+		u32 pir_kbps = req->rate_kbps;
+		u32 cir_kbps = req->cir_kbps ? req->cir_kbps : pir_kbps;
+		u32 burst = zv2_default_plcr_burst(pir_kbps);
+		bool en = (pir_kbps > 0U) &&
+			  ((req->pipe_flags == 0U) ||
+			   !!(req->pipe_flags & ZTE_NPU_QOS_PIPE_F_ENABLE));
+		bool ecn = !!(req->pipe_flags & ZTE_NPU_QOS_PIPE_F_ECN);
+
+		if (port_ok && hw_port < 64U)
+			wan_bmap = BIT_ULL(hw_port);
+		else if (ctl->wan_mask)
+			wan_bmap = ctl->wan_mask;
+		else if (priv->primary_ndev && priv->primary_hw_port < 64U)
+			wan_bmap = BIT_ULL(priv->primary_hw_port);
+
+		mutex_lock(&priv->datapath_lock);
+		if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded) {
+			u64 stale_mask = ctl->wan_dl_pipe_mask & ~wan_bmap;
+
+			if (stale_mask)
+				(void)nnp_v2_drv_sqm_wan_pipe_set(
+					vpriv->v2_drv, stale_mask, false, false,
+					0U, 0U, 0U, 0U);
+			if (wan_bmap) {
+				ret = nnp_v2_drv_sqm_wan_pipe_set(
+					vpriv->v2_drv, wan_bmap, en, ecn,
+					cir_kbps, en ? burst : 0U,
+					pir_kbps, en ? burst : 0U);
+			} else if (en) {
+				ret = -ENODEV;
+			}
+			if (!ret) {
+				ctl->wan_dl_pipe_enabled = en;
+				ctl->wan_dl_pipe_mask = en ? wan_bmap : 0ULL;
+				(void)zv2_ctl_sync_sqm_feat_locked(ctl);
+			}
+		} else {
+			ret = -ENODEV;
+		}
+		mutex_unlock(&priv->datapath_lock);
+		break;
+	}
+	case ZTE_NPU_QOS_OP_SECSCH_SET:
+		/* Non-PON WANs have no PON secondary scheduler; succeed cleanly. */
+		ret = 0;
+		break;
 	default:
 		ret = -EINVAL;
 		break;
@@ -1742,6 +1958,15 @@ static int zv2_dbg_tm_show(struct seq_file *m, void *v)
 	}
 	seq_printf(m, "bmu_free=%u bmu_total=%u qmg_wm=0x%08x\n",
 		   bmu_free, priv->bmu_normal_count, qmg_wm);
+	if (priv->nppt_base) {
+		seq_printf(m, "ssch_cfg=0x%08x spend=0x%08x fill_time=0x%08x qen=0x%08x/%08x nppt_hz=%lu\n",
+			   readl(priv->nppt_base + ZNPB_SSCH_CFG),
+			   readl(priv->nppt_base + ZNPB_SSCH_SPEND_BYTE),
+			   readl(priv->nppt_base + ZNPB_SSCH_FILL_TIME),
+			   readl(priv->nppt_base + ZNPB_SSCH_QEN0),
+			   readl(priv->nppt_base + ZNPB_SSCH_QEN1),
+			   zx279133_nppt_rate_get());
+	}
 	for (p = 0U; p < NNP_TM_UNI_HW_PORT_MAX; ++p) {
 		seq_printf(m, "  uni_port[%u]: port_rate_kbps=%u sp_mask=0x%02x\n",
 			   p, priv->ssch_port_rate_kbps[p],

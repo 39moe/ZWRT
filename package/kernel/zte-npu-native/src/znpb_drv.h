@@ -687,10 +687,17 @@ extern const struct ethtool_ops znpb_ethtool_ops;
 #define ZNPB_PPS_PLCR_CFG		0x058000U
 #define ZNPB_PPS_PLCR_TICK_DIV		0x058004U
 
+int znpb_tm_configure_port_shaper_locked(struct znpb_priv *priv, u8 uni_hw_port,
+					 u32 rate_kbps);
 int znpb_tm_configure_port_shaper(struct znpb_priv *priv, u8 uni_hw_port,
 				  u32 rate_kbps);
+int znpb_tm_configure_queue_shaper_locked(struct znpb_priv *priv,
+					  u8 uni_hw_port, u8 qid,
+					  u32 rate_kbps, u16 dwrr_weight);
 int znpb_tm_configure_queue_shaper(struct znpb_priv *priv, u8 uni_hw_port,
 				   u8 qid, u32 rate_kbps, u16 dwrr_weight);
+int znpb_tm_set_ssch_mode_locked(struct znpb_priv *priv, u8 uni_hw_port,
+				 u8 sp_mask8);
 int znpb_tm_set_ssch_mode(struct znpb_priv *priv, u8 uni_hw_port, u8 sp_mask8);
 int znpb_tm_configure_companion_port(struct znpb_priv *priv, u8 uni_hw_port,
 				     u32 rate_kbps, bool q5_sp_strict);

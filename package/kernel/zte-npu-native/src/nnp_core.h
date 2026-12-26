@@ -173,7 +173,7 @@ int nnp_gen_88b5_probe_frame(const uint8_t dmac[6], const uint8_t smac[6],
 
 /* === W3-G64: FG-131 TM/SSCH Port Mapping & PLCR SDT 26 Control Plane === */
 #define NNP_TM_UNI_HW_PORT_MIN       1U
-#define NNP_TM_UNI_HW_PORT_MAX       5U
+#define NNP_TM_UNI_HW_PORT_MAX       6U
 #define NNP_TM_PON_USCH_HW_PORT      6U
 #define NNP_SSCH_NUM_PORTS           8U
 #define NNP_SSCH_QUEUES_PER_PORT     8U

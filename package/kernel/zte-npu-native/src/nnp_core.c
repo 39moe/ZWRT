@@ -833,9 +833,10 @@ int nnp_tm_compile_ssch_shaper_kbps(uint32_t rate_kbps, uint32_t spend_byte,
 				    uint32_t clk_hz, uint32_t fill_ticks,
 				    uint32_t *out_fill, uint32_t *out_max_bkt)
 {
-	uint64_t bytes_per_sec, ticks_num, fill64, max64;
-	const uint64_t u64_max = ~(uint64_t)0ULL;
+	uint64_t interval, fill64;
+	uint32_t cap;
 
+	(void)spend_byte;
 	if (!out_fill || !out_max_bkt)
 		return -EINVAL;
 	if (rate_kbps == 0U) {
@@ -843,33 +844,44 @@ int nnp_tm_compile_ssch_shaper_kbps(uint32_t rate_kbps, uint32_t spend_byte,
 		*out_max_bkt = NNP_SSCH_UNSHAPED_MAX;
 		return 0;
 	}
-	if (spend_byte == 0U || spend_byte > 0xffffU ||
-	    clk_hz < 1000000U || fill_ticks == 0U || fill_ticks > 0xfffffU)
+	if (clk_hz < 1000000U || fill_ticks == 0U || fill_ticks > 0x3ffffU)
 		return -EINVAL;
 
-	bytes_per_sec = (uint64_t)rate_kbps * 125ULL;
-	ticks_num = (uint64_t)spend_byte * (uint64_t)fill_ticks;
-	if (bytes_per_sec > nnp_div_u64(u64_max - (uint64_t)clk_hz, (uint32_t)ticks_num)) {
-		fill64 = NNP_SSCH_UNSHAPED_FILL;
-	} else {
-		fill64 = nnp_div_u64(bytes_per_sec * ticks_num + ((uint64_t)clk_hz >> 1),
-				     clk_hz);
-	}
+	/* Silicon-proven SSCH formula (ZX279133/ZX279132):
+	 *   interval = 32000 * (fill_ticks + 1)  (125 B/s/kbps * 256 frac)
+	 *   fill     = (interval * rate_kbps) / clk_hz
+	 */
+	interval = 32000ULL * ((uint64_t)fill_ticks + 1ULL);
+	fill64 = nnp_div_u64(interval * (uint64_t)rate_kbps + ((uint64_t)clk_hz >> 1),
+			     clk_hz);
 	if (fill64 == 0ULL)
 		fill64 = 1ULL;
 	if (fill64 > NNP_SSCH_UNSHAPED_FILL)
 		fill64 = NNP_SSCH_UNSHAPED_FILL;
 
-	max64 = nnp_div_u64(bytes_per_sec * (uint64_t)spend_byte * 4ULL, 1000U);
-	if (max64 < fill64 * 4ULL)
-		max64 = fill64 * 4ULL;
-	if (max64 < 0x4000ULL)
-		max64 = 0x4000ULL;
-	if (max64 > NNP_SSCH_UNSHAPED_MAX)
-		max64 = NNP_SSCH_UNSHAPED_MAX;
+	if (fill64 <= 128ULL)
+		cap = 16000U;
+	else if (fill64 <= 256ULL)
+		cap = 32000U;
+	else if (fill64 <= 512ULL)
+		cap = 64000U;
+	else if (fill64 <= 1024ULL)
+		cap = 128000U;
+	else if (fill64 <= 2048ULL)
+		cap = 200000U;
+	else {
+		uint64_t scaled = fill64 >> 8;
+
+		if (scaled < 200000ULL)
+			cap = 200000U;
+		else if (scaled > NNP_SSCH_UNSHAPED_MAX)
+			cap = NNP_SSCH_UNSHAPED_MAX;
+		else
+			cap = (uint32_t)scaled;
+	}
 
 	*out_fill = (uint32_t)fill64;
-	*out_max_bkt = (uint32_t)max64;
+	*out_max_bkt = cap;
 	return 0;
 }
 

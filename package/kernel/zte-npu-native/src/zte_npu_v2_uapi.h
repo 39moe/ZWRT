@@ -160,6 +160,11 @@ struct zte_npu_qos_status {
 #define ZTE_NPU_QOS_OP_SET_SCHED	3U
 #define ZTE_NPU_QOS_OP_CLEAR_SCHED	4U
 #define ZTE_NPU_QOS_OP_SET_FLAGS	5U
+#define ZTE_NPU_QOS_OP_WAN_DL_PIPE_SET	6U
+#define ZTE_NPU_QOS_OP_SECSCH_SET	7U
+
+#define ZTE_NPU_QOS_PIPE_F_ENABLE	(1U << 0)
+#define ZTE_NPU_QOS_PIPE_F_ECN		(1U << 1)
 
 struct zte_npu_qos_op_req {
 	__u32 version;
@@ -167,12 +172,13 @@ struct zte_npu_qos_op_req {
 	char  ifname[16];
 	__u8  queue;
 	__u8  strict_queue;
-	__u16 reserved;
+	__u8  strict_mask;
+	__u8  pipe_flags;
 	__u32 rate_kbps;
 	__u32 cap_raw;
 	__u32 flags_mask;
 	__u32 flags_val;
-	__u32 reserved2;
+	__u32 cir_kbps;
 	__u32 weights[8];
 };
 

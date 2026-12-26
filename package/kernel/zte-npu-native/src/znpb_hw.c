@@ -1983,16 +1983,18 @@ static int znpb_tm_and_se_prepare(struct znpb_priv *priv)
 		if (!ret)
 			ret = znpb_ssch_ind_write(priv, 2, (u8)i, 0x1fffffU);
 	}
+	if (!ret) {
+		writel((readl(priv->nppt_base + ZNPB_SSCH_SPEND_BYTE) &
+			~(GENMASK(15, 8) | GENMASK(5, 0))) | 0x814U,
+		       priv->nppt_base + ZNPB_SSCH_SPEND_BYTE);
+		writel((readl(priv->nppt_base + ZNPB_SSCH_FILL_TIME) &
+			~GENMASK(17, 0)) | 0x400U,
+		       priv->nppt_base + ZNPB_SSCH_FILL_TIME);
+		writel(250000000U, priv->nppt_base + ZNPB_SSCH_AGING_TIME);
+	}
 	znpb_nppt_gate_put(priv, gate);
 	if (ret)
 		return ret;
-	writel((readl(priv->nppt_base + ZNPB_SSCH_SPEND_BYTE) &
-		~(GENMASK(15, 8) | GENMASK(5, 0))) | 0x814U,
-	       priv->nppt_base + ZNPB_SSCH_SPEND_BYTE);
-	writel((readl(priv->nppt_base + ZNPB_SSCH_FILL_TIME) &
-		~GENMASK(17, 0)) | 0x400U,
-	       priv->nppt_base + ZNPB_SSCH_FILL_TIME);
-	writel(250000000U, priv->nppt_base + ZNPB_SSCH_AGING_TIME);
 
 	ret = znpb_usch_and_uopc_prepare_locked(priv);
 	if (ret)
@@ -2843,26 +2845,30 @@ void znpb_smac_link_down(struct znpb_priv *priv, unsigned int smac_idx)
 /* === W3-G64: Runtime TM/SSCH (FG-131) & PLCR (PPS+0x58000 / SDT 26) === */
 static void znpb_tm_sync_ssch_shaper_enable_locked(struct znpb_priv *priv)
 {
-	bool any_shaped = false;
+	u32 port_en_mask = 0U;
+	u32 qen0 = 0U, qen1 = 0U;
 	u32 cfg;
 	unsigned int i;
 
 	for (i = 0; i < NNP_TM_UNI_HW_PORT_MAX; ++i) {
-		if (priv->ssch_port_rate_kbps[i] != 0U) {
-			any_shaped = true;
-			break;
-		}
+		if (priv->ssch_port_rate_kbps[i] != 0U)
+			port_en_mask |= BIT(i + 2U);
 	}
-	for (i = 0; !any_shaped &&
-	     i < NNP_TM_UNI_HW_PORT_MAX * NNP_SSCH_QUEUES_PER_PORT; ++i) {
+	for (i = 0; i < NNP_TM_UNI_HW_PORT_MAX * NNP_SSCH_QUEUES_PER_PORT; ++i) {
 		if (priv->ssch_queue_rate_kbps[i] != 0U) {
-			any_shaped = true;
-			break;
+			if (i < 32U)
+				qen0 |= BIT(i);
+			else
+				qen1 |= BIT(i - 32U);
 		}
 	}
 	cfg = readl(priv->nppt_base + ZNPB_SSCH_CFG) & ~GENMASK(13, 0);
-	cfg |= any_shaped ? 0x3083U : 0x3002U;
+	cfg |= 0x3002U | port_en_mask;
+	if (port_en_mask != 0U || qen0 != 0U || qen1 != 0U)
+		cfg |= BIT(0);
 	writel(cfg, priv->nppt_base + ZNPB_SSCH_CFG);
+	writel(qen0, priv->nppt_base + ZNPB_SSCH_QEN0);
+	writel(qen1, priv->nppt_base + ZNPB_SSCH_QEN1);
 }
 
 static void znpb_tm_read_ssch_clock_params(struct znpb_priv *priv,
@@ -2870,12 +2876,22 @@ static void znpb_tm_read_ssch_clock_params(struct znpb_priv *priv,
 					   u32 *out_clk_hz)
 {
 	u32 spend = readl(priv->nppt_base + ZNPB_SSCH_SPEND_BYTE) & 0xffffU;
-	u32 fticks = readl(priv->nppt_base + ZNPB_SSCH_FILL_TIME) & 0xfffffU;
+	u32 fticks = readl(priv->nppt_base + ZNPB_SSCH_FILL_TIME) & GENMASK(17, 0);
 	unsigned long nppt_hz = zx279133_nppt_rate_get();
+	u32 tm_hz;
+
+	/* ZX279132 SSCH runs on nppt_hz (500 MHz stock); ZX279133 runs on woe1-wclk*768/1000 (307.2 MHz stock) */
+	if (priv->is_zx279132) {
+		tm_hz = nppt_hz ? (u32)nppt_hz : 500000000U;
+	} else {
+		u64 hz = nppt_hz ? div64_u64(307200000ULL * (u64)nppt_hz, 416666666ULL)
+				 : 307200000ULL;
+		tm_hz = (u32)hz;
+	}
 
 	*out_spend = spend ? spend : NNP_SSCH_DEFAULT_SPEND_BYTE;
 	*out_fill_ticks = fticks ? fticks : NNP_SSCH_DEFAULT_FILL_TICKS;
-	*out_clk_hz = nppt_hz ? (u32)nppt_hz : NNP_SSCH_DEFAULT_CLK_HZ;
+	*out_clk_hz = tm_hz ? tm_hz : 307200000U;
 }
 
 static u32 znpb_plcr_scaled_tick_div(struct znpb_priv *priv)
@@ -2892,8 +2908,8 @@ static u32 znpb_plcr_scaled_tick_div(struct znpb_priv *priv)
 	return clamp_t(u32, (u32)div, 1U, 0xffffU);
 }
 
-int znpb_tm_configure_port_shaper(struct znpb_priv *priv, u8 uni_hw_port,
-				  u32 rate_kbps)
+int znpb_tm_configure_port_shaper_locked(struct znpb_priv *priv, u8 uni_hw_port,
+					 u32 rate_kbps)
 {
 	u8 ssch_port = 0U;
 	u32 spend, fticks, clk_hz, fill = 0U, max_bkt = 0U;
@@ -2902,22 +2918,22 @@ int znpb_tm_configure_port_shaper(struct znpb_priv *priv, u8 uni_hw_port,
 
 	if (!priv || !priv->nppt_base)
 		return -ENODEV;
+	lockdep_assert_held(&priv->datapath_lock);
 	ret = nnp_tm_uni_hw_port_to_ssch(uni_hw_port, &ssch_port);
 	if (ret)
 		return ret;
 
-	mutex_lock(&priv->datapath_lock);
+	mutex_lock(&priv->np_ind_lock);
+	gate = znpb_nppt_gate_get(priv, ZNPB_NPPT_GATE_SCH);
 	znpb_tm_read_ssch_clock_params(priv, &spend, &fticks, &clk_hz);
 	ret = nnp_tm_compile_ssch_shaper_kbps(rate_kbps, spend, clk_hz, fticks,
 					      &fill, &max_bkt);
-	if (ret) {
-		mutex_unlock(&priv->datapath_lock);
-		return ret;
+	if (!ret) {
+		/* Quiesce port shaper bit before replacing indirect RAM */
+		writel(readl(priv->nppt_base + ZNPB_SSCH_CFG) & ~BIT(ssch_port + 2U),
+		       priv->nppt_base + ZNPB_SSCH_CFG);
+		ret = znpb_ssch_ind_write(priv, 1, ssch_port, fill);
 	}
-
-	mutex_lock(&priv->np_ind_lock);
-	gate = znpb_nppt_gate_get(priv, ZNPB_NPPT_GATE_SCH);
-	ret = znpb_ssch_ind_write(priv, 1, ssch_port, fill);
 	if (!ret)
 		ret = znpb_ssch_ind_write(priv, 2, ssch_port, max_bkt);
 	if (!ret) {
@@ -2926,12 +2942,26 @@ int znpb_tm_configure_port_shaper(struct znpb_priv *priv, u8 uni_hw_port,
 	}
 	znpb_nppt_gate_put(priv, gate);
 	mutex_unlock(&priv->np_ind_lock);
+	return ret;
+}
+
+int znpb_tm_configure_port_shaper(struct znpb_priv *priv, u8 uni_hw_port,
+				  u32 rate_kbps)
+{
+	int ret;
+
+	if (!priv || !priv->nppt_base)
+		return -ENODEV;
+	mutex_lock(&priv->datapath_lock);
+	ret = znpb_tm_configure_port_shaper_locked(priv, uni_hw_port,
+						   rate_kbps);
 	mutex_unlock(&priv->datapath_lock);
 	return ret;
 }
 
-int znpb_tm_configure_queue_shaper(struct znpb_priv *priv, u8 uni_hw_port,
-				   u8 qid, u32 rate_kbps, u16 dwrr_weight)
+int znpb_tm_configure_queue_shaper_locked(struct znpb_priv *priv,
+					  u8 uni_hw_port, u8 qid,
+					  u32 rate_kbps, u16 dwrr_weight)
 {
 	u8 qidx = 0U;
 	u32 spend, fticks, clk_hz, fill = 0U, max_bkt = 0U;
@@ -2941,18 +2971,16 @@ int znpb_tm_configure_queue_shaper(struct znpb_priv *priv, u8 uni_hw_port,
 
 	if (!priv || !priv->nppt_base)
 		return -ENODEV;
+	lockdep_assert_held(&priv->datapath_lock);
 	ret = nnp_tm_uni_queue_to_ssch_qidx(uni_hw_port, qid, &qidx);
 	if (ret)
 		return ret;
 
-	mutex_lock(&priv->datapath_lock);
 	znpb_tm_read_ssch_clock_params(priv, &spend, &fticks, &clk_hz);
 	ret = nnp_tm_compile_ssch_shaper_kbps(rate_kbps, spend, clk_hz, fticks,
 					      &fill, &max_bkt);
-	if (ret) {
-		mutex_unlock(&priv->datapath_lock);
+	if (ret)
 		return ret;
-	}
 
 	mutex_lock(&priv->np_ind_lock);
 	gate = znpb_nppt_gate_get(priv, ZNPB_NPPT_GATE_SCH);
@@ -2967,11 +2995,25 @@ int znpb_tm_configure_queue_shaper(struct znpb_priv *priv, u8 uni_hw_port,
 	}
 	znpb_nppt_gate_put(priv, gate);
 	mutex_unlock(&priv->np_ind_lock);
+	return ret;
+}
+
+int znpb_tm_configure_queue_shaper(struct znpb_priv *priv, u8 uni_hw_port,
+				   u8 qid, u32 rate_kbps, u16 dwrr_weight)
+{
+	int ret;
+
+	if (!priv || !priv->nppt_base)
+		return -ENODEV;
+	mutex_lock(&priv->datapath_lock);
+	ret = znpb_tm_configure_queue_shaper_locked(priv, uni_hw_port, qid,
+						    rate_kbps, dwrr_weight);
 	mutex_unlock(&priv->datapath_lock);
 	return ret;
 }
 
-int znpb_tm_set_ssch_mode(struct znpb_priv *priv, u8 uni_hw_port, u8 sp_mask8)
+int znpb_tm_set_ssch_mode_locked(struct znpb_priv *priv, u8 uni_hw_port,
+				 u8 sp_mask8)
 {
 	u8 ssch_port = 0U;
 	u32 mode0, mode1;
@@ -2979,11 +3021,11 @@ int znpb_tm_set_ssch_mode(struct znpb_priv *priv, u8 uni_hw_port, u8 sp_mask8)
 
 	if (!priv || !priv->nppt_base)
 		return -ENODEV;
+	lockdep_assert_held(&priv->datapath_lock);
 	ret = nnp_tm_uni_hw_port_to_ssch(uni_hw_port, &ssch_port);
 	if (ret)
 		return ret;
 
-	mutex_lock(&priv->datapath_lock);
 	mode0 = readl(priv->nppt_base + ZNPB_SSCH_MODE0);
 	mode1 = readl(priv->nppt_base + ZNPB_SSCH_MODE1);
 	ret = nnp_tm_update_ssch_mode_regs(uni_hw_port, sp_mask8,
@@ -2993,6 +3035,17 @@ int znpb_tm_set_ssch_mode(struct znpb_priv *priv, u8 uni_hw_port, u8 sp_mask8)
 		writel(mode1, priv->nppt_base + ZNPB_SSCH_MODE1);
 		priv->ssch_port_sp_mask[ssch_port] = sp_mask8;
 	}
+	return ret;
+}
+
+int znpb_tm_set_ssch_mode(struct znpb_priv *priv, u8 uni_hw_port, u8 sp_mask8)
+{
+	int ret;
+
+	if (!priv || !priv->nppt_base)
+		return -ENODEV;
+	mutex_lock(&priv->datapath_lock);
+	ret = znpb_tm_set_ssch_mode_locked(priv, uni_hw_port, sp_mask8);
 	mutex_unlock(&priv->datapath_lock);
 	return ret;
 }
