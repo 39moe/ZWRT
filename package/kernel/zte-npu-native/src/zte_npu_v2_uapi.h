@@ -547,4 +547,142 @@ struct zte_npu_v2_ext_hook_req {
 #define ZTE_NPU_V2_IOC_EXT_HOOK_OP \
 	_IOWR(ZTE_NPU_V2_IOC_MAGIC, 0x0f, struct zte_npu_v2_ext_hook_req)
 
+/* =========================================================================
+ * 0x10 / 0x11: ABI 2.4 NAT46 (464XLAT/SIIT/MAP-T) & NAT64 (/96) Cross-AF UAPI
+ * ========================================================================= */
+#define ZTE_NPU_V2_XLATE_OP_UPSERT_PAIR		1U
+#define ZTE_NPU_V2_XLATE_OP_UPSERT_46		2U
+#define ZTE_NPU_V2_XLATE_OP_UPSERT_64		3U
+#define ZTE_NPU_V2_XLATE_OP_DEL_PAIR		4U
+#define ZTE_NPU_V2_XLATE_OP_FLUSH_ALL		5U
+#define ZTE_NPU_V2_XLATE_OP_DUMP_PAIRS		6U
+#define ZTE_NPU_V2_XLATE_OP_AGE_SWEEP_NOW	7U
+#define ZTE_NPU_V2_XLATE_OP_SET_PORT_ENABLE	8U
+
+#define ZTE_NPU_V2_XLATE_F_STATEFUL_NAT64	(1U << 0)
+#define ZTE_NPU_V2_XLATE_F_CLEAR_DF_LE1280	(1U << 1)
+#define ZTE_NPU_V2_XLATE_F_WIRETAP_MIRROR	(1U << 2)
+#define ZTE_NPU_V2_XLATE_F_PORT_EN_46		(1U << 3)
+#define ZTE_NPU_V2_XLATE_F_PORT_EN_64		(1U << 4)
+
+struct zte_npu_v2_xlate_nh {
+	__u8  dst_port6;
+	__u8  rewrite_mac;
+	__u8  vlan_op;
+	__u8  pppoe_push;
+	__u16 outer_tci;
+	__u16 inner_tci;
+	__u16 pppoe_sid;
+	__u8  pon_uplink;
+	__u8  reserved0;
+	__u16 pon_gem_id;
+	__u16 pon_qid9;
+	__u8  dmac[6];
+	__u8  smac[6];
+};
+
+struct zte_npu_v2_xlate_pair_dump_rec {
+	__u16 pair_id;
+	__u8  has_46;
+	__u8  has_64;
+	__u8  p96_mode2;
+	__u8  is_stateful_nat64;
+	__u8  proto;
+	__u8  last_age_mask;
+	__u8  v4_in_port6;
+	__u8  v6_in_port6;
+	__u16 nh_v6_idx9;
+	__u16 nh_v4_idx9;
+	__u16 age_idx_46;
+	__u16 age_idx_64;
+	__u16 k_fixed16;
+	__u16 l4_delta_46;
+	__u16 l4_delta_64;
+	__u16 v4_sport;
+	__u16 v4_dport;
+	__u16 v6_sport;
+	__u16 v6_dport;
+	__u32 v4_sip;
+	__u32 v4_dip;
+	__u32 new_v4_sip;
+	__u32 new_v4_dip;
+	__u32 idle_ticks;
+	__u32 keepalive_hits;
+	__u32 local_v6[4];
+	__u32 prefix96[3];
+};
+
+struct zte_npu_v2_xlate_flow_op_req {
+	__u32 version;
+	__u32 op;
+	__u32 flags;
+	__u16 pair_id;
+	__u8  proto;
+	__u8  filter_sdt;
+	__u8  v4_in_port6;
+	__u8  v6_in_port6;
+	__u8  tm_qid3;
+	__u8  out_p96_mode2;
+	__u16 v4_ingress_vid12;
+	__u16 v6_ingress_vid12;
+	__u16 v4_sport;
+	__u16 v4_dport;
+	__u16 v4_xlat_port;
+	__u16 ip_id_seed16;
+	__u16 v6_sport;
+	__u16 v6_dport;
+	__u16 v6_xlat_port;
+	__u16 out_pair_id;
+	__u32 v4_sip;
+	__u32 v4_dip;
+	__u32 new_v4_sip;
+	__u32 new_v4_dip;
+	__u32 local_v6[4];
+	__u32 prefix96[3];
+	__u32 v6_orig_sip[4];
+	__u32 v6_orig_dip[4];
+	struct zte_npu_v2_xlate_nh nh_v6_egress;
+	struct zte_npu_v2_xlate_nh nh_v4_egress;
+	__u32 timeout_ticks;
+	__u32 max_records;
+	__u32 out_count;
+	__u32 active_pairs;
+	__u32 out_keepalives;
+	__u32 out_evictions;
+	__u64 records_ptr;
+};
+
+struct zte_npu_v2_xlate_stats_req {
+	__u32 version;
+	__u16 abi_minor;
+	__u16 chip_id;
+	__u8  active_profile_is_xlate;
+	__u8  active_profile_is_mc;
+	__u8  drain_keepalive_bitmap;
+	__u8  reserved0;
+	__u32 active_pairs;
+	__u32 active_46_legs;
+	__u32 active_64_legs;
+	__u32 sdt10_active;
+	__u32 sdt10_quota;
+	__u32 sdt9_active;
+	__u32 sdt9_quota;
+	__u32 total_pair_installs;
+	__u32 total_pair_deletes;
+	__u32 rollback_on_sdt9_fail;
+	__u32 age_sweeps;
+	__u32 age_keepalives;
+	__u32 aged_evictions;
+	__u32 rejected_eopnotsupp;
+	__u32 rejected_einval;
+	__u32 timeout_ticks;
+	__u32 sweep_period_ms;
+	__u32 keepalive_bitmap[16];
+};
+
+#define ZTE_NPU_V2_IOC_XLATE_FLOW_OP \
+	_IOWR(ZTE_NPU_V2_IOC_MAGIC, 0x10, struct zte_npu_v2_xlate_flow_op_req)
+#define ZTE_NPU_V2_IOC_XLATE_STATS \
+	_IOWR(ZTE_NPU_V2_IOC_MAGIC, 0x11, struct zte_npu_v2_xlate_stats_req)
+
 #endif /* _ZTE_NPU_V2_UAPI_H */

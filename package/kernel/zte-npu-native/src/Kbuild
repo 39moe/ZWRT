@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# Unified De-OEM V2-SlotA Bare-Metal NPU Driver (4-into-1 single .ko)
+# Unified De-OEM V2-SlotA + V2-XLATE (NAT46/NAT64) Bare-Metal NPU Driver
 obj-m += zte-npu-native.o
 zte-npu-native-objs := \
 	znpb_v2_kmod_slota.o \
@@ -7,6 +7,7 @@ zte-npu-native-objs := \
 	znpb_v2_ctl_cdev.o \
 	znpb_v2_wifi_accel.o \
 	znpb_v2_flow_offload.o \
+	znpb_v2_xlate_offload.o \
 	znpb_hw.o \
 	znpb_xmac.o \
 	znpb_pon.o \
@@ -21,6 +22,7 @@ zte-npu-native-objs := \
 	nnp_v2_manifest.o \
 	nnp_v2_zcam5120.o \
 	nnp_v2_drv_core.o \
+	nnp_v2_xlate.o \
 	nnp_v2_probe.o \
 	nnp_v2_probe_fixture.o
 
@@ -29,6 +31,7 @@ CFLAGS_znpb_v2_ext_hooks.o += -fstack-usage
 CFLAGS_znpb_v2_ctl_cdev.o += -fstack-usage
 CFLAGS_znpb_v2_wifi_accel.o += -fstack-usage
 CFLAGS_znpb_v2_flow_offload.o += -fstack-usage
+CFLAGS_znpb_v2_xlate_offload.o += -fstack-usage
 CFLAGS_znpb_hw.o += -fstack-usage
 CFLAGS_znpb_xmac.o += -fstack-usage
 CFLAGS_znpb_pon.o += -fstack-usage
@@ -37,6 +40,7 @@ CFLAGS_znpb_pon_uapi.o += -fstack-usage
 CFLAGS_nnp_v2_manifest.o += -fstack-usage
 CFLAGS_nnp_v2_zcam5120.o += -fstack-usage
 CFLAGS_nnp_v2_drv_core.o += -fstack-usage
+CFLAGS_nnp_v2_xlate.o += -fstack-usage
 CFLAGS_nnp_v2_probe.o += -fstack-usage
 CFLAGS_nnp_v2_probe_fixture.o += -fstack-usage
 

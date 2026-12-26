@@ -1513,6 +1513,10 @@ static long zv2_ctl_unlocked_ioctl(struct file *file, unsigned int cmd,
 		return zv2_ctl_get_info(ctl, argp);
 	case ZTE_NPU_V2_IOC_EXT_HOOK_OP:
 		return zv2_ctl_ext_hook_op(ctl, argp);
+	case ZTE_NPU_V2_IOC_XLATE_FLOW_OP:
+		return zv2_xlate_offload_flow_op_ioctl(ctl->vpriv, argp);
+	case ZTE_NPU_V2_IOC_XLATE_STATS:
+		return zv2_xlate_offload_stats_ioctl(ctl->vpriv, argp);
 	default:
 		return -ENOTTY;
 	}
@@ -1531,6 +1535,12 @@ static const struct file_operations zv2_ctl_fops = {
  * Unified V2 DebugFS Views (`/sys/kernel/debug/zte-npu-v2-slota/`)
  * ========================================================================= */
 #ifdef CONFIG_DEBUG_FS
+
+static int zv2_dbg_xlate_flows_show(struct seq_file *m, void *v)
+{
+	return zv2_xlate_offload_debugfs_show(m, v);
+}
+DEFINE_SHOW_ATTRIBUTE(zv2_dbg_xlate_flows);
 
 static int zv2_dbg_ext_hooks_show(struct seq_file *m, void *v)
 {
@@ -1856,6 +1866,8 @@ void zv2_ctl_cdev_register_debugfs(struct znpb_v2_kmod_priv *vpriv,
 			    &zv2_dbg_woe_fops);
 	debugfs_create_file("usb", 0444, dbg_dir, vpriv,
 			    &zv2_dbg_usb_fops);
+	debugfs_create_file("xlate_flows", 0444, dbg_dir, vpriv,
+			    &zv2_dbg_xlate_flows_fops);
 }
 
 #else

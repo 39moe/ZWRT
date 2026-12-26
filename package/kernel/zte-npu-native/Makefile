@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Unified De-OEM V2-SlotA Native Bare-Metal NPU Driver (`kmod-zte-npu-native` v3.0.0)
-# Single AutoLoad module (`zte-npu-native.ko`, ABI 2.2, 17 tables, McHazardPolicy::standard())
-# supporting ZX279133 & ZX279132 via 1 `zv2_chip_caps` table and boot-time DTS selection.
+# Unified De-OEM V2-SlotA + V2-XLATE Native Bare-Metal NPU Driver (`kmod-zte-npu-native` v3.1.0)
+# Single AutoLoad module (`zte-npu-native.ko`, default `v2-slota` ABI 2.2/2.3 + runtime switchable
+# `v2-xlate` / `v2-xlate-mc` ABI 2.4 NAT46/NAT64 dual-track) supporting ZX279133 & ZX279132 via
+# 1 `zv2_chip_caps` table and boot-time DTS selection.
 
 include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=zte-npu-native
-PKG_VERSION:=3.0.0
+PKG_VERSION:=3.1.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-only
 
@@ -16,16 +17,18 @@ include $(INCLUDE_DIR)/package.mk
 
 define KernelPackage/zte-npu-native
   SUBMENU:=Network Devices
-  TITLE:=ZTE ZX279133/132 Unified V2-SlotA Bare-Metal NPU Driver
+  TITLE:=ZTE ZX279133/132 Unified V2-SlotA & V2-XLATE (NAT46/NAT64) Native NPU Driver
   DEPENDS:=@TARGET_zte +kmod-phylink +kmod-nf-flow +kmod-nft-offload +zte-npu-native-firmware
   FILES:=$(PKG_BUILD_DIR)/zte-npu-native.ko
   AUTOLOAD:=$(call AutoLoad,30,zte-npu-native,1)
 endef
 
 define KernelPackage/zte-npu-native/description
-  Unified clean-sheet C11 bare-metal NPU driver (`zte-npu-native.ko`) on V2-SlotA
-  ABI 2.2 (17 tables, McHazardPolicy::standard(), 3 dynamic PPU hook anchors in
-  PC [4096..8176), `/dev/zte-npu-v2`, `/dev/zte-pon`, and M2 WOE/USB ext API).
+  Unified clean-sheet C11 bare-metal NPU driver (`zte-npu-native.ko`) supporting
+  V2-SlotA baseline plus runtime-switchable V2-XLATE / V2-XLATE-MC ABI 2.4
+  (NAT46 464XLAT/SIIT/MAP-T & stateful RFC 6146 /96 NAT64 via IOCTL 0x10/0x11
+  and 5s SMMU0 dual-AF OR aging), 3 dynamic PPU hook anchors in PC [4096..8176),
+  `/dev/zte-npu-v2`, `/dev/zte-pon`, and M2 WOE/USB ext API.
 endef
 
 include $(INCLUDE_DIR)/kernel-defaults.mk
