@@ -1455,6 +1455,32 @@ zmesh_err_t zmesh_1905_build_autocfg_resp(uint8_t *buf, size_t cap, size_t *out_
 	return zmesh_cmdu_finish(&w, out_len);
 }
 
+/* A stock ZTE peer expects the first vendor-specific TLV to be 00:19:C6.
+ * Keep our own ZMesh-Ext (02:5A:4D) TLV behind it when inserting the ZTE
+ * DevIdenExt block, instead of appending after it. */
+static size_t find_zmesh_ext_vendor_tlv(const uint8_t *buf, size_t start, size_t end)
+{
+	static const uint8_t zmesh_ext_oui[3] = {
+		ZMESH_EXT_OUI_0, ZMESH_EXT_OUI_1, ZMESH_EXT_OUI_2
+	};
+	size_t pos = start;
+
+	while (pos + 3U <= end) {
+		uint8_t tt = buf[pos];
+		uint16_t tl = get_be16(buf + pos + 1U);
+
+		if (tt == ZMESH_TLV_EOM)
+			break;
+		if ((size_t)tl > end - pos - 3U)
+			break;
+		if (tt == ZMESH_TLV_VENDOR_SPECIFIC && tl >= 3U &&
+		    memcmp(buf + pos + 3U, zmesh_ext_oui, 3U) == 0)
+			return pos;
+		pos += 3U + (size_t)tl;
+	}
+	return end;
+}
+
 zmesh_err_t zmesh_1905_append_zte_dev_iden_ext(uint8_t *cmdu_buf, size_t cap,
 					       size_t *len_inout,
 					       const uint8_t al_mac[6],
@@ -1463,7 +1489,7 @@ zmesh_err_t zmesh_1905_append_zte_dev_iden_ext(uint8_t *cmdu_buf, size_t cap,
 {
 	static const uint8_t zte_oui[3] = { 0x00U, 0x19U, 0xC6U };
 	uint8_t vbuf[256];
-	size_t voff = 0U, sub40_hdr, sub40_start, base_len;
+	size_t voff = 0U, sub40_hdr, sub40_start, base_len, insert_at;
 	const char *mdl = (model && model[0]) ? model : "ZXSLC SR1010";
 	const char *msign = (market_sign && market_sign[0]) ? market_sign : "8000";
 	size_t mlen = strlen(mdl);
@@ -1491,7 +1517,11 @@ zmesh_err_t zmesh_1905_append_zte_dev_iden_ext(uint8_t *cmdu_buf, size_t cap,
 	vbuf[5] = 0x09U;
 	voff = 6U;
 
-	/* Sub-TLV 0x40 (VonderDevIdenExt, byte-compatible with stock ZTE OEM) */
+	/* Sub-TLV 0x40 (VendorDevIdenExt): match the stock ZTE layout seen
+	 * from a BE3600 Pro 0x0007: serial[128], empty string, model, "ZTE",
+	 * market_sign, empty string, BE32 0x00000080, then 9 reserved zero
+	 * bytes.  Stock model names are 12 bytes, giving a 165-byte payload;
+	 * pad shorter model names with zeros so the outer value is 180 bytes. */
 	sub40_hdr = voff;
 	vbuf[voff++] = 0x40U;
 	voff += 2U;
@@ -1518,28 +1548,34 @@ zmesh_err_t zmesh_1905_append_zte_dev_iden_ext(uint8_t *cmdu_buf, size_t cap,
 	vbuf[voff++] = 0x00U;
 	vbuf[voff++] = 0x00U;
 	vbuf[voff++] = 0x80U;
+	memset(vbuf + voff, 0, 9U); /* stock reserved tail */
+	voff += 9U;
+	while (voff - sub40_start < 165U)
+		vbuf[voff++] = 0x00U;
 
 	put_be16(vbuf + sub40_hdr + 1U, (uint16_t)(voff - sub40_start));
 
-	/* Sub-TLV 0x41 (DeviceVersion) */
+	/* Sub-TLV 0x41 (DeviceVersion): stock BE3600 reports 03 02 01. */
 	vbuf[voff++] = 0x41U;
 	put_be16(vbuf + voff, 3U);
 	voff += 2U;
 	vbuf[voff++] = 0x03U;
-	vbuf[voff++] = 0x03U;
-	vbuf[voff++] = 0x03U;
+	vbuf[voff++] = 0x02U;
+	vbuf[voff++] = 0x01U;
 
 	if (base_len + 3U + voff + 3U > cap)
 		return ZMESH_ERR_NOSPC;
 
-	cmdu_buf[base_len] = ZMESH_TLV_VENDOR_SPECIFIC;
-	put_be16(cmdu_buf + base_len + 1U, (uint16_t)voff);
-	memcpy(cmdu_buf + base_len + 3U, vbuf, voff);
-	base_len += 3U + voff;
-	cmdu_buf[base_len++] = ZMESH_TLV_EOM;
-	cmdu_buf[base_len++] = 0x00U;
-	cmdu_buf[base_len++] = 0x00U;
-	*len_inout = base_len;
+	/* A stock ZTE peer expects the first vendor-specific TLV to be
+	 * 00:19:C6.  Insert ahead of any ZMesh-Ext (02:5A:4D) TLV instead of
+	 * appending after it, while keeping the trailing EOM intact. */
+	insert_at = find_zmesh_ext_vendor_tlv(cmdu_buf, ZMESH_1905_HDR_LEN, base_len);
+	memmove(cmdu_buf + insert_at + 3U + voff, cmdu_buf + insert_at,
+		*len_inout - insert_at);
+	cmdu_buf[insert_at] = ZMESH_TLV_VENDOR_SPECIFIC;
+	put_be16(cmdu_buf + insert_at + 1U, (uint16_t)voff);
+	memcpy(cmdu_buf + insert_at + 3U, vbuf, voff);
+	*len_inout += 3U + voff;
 	return ZMESH_OK;
 }
 

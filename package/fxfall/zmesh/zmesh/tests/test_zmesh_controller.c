@@ -348,6 +348,47 @@ static const struct zmesh_mod_desc g_mock_desc = {
 	.proto_ops = &g_mock_ops,
 };
 
+static void test_zte_dev_iden_ext_layout(void)
+{
+	uint8_t buf[256];
+	size_t blen = 0U;
+	struct zmesh_cmdu_hdr hdr;
+	struct zmesh_tlv_index tlvs;
+	static const uint8_t al[6] = { 0x10, 0x22, 0x33, 0x44, 0x55, 0x66 };
+	static const uint8_t zte_oui[3] = { 0x00, 0x19, 0xC6 };
+	static const uint8_t zmesh_oui[3] = { 0x02, 0x5A, 0x4D };
+	struct zmesh_ext_caps_msg ext;
+	const struct zmesh_tlv_span *zv;
+	size_t zv_idx = SIZE_MAX, zx_idx = SIZE_MAX;
+	uint16_t ti;
+
+	/* Stock BE3600 Pro 0x0000/0x0008 layout: 180B ZTE value, 165B
+	 * sub-TLV 0x40, version 03 02 01, and 00:19:C6 ahead of 02:5A:4D. */
+	memset(&ext, 0, sizeof(ext));
+	assert(zmesh_1905_build_discovery(buf, sizeof(buf), &blen, 200U, al, al, &ext) == ZMESH_OK);
+	assert(zmesh_1905_append_zte_dev_iden_ext(buf, sizeof(buf), &blen, al, "TestModel", "8000") == ZMESH_OK);
+	assert(zmesh_cmdu_parse(buf, blen, &hdr, &tlvs) == ZMESH_OK);
+	for (ti = 0U; ti < tlvs.count; ++ti) {
+		const struct zmesh_tlv_span *sp = &tlvs.items[ti];
+
+		if (sp->type == ZMESH_TLV_VENDOR_SPECIFIC && sp->len >= 3U) {
+			if (memcmp(sp->val, zte_oui, 3U) == 0)
+				zv_idx = ti;
+			else if (memcmp(sp->val, zmesh_oui, 3U) == 0)
+				zx_idx = ti;
+		}
+	}
+	assert(zv_idx != SIZE_MAX && zx_idx != SIZE_MAX && zv_idx < zx_idx);
+	zv = zmesh_tlv_find_vendor(&tlvs, zte_oui);
+	assert(zv != NULL && zv->len == 180U);
+	assert(zv->val[3] == 0x02U && zv->val[4] == 0x00U && zv->val[5] == 0x09U);
+	assert(zv->val[6] == 0x40U && zv->val[7] == 0x00U && zv->val[8] == 0xA5U);
+	assert(memcmp(zv->val + 9U, "ZWRT102233445566", 16U) == 0);
+	assert(zv->val[174] == 0x41U && zv->val[175] == 0x00U && zv->val[176] == 0x03U);
+	assert(zv->val[177] == 0x03U && zv->val[178] == 0x02U && zv->val[179] == 0x01U);
+	printf("[PASS] ZTE DevIdenExt stock layout (180B/165B, 03 02 01) and ordering\n");
+}
+
 static void test_stateful_dispatch_and_1905_tlvs(void)
 {
 	struct zmeshd_ir_ctx ctx;
@@ -1061,6 +1102,7 @@ int main(int argc, char **argv)
 	const char *mod_dir = (argc > 1) ? argv[1] : "/tmp/zmesh-controller-build/modules";
 	const char *prof_dir = (argc > 2) ? argv[2] : "src/profiles";
 
+	test_zte_dev_iden_ext_layout();
 	test_stage_z2_foundation();
 	test_wsc_m1_m2_roundtrip();
 	test_zmesh_ext_hmac_and_udp();
