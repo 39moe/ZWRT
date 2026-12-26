@@ -17,7 +17,7 @@ include $(INCLUDE_DIR)/package.mk
 define KernelPackage/zte-nnp-wed
   SUBMENU:=Wireless Drivers
   TITLE:=ZTE ZX279133/132 Standard WED & Programmable WOE Wi-Fi 6/7 Offload
-  DEPENDS:=@TARGET_zte +kmod-zte-npu-native
+  DEPENDS:=@TARGET_zte +kmod-nnp
   FILES:=$(PKG_BUILD_DIR)/zte-nnp-wed.ko
   AUTOLOAD:=$(call AutoLoad,34,zte-nnp-wed)
 endef
@@ -47,7 +47,7 @@ endef
 define Build/Compile
 	$(KERNEL_MAKE) M="$(PKG_BUILD_DIR)" \
 		ZTE_EXT_INC="$(STAGING_DIR)/usr/include/zte" \
-		KBUILD_EXTRA_SYMBOLS="$(PKG_SYMVERS_DIR)/zte-npu-native.symvers" \
+		KBUILD_EXTRA_SYMBOLS="$(PKG_SYMVERS_DIR)/nnp.symvers" \
 		modules
 	$(TARGET_CC) $(TARGET_CFLAGS) -std=c11 -Wall -Wextra -Werror \
 		$(TARGET_LDFLAGS) \

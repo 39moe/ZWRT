@@ -20,7 +20,7 @@ if [ "$ACTION" = "add" ]; then
 	drv_link="$(readlink "/sys/class/net/$DEV/device/driver" 2>/dev/null || true)"
 	drv="${drv_link##*/}"
 	case "$drv" in
-	zte-npu-native*|zx279133-pon|cdc_ncm|cdc_mbim|cdc_ether|rndis_host|huawei_cdc_ncm|cdc_eem|cdc_subset|r8152|ax88179_178a|asix|aqc111|ipheth)
+	nnp*|zx279133-pon|cdc_ncm|cdc_mbim|cdc_ether|rndis_host|huawei_cdc_ncm|cdc_eem|cdc_subset|r8152|ax88179_178a|asix|aqc111|ipheth)
 		;;
 	*)
 		return 0 2>/dev/null || exit 0

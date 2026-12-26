@@ -3,7 +3,7 @@
  * ZWRT Optional Level-2 Wi-Fi WOE Adapter Stub for Qualcomm QCA/ath11k/ath12k
  * (`zte-npu-woe-qca.ko`)
  *
- * Binds exclusively through `zte-npu-native.ko` exported `zte_npu_ext_api.h`
+ * Binds exclusively through `nnp.ko` exported `nnp_ext_api.h`
  * callbacks with zero dependency on `patches-7.3/`.
  */
 
@@ -31,7 +31,7 @@
 #include <linux/string.h>
 #include <linux/workqueue.h>
 #include <net/net_namespace.h>
-#include <zte/zte_npu_ext_api.h>
+#include <zte/nnp_ext_api.h>
 
 #define QCA_WOE_MAX_VPORTS	32U
 #define QCA_WOE_MAX_STAS	256U

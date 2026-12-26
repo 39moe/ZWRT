@@ -284,7 +284,7 @@ int ops_cmd_flow(int argc, char **argv)
 		top = OPS_FLOW_TOP_DEFAULT;
 
 	cts = calloc(OPS_CT_MAX, sizeof(*cts));
-	frec = calloc(ZTE_NPU_CTL_MAX_FLOWS_BATCH, sizeof(*frec));
+	frec = calloc(NNP_MAX_FLOWS_BATCH, sizeof(*frec));
 	qs = calloc(1, sizeof(*qs));
 	if (!cts || !frec || !qs) {
 		free(cts); free(frec); free(qs);
@@ -306,19 +306,19 @@ int ops_cmd_flow(int argc, char **argv)
 
 	/* 2. hardware flow table */
 	memset(&freq, 0, sizeof(freq));
-	freq.version = ZTE_NPU_CTL_VERSION;
-	freq.max_records = ZTE_NPU_CTL_MAX_FLOWS_BATCH;
+	freq.version = NNP_UAPI_VERSION;
+	freq.max_records = NNP_MAX_FLOWS_BATCH;
 	freq.records_ptr = (uint64_t)(uintptr_t)frec;
 	fd = zc_npu_ctl_open(false);
 	if (fd >= 0) {
-		(void)zc_npu_ctl_ioctl(fd, ZTE_NPU_CTL_IOC_DUMP_FLOWS, &freq);
+		(void)zc_npu_ctl_ioctl(fd, NNP_IOC_DUMP_FLOWS, &freq);
 		zc_npu_ctl_close(fd);
 	}
-	qs->version = ZTE_NPU_CTL_VERSION;
-	(void)zc_npu_ctl_call(ZTE_NPU_CTL_IOC_GET_QOS_STATUS, qs, false);
+	qs->version = NNP_UAPI_VERSION;
+	(void)zc_npu_ctl_call(NNP_IOC_GET_QOS_STATUS, qs, false);
 
-	if (freq.count > ZTE_NPU_CTL_MAX_FLOWS_BATCH)
-		freq.count = ZTE_NPU_CTL_MAX_FLOWS_BATCH;
+	if (freq.count > NNP_MAX_FLOWS_BATCH)
+		freq.count = NNP_MAX_FLOWS_BATCH;
 	rows = calloc(freq.count ? freq.count : 1U, sizeof(*rows));
 	if (!rows) {
 		free(cts); free(frec); free(qs);

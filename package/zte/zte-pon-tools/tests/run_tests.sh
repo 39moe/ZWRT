@@ -29,9 +29,9 @@ mkdir "$tmp/hotplug.d"
 	"$here/test_fttr_event.c" "$src/fttr_event.c"
 "$tmp/test_fttr_event"
 
-# linux/zte_pon.h comes from zte-npu-native (Slot C) or 420-net-zx279133-pon.patch
+# linux/zte_pon.h comes from nnp (Slot C) or 420-net-zx279133-pon.patch
 mkdir -p "$tmp/include/linux" "$tmp/include/zte"
-uapi_hdr="$here/../../../kernel/zte-npu-native/src/zte_pon_uapi.h"
+uapi_hdr="$here/../../../kernel/nnp/src/zte_pon_uapi.h"
 if [ -r "$uapi_hdr" ]; then
 	cp "$uapi_hdr" "$tmp/include/linux/zte_pon.h"
 else
@@ -41,9 +41,9 @@ else
 		"$here"/../../../../target/linux/zte/patches-*/420-net-zx279133-pon.patch \
 		> "$tmp/include/linux/zte_pon.h"
 fi
-npu_uapi_hdr="$here/../../../kernel/zte-npu-native/src/zte_npu_v2_uapi.h"
+npu_uapi_hdr="$here/../../../kernel/nnp/src/nnp_uapi.h"
 if [ -r "$npu_uapi_hdr" ]; then
-	cp "$npu_uapi_hdr" "$tmp/include/zte/zte_npu_v2_uapi.h"
+	cp "$npu_uapi_hdr" "$tmp/include/zte/nnp_uapi.h"
 	for fa in "$here"/../../../../staging_dir/target-*/usr/include/linux/zte_flow_audit.h \
 	          "$here"/../../../../build_dir/target-*/linux-zte_*/linux-*/include/uapi/linux/zte_flow_audit.h; do
 		if [ -r "$fa" ]; then

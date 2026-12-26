@@ -290,7 +290,7 @@ int cmd_connections_json(void)
 {
 	const uint32_t fcap_cap = 512U;
 	struct zte_npu_flows_req freq;
-	struct zte_npu_flow_record *frec = calloc(ZTE_NPU_V2_MAX_FLOWS_BATCH, sizeof(*frec));
+	struct zte_npu_flow_record *frec = calloc(NNP_MAX_FLOWS_BATCH, sizeof(*frec));
 	struct zte_npu_sqm_snap_req *snap = calloc(1, sizeof(*snap));
 	struct zte_npu_sqm_flow_cap_entry *fcaps = calloc(fcap_cap, sizeof(*fcaps));
 	struct zte_npu_clients_resp *cl_resp = calloc(1, sizeof(*cl_resp));
@@ -303,18 +303,18 @@ int cmd_connections_json(void)
 	memset(&freq, 0, sizeof(freq));
 	int fd = zc_npu_ctl_open(false);
 	if (fd >= 0) {
-		freq.version = ZTE_NPU_V2_UAPI_VERSION;
-		freq.max_records = ZTE_NPU_V2_MAX_FLOWS_BATCH;
+		freq.version = NNP_UAPI_VERSION;
+		freq.max_records = NNP_MAX_FLOWS_BATCH;
 		freq.records_ptr = (uint64_t)(uintptr_t)frec;
-		(void)zc_npu_ctl_ioctl(fd, ZTE_NPU_V2_IOC_DUMP_FLOWS, &freq);
+		(void)zc_npu_ctl_ioctl(fd, NNP_IOC_DUMP_FLOWS, &freq);
 
-		snap->version = ZTE_NPU_V2_UAPI_VERSION;
+		snap->version = NNP_UAPI_VERSION;
 		snap->max_flow_caps = fcap_cap;
 		snap->flow_caps_ptr = (uint64_t)(uintptr_t)fcaps;
-		(void)zc_npu_ctl_ioctl(fd, ZTE_NPU_V2_IOC_SQM_SNAP, snap);
+		(void)zc_npu_ctl_ioctl(fd, NNP_IOC_SQM_SNAP, snap);
 
-		cl_resp->version = ZTE_NPU_V2_UAPI_VERSION;
-		(void)zc_npu_ctl_ioctl(fd, ZTE_NPU_V2_IOC_GET_CLIENTS, cl_resp);
+		cl_resp->version = NNP_UAPI_VERSION;
+		(void)zc_npu_ctl_ioctl(fd, NNP_IOC_GET_CLIENTS, cl_resp);
 		if (fd < 999)
 			close(fd);
 	}

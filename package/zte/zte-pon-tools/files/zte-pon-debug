@@ -4,7 +4,7 @@
 
 set -eu
 
-DEBUGFS_DIR="${ZTE_PON_DEBUGFS_DIR:-/sys/kernel/debug/zte-npu-v2-slota}"
+DEBUGFS_DIR="${ZTE_PON_DEBUGFS_DIR:-/sys/kernel/debug/nnp}"
 find_pon_netdev() {
 	local p
 	for p in /sys/bus/platform/drivers/zx279133-pon/*/net/*; do

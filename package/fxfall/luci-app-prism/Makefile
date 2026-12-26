@@ -14,7 +14,7 @@ define Package/luci-app-prism
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=LuCI Smart Policy Routing & NPU Bridge (Prism)
-  DEPENDS:=+luci-base +rpcd +ucode +ucode-mod-fs +kmod-tun +TARGET_zte:kmod-zte-npu-native +kmod-nft-core +kmod-nft-tproxy +kmod-nft-socket +nftables-json +ip-full +ca-bundle +uclient-fetch
+  DEPENDS:=+luci-base +rpcd +ucode +ucode-mod-fs +kmod-tun +TARGET_zte:kmod-nnp +kmod-nft-core +kmod-nft-tproxy +kmod-nft-socket +nftables-json +ip-full +ca-bundle +uclient-fetch
   DEFAULT:=n
 endef
 

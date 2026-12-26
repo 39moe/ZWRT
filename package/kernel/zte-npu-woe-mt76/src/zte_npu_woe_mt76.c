@@ -2,7 +2,7 @@
 /*
  * ZWRT Optional Level-2 Wi-Fi WOE Adapter for MediaTek MT76 (`zte-npu-woe-mt76.ko`)
  *
- * Binds exclusively through `zte-npu-native.ko` exported `zte_npu_ext_api.h`
+ * Binds exclusively through `nnp.ko` exported `nnp_ext_api.h`
  * callbacks with zero dependency on `patches-7.3/` or out-of-tree mt76 patches.
  */
 
@@ -30,7 +30,7 @@
 #include <linux/string.h>
 #include <linux/workqueue.h>
 #include <net/net_namespace.h>
-#include <zte/zte_npu_ext_api.h>
+#include <zte/nnp_ext_api.h>
 
 #define MT76_WOE_MAX_VPORTS	32U
 #define MT76_WOE_MAX_STAS	256U

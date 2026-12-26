@@ -5,13 +5,13 @@ SDK_DIR ?= /Volumes/Repositories/zte/npu-sdk
 CFLAGS  := -std=c11 -O2 -g -Wall -Wextra -Werror -pthread \
            -fsanitize=address,undefined \
            -I../../src \
-           -I$(SDK_DIR)/nnp/c11/v2/include \
-           -I$(SDK_DIR)/nnp/c11/v2/generated \
+           -I$(SDK_DIR)/nnp/c11/nnp/include \
+           -I$(SDK_DIR)/nnp/c11/nnp/generated \
            -I$(SDK_DIR)/nnp/include
 LDFLAGS := -pthread -fsanitize=address,undefined
 
 TARGET  := wed_woe_race_sim
-SRCS    := wed_woe_race_sim.c $(SDK_DIR)/nnp/c11/v2/src/nnp_v2_zcam5120.c
+SRCS    := wed_woe_race_sim.c $(SDK_DIR)/nnp/c11/nnp/src/nnp_zcam5120.c
 
 .PHONY: all run clean
 

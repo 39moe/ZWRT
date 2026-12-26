@@ -26,19 +26,19 @@ define Package/zte-client-limits
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=ZWRT ZX279133/ZX279132 Per-Client Hardware Rate Limiter CLI
-  DEPENDS:=@TARGET_zte +kmod-zte-npu-native
+  DEPENDS:=@TARGET_zte +kmod-nnp
 endef
 
 define Package/zte-client-limits/description
   Standalone zero-libm native C11 hardware per-MAC rate limiter control tool
-  (/usr/sbin/zte-client-limits) over /dev/zte-npu-v2.
+  (/usr/sbin/zte-client-limits) over /dev/nnp.
 endef
 
 define Package/zte-wan-ports
   SECTION:=net
   CATEGORY:=Network
   TITLE:=ZWRT ZX279133/ZX279132 WAN/LAN Hardware Port Role Synchronizer
-  DEPENDS:=@TARGET_zte +kmod-zte-npu-native
+  DEPENDS:=@TARGET_zte +kmod-nnp
 endef
 
 define Package/zte-wan-ports/description

@@ -16,13 +16,13 @@ define Package/zte-audit
   SECTION:=net
   CATEGORY:=Network
   TITLE:=ZWRT ZX279133/ZX279132 NPU-Coordinated Zero-Polling L7 Behavior Audit
-  DEPENDS:=@TARGET_zte +kmod-zte-npu-native +zte-core +libubox +libubus
+  DEPENDS:=@TARGET_zte +kmod-nnp +zte-core +libubox +libubus
 endef
 
 define Package/zte-audit/description
   Zero-polling NPU-coordinated L7 behavior audit daemon (DNS, HTTP, TLS 1.2/1.3
   SNI/ALPN/ECH, ARMv8-CE QUIC v1/v2 Initial SNI, and NPU-SQM block events) over
-  /dev/zte-npu-v2 with 0% steady-state offloaded CPU overhead.
+  /dev/nnp with 0% steady-state offloaded CPU overhead.
 endef
 
 define Package/zte-audit/conffiles

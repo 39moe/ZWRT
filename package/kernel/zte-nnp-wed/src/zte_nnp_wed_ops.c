@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * zte_nnp_wed_ops.c — Linux `7.3.10` Standard `mtk_soc_wed_ops` Provider for
- * ZTE `ZX279133` & `ZX279132` Programmable WOE + NNP V2-SlotA Narrow Datapath.
+ * ZTE `ZX279133` & `ZX279132` Programmable WOE + NNP NNP Narrow Datapath.
  *
  * Bridges standard upstream `mt76` (`mt7915e.ko` Wi-Fi 6 & `mt7996e.ko` Wi-Fi 7
- * 802.11be EHT/MLO) to `zte-nnp-wed.ko` and `zte-npu-native.ko`'s 6-function
+ * 802.11be EHT/MLO) to `zte-nnp-wed.ko` and `nnp.ko`'s 6-function
  * narrow interface with ZERO private symbols in `mt76` (`EQ1`).
  *
  * Anti-Hallucination Closures:
@@ -993,7 +993,7 @@ static int zte_nnp_wed_setup_tc(struct mtk_wed_device *wed,
 		int oret, ret;
 
 		/*
-		 * Bind P0-a observer BEFORE base `zv2_ft_block_cb` so on
+		 * Bind P0-a observer BEFORE base `nnp_ft_block_cb` so on
 		 * FLOW_CLS_REPLACE `zte_flow_npu_prepare` runs first and
 		 * guarantees vport/STA state before the base looks up the peer.
 		 */

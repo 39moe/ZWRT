@@ -693,7 +693,7 @@ static bool sqm_is_direct_eth_port(const char *ifname)
 		lbuf[n] = '\0';
 		const char *base = strrchr(lbuf, '/');
 		const char *drv = base ? (base + 1) : lbuf;
-		return strncmp(drv, "zte-npu-native", 14) == 0 ||
+		return strncmp(drv, "nnp", 14) == 0 ||
 		       strcmp(drv, "zx279133-eth") == 0 ||
 		       strcmp(drv, "zx279133-ge") == 0;
 	}
@@ -777,12 +777,12 @@ static void reapply_saved_host_limits(const struct zc_uci_doc *doc)
 
 		if (!any) {
 			struct zte_npu_qos_op_req fl = {
-				.version = ZTE_NPU_V2_UAPI_VERSION,
+				.version = NNP_UAPI_VERSION,
 				.op = ZTE_NPU_QOS_OP_SET_FLAGS,
 				.flags_mask = ZTE_NPU_QOS_F_MAC_LIMIT_ENABLED,
 				.flags_val = ZTE_NPU_QOS_F_MAC_LIMIT_ENABLED,
 			};
-			int frc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &fl, true);
+			int frc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &fl, true);
 			if (frc < 0)
 				fprintf(stderr,
 					"sqm-npu-ctl: enable mac_limit flag failed: %s\n",
@@ -794,7 +794,7 @@ static void reapply_saved_host_limits(const struct zc_uci_doc *doc)
 		memcpy(creq.mac, mac, 6);
 		creq.upload_bps = (uint64_t)up_k * 125ULL;
 		creq.download_bps = (uint64_t)dn_k * 125ULL;
-		int crc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_SET_CLIENT, &creq, true);
+		int crc = zc_npu_ctl_call(NNP_IOC_SET_CLIENT, &creq, true);
 		if (crc < 0 && crc != -ENOENT) {
 			char ms[20];
 			format_mac_str(mac, ms);
@@ -1012,38 +1012,38 @@ static int cmd_stop_policy(void)
 
 	struct zte_npu_qos_status *qst = calloc(1, sizeof(*qst));
 	if (qst) {
-		qst->version = ZTE_NPU_V2_UAPI_VERSION;
-		if (zc_npu_ctl_call(ZTE_NPU_V2_IOC_GET_QOS_STATUS, qst, false) == 0 &&
+		qst->version = NNP_UAPI_VERSION;
+		if (zc_npu_ctl_call(NNP_IOC_GET_QOS_STATUS, qst, false) == 0 &&
 		    (qst->flags & (ZTE_NPU_QOS_F_SQM_ENABLED | ZTE_NPU_QOS_F_QUEUE_SPLIT))) {
 			for (uint32_t i = 0; i < qst->shaper_count && i < ZTE_NPU_QOS_MAX_SHAPERS; i++) {
 				struct zte_npu_qos_op_req op = {
-					.version = ZTE_NPU_V2_UAPI_VERSION,
+					.version = NNP_UAPI_VERSION,
 					.op = ZTE_NPU_QOS_OP_CLEAR_SHAPER,
 					.queue = qst->shapers[i].queue,
 				};
 				snprintf(op.ifname, sizeof(op.ifname), "%s", qst->shapers[i].ifname);
-				(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+				(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 			}
 			for (uint32_t i = 0; i < qst->sched_count && i < ZTE_NPU_QOS_MAX_SCHEDS; i++) {
 				struct zte_npu_qos_op_req op = {
-					.version = ZTE_NPU_V2_UAPI_VERSION,
+					.version = NNP_UAPI_VERSION,
 					.op = ZTE_NPU_QOS_OP_CLEAR_SCHED,
 				};
 				snprintf(op.ifname, sizeof(op.ifname), "%s", qst->scheds[i].ifname);
-				(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+				(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 			}
 		}
 		free(qst);
 	}
 
 	struct zte_npu_qos_op_req fl = {
-		.version = ZTE_NPU_V2_UAPI_VERSION,
+		.version = NNP_UAPI_VERSION,
 		.op = ZTE_NPU_QOS_OP_SET_FLAGS,
 		.flags_mask = ZTE_NPU_QOS_F_SQM_ENABLED | ZTE_NPU_QOS_F_POLICE_ENABLED |
 			      ZTE_NPU_QOS_F_QUEUE_SPLIT,
 		.flags_val = 0U,
 	};
-	(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &fl, true);
+	(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &fl, true);
 
 	struct zc_uci_doc doc;
 	bool have_doc = (zc_uci_load(SQM_UCI_PATH, &doc) == 0);
@@ -1060,19 +1060,19 @@ static int cmd_stop_policy(void)
 static int set_sched_retry(const struct zte_npu_qos_op_req *req)
 {
 	struct zte_npu_qos_op_req op = *req;
-	int rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+	int rc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 
 	if (rc != -ESTALE && rc != -EUCLEAN)
 		return rc;
 	fprintf(stderr, "sqm-npu-ctl: sched %s: %s, clearing it and trying again\n",
 		req->ifname, strerror(-rc));
 	memset(&op, 0, sizeof(op));
-	op.version = ZTE_NPU_V2_UAPI_VERSION;
+	op.version = NNP_UAPI_VERSION;
 	op.op = ZTE_NPU_QOS_OP_CLEAR_SCHED;
 	memcpy(op.ifname, req->ifname, sizeof(op.ifname));
-	(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+	(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 	op = *req;
-	return zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+	return zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 }
 
 /*
@@ -1085,12 +1085,12 @@ static void clear_staged_qos(const char *ifn, uint32_t first_queue)
 
 	for (uint32_t q = first_queue; q <= 9U; q++) {
 		memset(&op, 0, sizeof(op));
-		op.version = ZTE_NPU_V2_UAPI_VERSION;
+		op.version = NNP_UAPI_VERSION;
 		op.op = (q <= 8U) ? ZTE_NPU_QOS_OP_CLEAR_SHAPER :
 				    ZTE_NPU_QOS_OP_CLEAR_SCHED;
 		op.queue = (q == 8U) ? 0xffU : ((q < 8U) ? (uint8_t)q : 0U);
 		snprintf(op.ifname, sizeof(op.ifname), "%.15s", ifn);
-		(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+		(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 	}
 }
 
@@ -1131,7 +1131,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 
 	struct zte_npu_wan_ports_req wreq;
 	zc_collect_wan_phys_ports(&wreq);
-	(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_SYNC_WAN_PORTS, &wreq, true);
+	(void)zc_npu_ctl_call(NNP_IOC_SYNC_WAN_PORTS, &wreq, true);
 
 	const char *cfg_wan = zc_uci_get(wan, "wan_ifname", "");
 	char wan_l3[16] = "", wan_phys[16] = "";
@@ -1256,8 +1256,8 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 	{
 		struct zte_npu_qos_status *qst_prev = calloc(1, sizeof(*qst_prev));
 		if (qst_prev) {
-			qst_prev->version = ZTE_NPU_V2_UAPI_VERSION;
-			if (zc_npu_ctl_call(ZTE_NPU_V2_IOC_GET_QOS_STATUS, qst_prev, false) == 0) {
+			qst_prev->version = NNP_UAPI_VERSION;
+			if (zc_npu_ctl_call(NNP_IOC_GET_QOS_STATUS, qst_prev, false) == 0) {
 				bool prev_sqm = (qst_prev->flags &
 					(ZTE_NPU_QOS_F_SQM_ENABLED | ZTE_NPU_QOS_F_QUEUE_SPLIT)) != 0U;
 				if (prev_sqm) {
@@ -1278,11 +1278,11 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 							continue;
 						struct zte_npu_qos_op_req cop;
 						memset(&cop, 0, sizeof(cop));
-						cop.version = ZTE_NPU_V2_UAPI_VERSION;
+						cop.version = NNP_UAPI_VERSION;
 						cop.op = ZTE_NPU_QOS_OP_CLEAR_SHAPER;
 						cop.queue = qst_prev->shapers[i].queue;
 						snprintf(cop.ifname, sizeof(cop.ifname), "%s", ifn);
-						(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &cop, true);
+						(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &cop, true);
 					}
 				}
 				for (uint32_t i = 0; i < qst_prev->sched_count && i < ZTE_NPU_QOS_MAX_SCHEDS; i++) {
@@ -1303,10 +1303,10 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 						continue;
 					struct zte_npu_qos_op_req cop;
 					memset(&cop, 0, sizeof(cop));
-					cop.version = ZTE_NPU_V2_UAPI_VERSION;
+					cop.version = NNP_UAPI_VERSION;
 					cop.op = ZTE_NPU_QOS_OP_CLEAR_SCHED;
 					snprintf(cop.ifname, sizeof(cop.ifname), "%s", ifn);
-					(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &cop, true);
+					(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &cop, true);
 				}
 			}
 			free(qst_prev);
@@ -1318,13 +1318,13 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 		struct zte_npu_qos_op_req op;
 
 		memset(&op, 0, sizeof(op));
-		op.version = ZTE_NPU_V2_UAPI_VERSION;
+		op.version = NNP_UAPI_VERSION;
 		snprintf(op.ifname, sizeof(op.ifname), "%s", wan_phys);
 		op.queue = 0xffU;
 		if (upload > 0) {
 			op.op = ZTE_NPU_QOS_OP_SET_SHAPER;
 			op.rate_kbps = upload;
-			rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+			rc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 			if (rc < 0) {
 				fprintf(stderr, "sqm-npu-ctl: wan shaper %s (%u kbps) failed: %s\n",
 					wan_phys, upload, strerror(-rc));
@@ -1338,7 +1338,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 					op.op = ZTE_NPU_QOS_OP_SET_SHAPER;
 					op.queue = (uint8_t)q;
 					op.rate_kbps = q_kbps;
-					rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+					rc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 					if (rc < 0) {
 						fprintf(stderr, "sqm-npu-ctl: wan q%u cap %s (%u kbps) failed: %s\n",
 							q, wan_phys, q_kbps, strerror(-rc));
@@ -1348,21 +1348,21 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 					op.op = ZTE_NPU_QOS_OP_CLEAR_SHAPER;
 					op.queue = (uint8_t)q;
 					op.rate_kbps = 0U;
-					(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+					(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 				}
 			}
 		} else {
 			op.op = ZTE_NPU_QOS_OP_CLEAR_SHAPER;
-			(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+			(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 			for (uint32_t q = 0; q < 8U; q++) {
 				op.queue = (uint8_t)q;
-				(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+				(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 			}
 		}
 
 		if (err == 0) {
 			memset(&op, 0, sizeof(op));
-			op.version = ZTE_NPU_V2_UAPI_VERSION;
+			op.version = NNP_UAPI_VERSION;
 			snprintf(op.ifname, sizeof(op.ifname), "%s", wan_phys);
 			if (is_smart) {
 				op.op = ZTE_NPU_QOS_OP_SET_SCHED;
@@ -1377,7 +1377,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 				}
 			} else {
 				op.op = ZTE_NPU_QOS_OP_CLEAR_SCHED;
-				(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+				(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 			}
 		}
 	}
@@ -1386,7 +1386,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 	for (size_t i = 0; err == 0 && i < n_lan; i++) {
 		struct zte_npu_qos_op_req op;
 		memset(&op, 0, sizeof(op));
-		op.version = ZTE_NPU_V2_UAPI_VERSION;
+		op.version = NNP_UAPI_VERSION;
 		snprintf(op.ifname, sizeof(op.ifname), "%.15s", lan_ports[i]);
 		if (is_smart) {
 			op.op = ZTE_NPU_QOS_OP_SET_SCHED;
@@ -1402,7 +1402,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 			}
 		} else {
 			op.op = ZTE_NPU_QOS_OP_CLEAR_SCHED;
-			(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &op, true);
+			(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
 		}
 	}
 
@@ -1547,31 +1547,31 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 	/* 5. Activate NPU hardware SQM + PLCR-4K + conditional QUEUE_SPLIT and nf_sqm enabled=1 */
 	if (err == 0) {
 		struct zte_npu_qos_op_req fl = {
-			.version = ZTE_NPU_V2_UAPI_VERSION,
+			.version = NNP_UAPI_VERSION,
 			.op = ZTE_NPU_QOS_OP_SET_FLAGS,
 			.flags_mask = ZTE_NPU_QOS_F_SQM_ENABLED | ZTE_NPU_QOS_F_POLICE_ENABLED |
 				      ZTE_NPU_QOS_F_QUEUE_SPLIT,
 			.flags_val = ZTE_NPU_QOS_F_SQM_ENABLED | ZTE_NPU_QOS_F_POLICE_ENABLED |
 				     (is_smart ? ZTE_NPU_QOS_F_QUEUE_SPLIT : 0U),
 		};
-		rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &fl, true);
+		rc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &fl, true);
 		if (rc < 0) {
 			fprintf(stderr, "sqm-npu-ctl: enable qos flags failed: %s\n", strerror(-rc));
 			err = 1;
 		} else {
-			/* 5b. V2-SlotA configures LAN SSCH port shapers directly via ZTE_NPU_QOS_OP_SET_SHAPER */
+			/* 5b. NNP configures LAN SSCH port shapers directly via ZTE_NPU_QOS_OP_SET_SHAPER */
 			dl_use_plcr = false;
 
 			for (size_t i = 0; err == 0 && i < n_lan; i++) {
 				struct zte_npu_qos_op_req lop;
 				memset(&lop, 0, sizeof(lop));
-				lop.version = ZTE_NPU_V2_UAPI_VERSION;
+				lop.version = NNP_UAPI_VERSION;
 				snprintf(lop.ifname, sizeof(lop.ifname), "%.15s", lan_ports[i]);
 				lop.queue = 0xffU;
 				if (!dl_use_plcr && download > 0) {
 					lop.op = ZTE_NPU_QOS_OP_SET_SHAPER;
 					lop.rate_kbps = download;
-					rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &lop, true);
+					rc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &lop, true);
 					if (rc < 0) {
 						fprintf(stderr, "sqm-npu-ctl: lan shaper %s (%u kbps) failed: %s\n",
 							lan_ports[i], download, strerror(-rc));
@@ -1580,7 +1580,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 					}
 				} else {
 					lop.op = ZTE_NPU_QOS_OP_CLEAR_SHAPER;
-					(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &lop, true);
+					(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &lop, true);
 				}
 			}
 
@@ -1590,7 +1590,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 					fprintf(stderr, "sqm-npu-ctl: enable nf_sqm failed: %s\n", strerror(-rc));
 					err = 1;
 					fl.flags_val = 0U;
-					(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &fl, true);
+					(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &fl, true);
 				}
 			}
 		}
@@ -1841,12 +1841,12 @@ static int cmd_set_weights(int argc, char **argv)
 	struct zte_npu_qos_status *qst = calloc(1, sizeof(*qst));
 	if (!qst)
 		return 1;
-	qst->version = ZTE_NPU_V2_UAPI_VERSION;
-	if (zc_npu_ctl_call(ZTE_NPU_V2_IOC_GET_QOS_STATUS, qst, false) == 0) {
+	qst->version = NNP_UAPI_VERSION;
+	if (zc_npu_ctl_call(NNP_IOC_GET_QOS_STATUS, qst, false) == 0) {
 		for (uint32_t i = 0; i < qst->sched_count && i < ZTE_NPU_QOS_MAX_SCHEDS; i++) {
 			struct zte_npu_qos_op_req op;
 			memset(&op, 0, sizeof(op));
-			op.version = ZTE_NPU_V2_UAPI_VERSION;
+			op.version = NNP_UAPI_VERSION;
 			op.op = ZTE_NPU_QOS_OP_SET_SCHED;
 			int ni = snprintf(op.ifname, sizeof(op.ifname), "%s", qst->scheds[i].ifname);
 			if (ni <= 0 || (size_t)ni >= sizeof(op.ifname))
@@ -1880,10 +1880,10 @@ static int cmd_flow_limit(int argc, char **argv)
 			free(fcaps);
 			return 1;
 		}
-		snap->version = ZTE_NPU_V2_UAPI_VERSION;
+		snap->version = NNP_UAPI_VERSION;
 		snap->max_flow_caps = 512U;
 		snap->flow_caps_ptr = (uint64_t)(uintptr_t)fcaps;
-		int src = zc_npu_ctl_call(ZTE_NPU_V2_IOC_SQM_SNAP, snap, false);
+		int src = zc_npu_ctl_call(NNP_IOC_SQM_SNAP, snap, false);
 		if (src < 0) {
 			free(snap);
 			free(fcaps);
@@ -2107,7 +2107,7 @@ static int cmd_host_limit(int argc, char **argv)
 		req.upload_bps = want_up;
 		req.download_bps = want_dn;
 		req.burst_bytes = (want_up > 0ULL || want_dn > 0ULL) ? want_burst : 0U;
-		int rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_SET_CLIENT, &req, true);
+		int rc = zc_npu_ctl_call(NNP_IOC_SET_CLIENT, &req, true);
 		return (rc == 0 || rc == -ENOENT) ? 0 : 1;
 	}
 
@@ -2130,12 +2130,12 @@ static int cmd_host_limit(int argc, char **argv)
 
 		if (up_k > 0U || dn_k > 0U) {
 			struct zte_npu_qos_op_req fl = {
-				.version = ZTE_NPU_V2_UAPI_VERSION,
+				.version = NNP_UAPI_VERSION,
 				.op = ZTE_NPU_QOS_OP_SET_FLAGS,
 				.flags_mask = ZTE_NPU_QOS_F_MAC_LIMIT_ENABLED,
 				.flags_val = ZTE_NPU_QOS_F_MAC_LIMIT_ENABLED,
 			};
-			(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &fl, true);
+			(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &fl, true);
 		}
 
 		struct zte_npu_client_req req;
@@ -2143,7 +2143,7 @@ static int cmd_host_limit(int argc, char **argv)
 		memcpy(req.mac, mac, 6);
 		req.upload_bps = (uint64_t)up_k * 125ULL;
 		req.download_bps = (uint64_t)dn_k * 125ULL;
-		int rc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_SET_CLIENT, &req, true);
+		int rc = zc_npu_ctl_call(NNP_IOC_SET_CLIENT, &req, true);
 		if (rc < 0 && rc != -ENOENT) {
 			fprintf(stderr, "sqm-npu-ctl: host-limit set failed: %s\n",
 				strerror(-rc));
@@ -2273,10 +2273,10 @@ static int cmd_app_limit(int argc, char **argv)
 
 		(void)zc_oaf_catalog_load_tmpfs(&app_cat);
 		if (snap && fcaps) {
-			snap->version = ZTE_NPU_V2_UAPI_VERSION;
+			snap->version = NNP_UAPI_VERSION;
 			snap->max_flow_caps = 512U;
 			snap->flow_caps_ptr = (uint64_t)(uintptr_t)fcaps;
-			(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_SQM_SNAP, snap, false);
+			(void)zc_npu_ctl_call(NNP_IOC_SQM_SNAP, snap, false);
 		}
 		zc_buf_init(&jb, 2048);
 		uint32_t out_fcaps = (snap && snap->out_flow_caps <= 512U) ?
@@ -2407,20 +2407,20 @@ static int cmd_app_limit(int argc, char **argv)
 			struct zte_npu_qos_status *qst = calloc(1, sizeof(*qst));
 			uint32_t prev_flags = 0U;
 			if (qst) {
-				qst->version = ZTE_NPU_V2_UAPI_VERSION;
-				if (zc_npu_ctl_call(ZTE_NPU_V2_IOC_GET_QOS_STATUS, qst, false) == 0)
+				qst->version = NNP_UAPI_VERSION;
+				if (zc_npu_ctl_call(NNP_IOC_GET_QOS_STATUS, qst, false) == 0)
 					prev_flags = qst->flags;
 				free(qst);
 			}
 			if ((prev_flags & ZTE_NPU_QOS_F_SQM_ENABLED) &&
 			    !(prev_flags & ZTE_NPU_QOS_F_POLICE_ENABLED)) {
 				struct zte_npu_qos_op_req fl = {
-					.version = ZTE_NPU_V2_UAPI_VERSION,
+					.version = NNP_UAPI_VERSION,
 					.op = ZTE_NPU_QOS_OP_SET_FLAGS,
 					.flags_mask = ZTE_NPU_QOS_F_POLICE_ENABLED,
 					.flags_val = ZTE_NPU_QOS_F_POLICE_ENABLED,
 				};
-				int frc = zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &fl, true);
+				int frc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &fl, true);
 				if (frc < 0) {
 					fprintf(stderr, "sqm-npu-ctl: enable police flag failed: %s\n",
 						strerror(-frc));
@@ -2434,12 +2434,12 @@ static int cmd_app_limit(int argc, char **argv)
 		if (rc < 0) {
 			if (armed_police) {
 				struct zte_npu_qos_op_req fl = {
-					.version = ZTE_NPU_V2_UAPI_VERSION,
+					.version = NNP_UAPI_VERSION,
 					.op = ZTE_NPU_QOS_OP_SET_FLAGS,
 					.flags_mask = ZTE_NPU_QOS_F_POLICE_ENABLED,
 					.flags_val = 0U,
 				};
-				(void)zc_npu_ctl_call(ZTE_NPU_V2_IOC_QOS_OP, &fl, true);
+				(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &fl, true);
 			}
 			fprintf(stderr, "sqm-npu-ctl: app-limit set failed: %s\n",
 				strerror(-rc));

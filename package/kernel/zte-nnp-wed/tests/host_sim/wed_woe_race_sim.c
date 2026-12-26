@@ -30,7 +30,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "nnp_v2_zcam5120.h"
+#include "nnp_zcam5120.h"
 #include "zte_nnp_woe_provider.h"
 #include "zte_nnp_woe_regs.h"
 
@@ -107,7 +107,7 @@ struct sim_world {
 
 	/* Live Wi-Fi 7 MLO ZCAM ledger (`SDT 2` + `SDT 4`) */
 	pthread_mutex_t mlo_lock;
-	struct nnp_v2_zcam5120_ledger zcam;
+	struct nnp_zcam5120_ledger zcam;
 	bool eht_clamp_en;
 	uint64_t mlo_steers;
 	uint64_t eht_clamps;
@@ -450,7 +450,7 @@ static void *worker_mlo_eht(void *arg)
 
 	for (uint32_t op = 0; op < (SIM_OPS_PER_THREAD / 4U); ++op) {
 		pthread_mutex_lock(&g_sim->mlo_lock);
-		struct nnp_v2_zcam5120_ledger *lg = &g_sim->zcam;
+		struct nnp_zcam5120_ledger *lg = &g_sim->zcam;
 		uint32_t del_before = lg->hw_delete_calls;
 		uint8_t pri_band = (uint8_t)(xorshift32(&rng) % 3U);
 		uint8_t sec_band = (uint8_t)((pri_band + 1U) % 3U);
@@ -462,23 +462,23 @@ static void *worker_mlo_eht(void *arg)
 				 (sec_wcid & 0x0fffU);
 		assert((ext32 & 0x80000000U) == 0U);
 
-		struct nnp_v2_nh_slot *s = &lg->nh_slots[1];
+		struct nnp_nh_slot *s = &lg->nh_slots[1];
 		assert(s->valid);
 		s->spec.dst_port6 = (uint8_t)(49U + pri_band);
 		s->spec.woe_wcid12 = pri_wcid;
 		s->spec.woe_bss6 = pri_band;
 		s->spec.woe_mlo_ext32 = ext32;
 
-		struct nnp_v2_sdt4_nh_encap_val val_le;
+		struct nnp_sdt4_nh_encap_val val_le;
 		uint8_t key_rw4[4];
-		assert(nnp_v2_compile_sdt4_nh(1U, &s->spec, s->refcnt,
+		assert(nnp_compile_sdt4_nh(1U, &s->spec, s->refcnt,
 					      key_rw4, &val_le) == 0);
-		assert(nnp_v2_zcam5120_upsert(lg, NNP_V2_SDT4_NH_ENCAP_SDT_NO,
+		assert(nnp_zcam5120_upsert(lg, NNP_SDT4_NH_ENCAP_SDT_NO,
 					      key_rw4, 4U, (const uint8_t *)&val_le,
 					      32U, true, NULL, NULL, NULL) == 0);
 		/* Zero 5-tuple flow flushes during MLO hot switch! */
 		assert(lg->hw_delete_calls == del_before);
-		assert(lg->sdt_active[NNP_V2_SDT2_IPV4_FLOW_SDT_NO] == 16U);
+		assert(lg->sdt_active[NNP_SDT2_IPV4_FLOW_SDT_NO] == 16U);
 		g_sim->mlo_steers++;
 
 		/* Verify EHT window clamp <= 256 */
@@ -637,26 +637,26 @@ static void init_sim_world(struct sim_world *w)
 
 	pthread_mutex_init(&w->mlo_lock, NULL);
 	w->eht_clamp_en = true;
-	struct nnp_v2_zcam5120_ledger *lg = &w->zcam;
-	lg->chip_id = NNP_V2_CHIP_ZX279133;
+	struct nnp_zcam5120_ledger *lg = &w->zcam;
+	lg->chip_id = NNP_CHIP_ZX279133;
 	lg->bound_from_manifest = 1U;
 	lg->now_epoch16 = 1U;
 	lg->active_gen4 = 1U;
 	lg->total_quota_limit = 2048U;
-	lg->sdt_bound[NNP_V2_SDT2_IPV4_FLOW_SDT_NO] = 1U;
-	lg->sdt_tid5[NNP_V2_SDT2_IPV4_FLOW_SDT_NO] = 2U;
-	lg->sdt_cell_mask5[NNP_V2_SDT2_IPV4_FLOW_SDT_NO] = 0x1fU;
-	lg->sdt_key_bytes[NNP_V2_SDT2_IPV4_FLOW_SDT_NO] = 16U;
-	lg->sdt_row_bytes[NNP_V2_SDT2_IPV4_FLOW_SDT_NO] = 32U;
-	lg->sdt_cap[NNP_V2_SDT2_IPV4_FLOW_SDT_NO] = 1024U;
-	lg->sdt_bound[NNP_V2_SDT4_NH_ENCAP_SDT_NO] = 1U;
-	lg->sdt_tid5[NNP_V2_SDT4_NH_ENCAP_SDT_NO] = 4U;
-	lg->sdt_cell_mask5[NNP_V2_SDT4_NH_ENCAP_SDT_NO] = 0x1fU;
-	lg->sdt_key_bytes[NNP_V2_SDT4_NH_ENCAP_SDT_NO] = 4U;
-	lg->sdt_row_bytes[NNP_V2_SDT4_NH_ENCAP_SDT_NO] = 32U;
-	lg->sdt_cap[NNP_V2_SDT4_NH_ENCAP_SDT_NO] = 511U;
+	lg->sdt_bound[NNP_SDT2_IPV4_FLOW_SDT_NO] = 1U;
+	lg->sdt_tid5[NNP_SDT2_IPV4_FLOW_SDT_NO] = 2U;
+	lg->sdt_cell_mask5[NNP_SDT2_IPV4_FLOW_SDT_NO] = 0x1fU;
+	lg->sdt_key_bytes[NNP_SDT2_IPV4_FLOW_SDT_NO] = 16U;
+	lg->sdt_row_bytes[NNP_SDT2_IPV4_FLOW_SDT_NO] = 32U;
+	lg->sdt_cap[NNP_SDT2_IPV4_FLOW_SDT_NO] = 1024U;
+	lg->sdt_bound[NNP_SDT4_NH_ENCAP_SDT_NO] = 1U;
+	lg->sdt_tid5[NNP_SDT4_NH_ENCAP_SDT_NO] = 4U;
+	lg->sdt_cell_mask5[NNP_SDT4_NH_ENCAP_SDT_NO] = 0x1fU;
+	lg->sdt_key_bytes[NNP_SDT4_NH_ENCAP_SDT_NO] = 4U;
+	lg->sdt_row_bytes[NNP_SDT4_NH_ENCAP_SDT_NO] = 32U;
+	lg->sdt_cap[NNP_SDT4_NH_ENCAP_SDT_NO] = 511U;
 
-	struct nnp_v2_nh_spec nh;
+	struct nnp_nh_spec nh;
 	memset(&nh, 0, sizeof(nh));
 	nh.dst_port6 = 50U;
 	nh.rewrite_mac = 1U;
@@ -673,7 +673,7 @@ static void init_sim_world(struct sim_world *w)
 	memcpy(nh.smac, smac, 6);
 
 	for (uint32_t f = 0; f < 16U; ++f) {
-		struct nnp_v2_ipv4_flow_spec fs;
+		struct nnp_ipv4_flow_spec fs;
 		memset(&fs, 0, sizeof(fs));
 		fs.src_ip = 0xc6336401U + f;
 		fs.dst_ip = 0xc0a80110U;
@@ -685,7 +685,7 @@ static void init_sim_world(struct sim_world *w)
 		fs.is_dnat = 1U;
 		fs.nat_ip = 0xc0a80110U;
 		fs.nat_port = 443U;
-		assert(nnp_v2_flow_install_v4(lg, 0x9000ULL + f, 6U,
+		assert(nnp_flow_install_v4(lg, 0x9000ULL + f, 6U,
 					      &fs, &nh, NULL, NULL) == 0);
 	}
 }
@@ -762,7 +762,7 @@ int main(void)
 	       g_sim->rx_quarantined == 0U);
 	for (uint32_t c = 0; c < ZTE_NNP_WOE_QUAR_TOTAL_CHUNKS; ++c)
 		assert(g_sim->chunks[c].draining == 0U);
-	assert(g_sim->zcam.sdt_active[NNP_V2_SDT2_IPV4_FLOW_SDT_NO] == 16U);
+	assert(g_sim->zcam.sdt_active[NNP_SDT2_IPV4_FLOW_SDT_NO] == 16U);
 
 	printf("L2_HOST_SIM_64T_ASAN_UBSAN_PASS threads=%u eq2_tok_free=%u/4096 "
 	       "early_txfree_pct=%llu%% pair_v7=%llu sentinels=%llu "

@@ -16,15 +16,15 @@ include $(INCLUDE_DIR)/package.mk
 define KernelPackage/zte-npu-woe-qca
   SUBMENU:=Network Devices
   TITLE:=ZTE NPU Wi-Fi WOE Offload Adapter (Qualcomm QCA/ath11k/ath12k)
-  DEPENDS:=@TARGET_zte +kmod-zte-npu-native
+  DEPENDS:=@TARGET_zte +kmod-nnp
   FILES:=$(PKG_BUILD_DIR)/zte-npu-woe-qca.ko
   AUTOLOAD:=$(call AutoLoad,70,zte-npu-woe-qca)
 endef
 
 define KernelPackage/zte-npu-woe-qca/description
   Optional Level-2 Qualcomm QCA/ath11k/ath12k Wi-Fi Offload Engine (WOE)
-  adapter stub binding strictly through zte-npu-native.ko exported
-  zte_npu_ext_api.h symbols with zero dependency on patches-7.3/.
+  adapter stub binding strictly through nnp.ko exported
+  nnp_ext_api.h symbols with zero dependency on patches-7.3/.
 endef
 
 include $(INCLUDE_DIR)/kernel-defaults.mk
@@ -32,10 +32,10 @@ include $(INCLUDE_DIR)/kernel-defaults.mk
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
 	$(CP) ./src/* $(PKG_BUILD_DIR)/
-	if [ ! -f "$(STAGING_DIR)/usr/include/zte/zte_npu_ext_api.h" ] && \
-	   [ -f "$(TOPDIR)/package/kernel/zte-npu-native/src/zte_npu_ext_api.h" ]; then \
+	if [ ! -f "$(STAGING_DIR)/usr/include/zte/nnp_ext_api.h" ] && \
+	   [ -f "$(TOPDIR)/package/kernel/nnp/src/nnp_ext_api.h" ]; then \
 		mkdir -p $(PKG_BUILD_DIR)/include/zte; \
-		$(CP) $(TOPDIR)/package/kernel/zte-npu-native/src/zte_npu_ext_api.h \
+		$(CP) $(TOPDIR)/package/kernel/nnp/src/nnp_ext_api.h \
 			$(PKG_BUILD_DIR)/include/zte/; \
 	fi
 endef
@@ -44,7 +44,7 @@ define Build/Compile
 	$(KERNEL_MAKE) \
 		M="$(PKG_BUILD_DIR)" \
 		ZTE_NPU_INC="$(STAGING_DIR)/usr/include" \
-		$(if $(wildcard $(PKG_SYMVERS_DIR)/zte-npu-native.symvers),,$(if $(wildcard $(STAGING_DIR)/usr/share/zte-npu-native/Module.symvers),KBUILD_EXTRA_SYMBOLS="$(wildcard $(PKG_SYMVERS_DIR)/*.symvers) $(STAGING_DIR)/usr/share/zte-npu-native/Module.symvers")) \
+		$(if $(wildcard $(PKG_SYMVERS_DIR)/nnp.symvers),,$(if $(wildcard $(STAGING_DIR)/usr/share/nnp/Module.symvers),KBUILD_EXTRA_SYMBOLS="$(wildcard $(PKG_SYMVERS_DIR)/*.symvers) $(STAGING_DIR)/usr/share/nnp/Module.symvers")) \
 		modules
 endef
 

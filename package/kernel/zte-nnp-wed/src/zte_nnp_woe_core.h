@@ -23,7 +23,7 @@
 #include <linux/types.h>
 #include <linux/workqueue.h>
 
-#include <zte_npu_ext_api.h>
+#include <nnp_ext_api.h>
 #include "zte_nnp_woe_provider.h"
 #include "zte_nnp_woe_regs.h"
 

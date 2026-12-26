@@ -13,7 +13,7 @@ const PONCTL = '/usr/sbin/zte-ponctl';
 const PONDCTL = '/usr/bin/zte-pondctl';
 const CALIB_STATE = '/var/run/zte-pon-calib.state';
 const MAX_L2_PON_BRIDGES = 4;
-const DEBUGFS_DIR = '/sys/kernel/debug/zte-npu-v2-slota';
+const DEBUGFS_DIR = '/sys/kernel/debug/nnp';
 const NPU_SDT_PARAM = '/sys/module/npu/parameters/pon_sdt_wan';
 
 let _tmp_seq = 0;

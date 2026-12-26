@@ -152,14 +152,14 @@ static int usage_live(struct zte_npu_sqm_mac_rec *macs, uint32_t cap,
 	*out_n = 0;
 	memset(&req, 0, sizeof(req));
 	localtime_r(&now, &lt);
-	req.version = ZTE_NPU_CTL_VERSION;
+	req.version = NNP_UAPI_VERSION;
 	req.tz_offset_min = 0;
 	req.cur_wday = (uint16_t)lt.tm_wday;
 	req.cur_min_of_day = (uint32_t)(lt.tm_hour * 60 + lt.tm_min);
 	req.cur_slot = (uint16_t)(req.cur_min_of_day / 30U);
 	req.max_macs = cap;
 	req.macs_ptr = (uint64_t)(uintptr_t)macs;
-	if (zc_npu_ctl_call(ZTE_NPU_CTL_IOC_SQM_MAC_SNAP, &req, false) != 0)
+	if (zc_npu_ctl_call(NNP_IOC_SQM_MAC_SNAP, &req, false) != 0)
 		return -1;
 	if (req.out_macs > cap)
 		req.out_macs = cap;

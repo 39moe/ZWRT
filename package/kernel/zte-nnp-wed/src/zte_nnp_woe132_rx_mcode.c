@@ -2,7 +2,7 @@
 /*
  * zte_nnp_woe132_rx_mcode.c — ZX279132 Modular 0-CPU WOE RX Pass 1 Microcode
  *
- * Registered dynamically into V2-SlotA `PC [4096..8176)` via
+ * Registered dynamically into NNP `PC [4096..8176)` via
  * `zte_npu_ext_spa_prog_register()` (`SPA[49..50] -> alloc_pc`,
  * `SPA[16..17] -> orig_spa[49] (ad80[68])`), keeping `npu-sdk/ppu` and
  * `zx279132/nnp.bin` 100% untouched.

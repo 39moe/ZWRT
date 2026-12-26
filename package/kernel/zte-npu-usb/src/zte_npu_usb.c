@@ -2,7 +2,7 @@
 /*
  * ZWRT Optional Level-2 USB WAN Offload Adapter (`zte-npu-usb.ko`)
  *
- * Binds exclusively through `zte-npu-native.ko` exported `zte_npu_ext_api.h`
+ * Binds exclusively through `nnp.ko` exported `nnp_ext_api.h`
  * callbacks with zero dependency on `patches-7.3/` or `usbcore` symbols.
  */
 
@@ -25,7 +25,7 @@
 #include <linux/skbuff.h>
 #include <linux/string.h>
 #include <net/net_namespace.h>
-#include <zte/zte_npu_ext_api.h>
+#include <zte/nnp_ext_api.h>
 
 #define ZTE_USB_MAX_DEVS	16U
 #define ZTE_USB_PARENT_HOPS	8U

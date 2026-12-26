@@ -34,9 +34,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <zte/zte_npu_v2_uapi.h>
+#include <zte/nnp_uapi.h>
 
-#define NPU_CTL_DEV_PATH		ZTE_NPU_V2_DEV_PATH
+#define NPU_CTL_DEV_PATH		NNP_DEV_PATH
 #define AUTORATE_ARGS_PATH		"/var/run/sqm-npu-autorate.args"
 #define STATE_OUT_PATH			"/var/run/sqm-npu-autorate.state"
 #define STATE_TMP_PATH			"/var/run/sqm-npu-autorate.state.tmp"
@@ -420,13 +420,13 @@ static int write_npu_qos_rate(int ctl_fd, const struct port_set *ps,
 		struct zte_npu_qos_op_req req;
 
 		memset(&req, 0, sizeof(req));
-		req.version = ZTE_NPU_V2_UAPI_VERSION;
+		req.version = NNP_UAPI_VERSION;
 		req.op = ZTE_NPU_QOS_OP_SET_SHAPER;
 		snprintf(req.ifname, sizeof(req.ifname), "%.15s", ps->names[i]);
 		req.queue = 0xffU;
 		req.rate_kbps = target_kbps;
 		req.cap_raw = 0U;
-		if (autorate_ctl_ioctl(ctl_fd, ZTE_NPU_V2_IOC_QOS_OP, &req) == 0) {
+		if (autorate_ctl_ioctl(ctl_fd, NNP_IOC_QOS_OP, &req) == 0) {
 			any_ok = true;
 			if (q_caps && base_kbps > 0U) {
 				for (uint32_t q = 0; q < 8U; q++) {
@@ -445,7 +445,7 @@ static int write_npu_qos_rate(int ctl_fd, const struct port_set *ps,
 					req.op = ZTE_NPU_QOS_OP_SET_SHAPER;
 					req.queue = (uint8_t)q;
 					req.rate_kbps = cap_kbps;
-					(void)autorate_ctl_ioctl(ctl_fd, ZTE_NPU_V2_IOC_QOS_OP, &req);
+					(void)autorate_ctl_ioctl(ctl_fd, NNP_IOC_QOS_OP, &req);
 				}
 			}
 		}
@@ -469,9 +469,9 @@ static bool
 read_qos_telemetry(int ctl_fd, struct zte_npu_qos_telemetry *snap)
 {
 	memset(snap, 0, sizeof(*snap));
-	if (autorate_ctl_ioctl(ctl_fd, ZTE_NPU_V2_IOC_GET_QOS_TELEMETRY, snap) != 0)
+	if (autorate_ctl_ioctl(ctl_fd, NNP_IOC_GET_QOS_TELEMETRY, snap) != 0)
 		return false;
-	return snap->version == ZTE_NPU_V2_UAPI_VERSION &&
+	return snap->version == NNP_UAPI_VERSION &&
 	       (snap->flags & ZTE_NPU_QOS_TELEM_F_HW_READY) != 0U &&
 	       snap->mono_ns != 0ULL;
 }
@@ -918,10 +918,10 @@ static void sync_plcr_caps(int ctl_fd, uint32_t ds_mode,
 
 	struct zte_npu_sqm_cmd_req req;
 	memset(&req, 0, sizeof(req));
-	req.version = ZTE_NPU_V2_UAPI_VERSION;
+	req.version = NNP_UAPI_VERSION;
 	req.len = (uint32_t)n;
 	req.buf_ptr = (uint64_t)(uintptr_t)cmd;
-	if (ioctl(ctl_fd, ZTE_NPU_V2_IOC_SQM_CMD, &req) == 0) {
+	if (ioctl(ctl_fd, NNP_IOC_SQM_CMD, &req) == 0) {
 		*last_plcr_down = applied_down;
 		*last_plcr_ns = now_ns;
 	}

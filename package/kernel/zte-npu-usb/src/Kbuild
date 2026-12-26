@@ -8,6 +8,6 @@ ccflags-y += -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Wframe-larg
 ifneq ($(ZTE_NPU_INC),)
 ccflags-y += -I$(ZTE_NPU_INC)
 endif
-ifneq ($(wildcard $(src)/include/zte/zte_npu_ext_api.h),)
+ifneq ($(wildcard $(src)/include/zte/nnp_ext_api.h),)
 ccflags-y += -I$(src)/include
 endif

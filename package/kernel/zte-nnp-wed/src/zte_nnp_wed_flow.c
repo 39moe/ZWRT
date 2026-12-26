@@ -2,8 +2,8 @@
 /*
  * zte_nnp_wed_flow.c — P0-a Wi-Fi nf_flow_table HW-offload companion.
  *
- * Architecture (user mandate): NO change to `npu-sdk` / base `zv2_ft_*`.
- * The base shared `zv2_ft_block_cb` (bound through `nnp_wifi_flow_setup_tc`)
+ * Architecture (user mandate): NO change to `npu-sdk` / base `nnp_ft_*`.
+ * The base shared `nnp_ft_block_cb` (bound through `nnp_wifi_flow_setup_tc`)
  * already owns the actual ZCAM/NH programming (incl. `woe_routed` out_port
  * 49..51 + `woe_wcid12`).  This module adds an *observer* flow-block callback
  * on the very same flowtable block which, per Wi-Fi flow:
@@ -331,7 +331,7 @@ static int zte_flow_replace(struct flow_cls_offload *f)
 		g_flow.fail[ZTE_FLOW_FAIL_NOMEM]++;
 	}
 	spin_unlock_bh(&g_flow.lock);
-	/* Never claim the flow: the base `zv2_ft_block_cb` programs it */
+	/* Never claim the flow: the base `nnp_ft_block_cb` programs it */
 	return -EOPNOTSUPP;
 }
 

@@ -17,7 +17,7 @@ typedef uint64_t __u64;
 typedef int32_t  __s32;
 #endif
 
-#include <zte/zte_npu_v2_uapi.h>
+#include <zte/nnp_uapi.h>
 
 /* Dynamic bounds-checked string/JSON builder */
 struct zc_buf {
@@ -42,7 +42,7 @@ uint32_t zc_crc32_ieee_update(uint32_t state, const uint8_t *buf, size_t len);
 uint32_t zc_crc32_ieee(const uint8_t *buf, size_t len);
 uint64_t zc_mono_ns(void);
 
-/* /dev/zte-npu-v2 device & mockable ioctl wrapper */
+/* /dev/nnp device & mockable ioctl wrapper */
 typedef int (*zc_npu_ioctl_fn)(unsigned long req, void *arg);
 void zc_set_npu_ioctl_mock(zc_npu_ioctl_fn fn);
 void zc_set_root_prefix(const char *prefix);

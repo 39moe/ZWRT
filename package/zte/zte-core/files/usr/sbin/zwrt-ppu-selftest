@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# ZWRT Unified V2-SlotA Bare-Metal NPU Onboard Self-Test (`zte-npu-native`)
-# Verifies `/dev/zte-npu-v2`, `/sys/kernel/debug/zte-npu-v2-slota/*`, BMU
-# watermark (>= 7968 & steady-state delta == 0), `nnp-ctl-v2`, 7-package split
+# ZWRT Unified NNP Bare-Metal NPU Onboard Self-Test (`nnp`)
+# Verifies `/dev/nnp`, `/sys/kernel/debug/nnp/*`, BMU
+# watermark (>= 7968 & steady-state delta == 0), `nnp-ctl`, 7-package split
 # ELFs, PON/L2BR/FTTR/WOE/USB/SEC/peripheral and hardware flowtable share.
 
 set -u
@@ -22,7 +22,7 @@ usage() {
 	cat <<'EOF'
 Usage: zwrt-ppu-selftest [OPTIONS]
 
-ZWRT V2-SlotA NPU Self-Test (supports ZX279133 & ZX279132)
+ZWRT NNP NPU Self-Test (supports ZX279133 & ZX279132)
 
 Options:
   --all           Run full hardware, BMU, debugfs and flowtable checks (default)
@@ -135,10 +135,10 @@ DBG="/sys/kernel/debug"
 if [ -d "$DBG" ] && ! grep -q " $DBG " /proc/mounts 2>/dev/null; then
 	mount -t debugfs debugfs "$DBG" 2>/dev/null || true
 fi
-V2DBG="$DBG/zte-npu-v2-slota"
-V2DEV="/dev/zte-npu-v2"
+V2DBG="$DBG/nnp"
+V2DEV="/dev/nnp"
 
-# Auto-detect hardware & ZWRT V2-SlotA profile
+# Auto-detect hardware & ZWRT NNP profile
 BOARD_NAME="unknown"
 [ -r /tmp/sysinfo/board_name ] && BOARD_NAME=$(cat /tmp/sysinfo/board_name 2>/dev/null)
 MODEL_STR="unknown"
@@ -204,7 +204,7 @@ fi
 
 if [ "$JSON_OUT" -eq 0 ]; then
 	echo "========================================================================"
-	echo " $DISTRO_VER V2-SlotA Bare-Metal NPU Onboard Self-Test ($MODE)"
+	echo " $DISTRO_VER NNP Bare-Metal NPU Onboard Self-Test ($MODE)"
 	echo " Board: $BOARD_NAME ($MODEL_STR)"
 	echo " Profile: soc=$SOC_TYPE arch=$PORT_ARCH wifi=$WIFI_CLASS pon=$HAS_PON usb=$HAS_USB sec=$HAS_SEC periph=$HAS_PERIPH"
 	echo "========================================================================"
@@ -214,18 +214,18 @@ DMESG_BUF=$(dmesg 2>/dev/null || true)
 
 V2_NODES="status hw_snapshot probe_hw_diag me_stats ft_stats ext_hooks pon_status pon_hw_regs qos sqm tm flows l2br fttr_fdb wanid woe usb"
 
-# 1. V2-SlotA core module, /dev/zte-npu-v2, 17 debugfs nodes & nnp-ctl-v2
+# 1. NNP core module, /dev/nnp, 17 debugfs nodes & nnp-ctl
 test_1_v2_core_cdev() {
-	if [ ! -d /sys/module/zte_npu_native ] && ! lsmod 2>/dev/null | grep -q "^zte_npu_native "; then
-		record_result "1.v2-core-slota-cdev" "FAIL" "zte-npu-native kernel module not loaded"
+	if [ ! -d /sys/module/nnp ] && ! lsmod 2>/dev/null | grep -q "^nnp "; then
+		record_result "1.nnp-core-cdev" "FAIL" "nnp kernel module not loaded"
 		return
 	fi
 	if [ ! -c "$V2DEV" ]; then
-		record_result "1.v2-core-slota-cdev" "FAIL" "$V2DEV char device missing"
+		record_result "1.nnp-core-cdev" "FAIL" "$V2DEV char device missing"
 		return
 	fi
 	if [ ! -d "$V2DBG" ]; then
-		record_result "1.v2-core-slota-cdev" "FAIL" "$V2DBG debugfs directory missing"
+		record_result "1.nnp-core-cdev" "FAIL" "$V2DBG debugfs directory missing"
 		return
 	fi
 
@@ -239,7 +239,7 @@ test_1_v2_core_cdev() {
 		fi
 	done
 	if [ -n "$_missing" ]; then
-		record_result "1.v2-core-slota-cdev" "FAIL" "missing debugfs nodes:$_missing"
+		record_result "1.nnp-core-cdev" "FAIL" "missing debugfs nodes:$_missing"
 		return
 	fi
 
@@ -250,28 +250,28 @@ test_1_v2_core_cdev() {
 	_endpc=$(kv_get "$_st" end_pc)
 	_feat=$(kv_get "$_st" feat)
 
-	_ctl_note="nnp-ctl-v2=absent"
+	_ctl_note="nnp-ctl=absent"
 	_ctl_bin=""
-	if [ -x /usr/sbin/nnp-ctl-v2 ]; then
-		_ctl_bin="/usr/sbin/nnp-ctl-v2"
-	elif command -v nnp-ctl-v2 >/dev/null 2>&1; then
-		_ctl_bin=$(command -v nnp-ctl-v2)
+	if [ -x /usr/sbin/nnp-ctl ]; then
+		_ctl_bin="/usr/sbin/nnp-ctl"
+	elif command -v nnp-ctl >/dev/null 2>&1; then
+		_ctl_bin=$(command -v nnp-ctl)
 	fi
 	if [ -n "$_ctl_bin" ]; then
 		if "$_ctl_bin" status --status-file "$V2DBG/status" >/dev/null 2>&1 && \
 		   "$_ctl_bin" hw-snapshot --snapshot-file "$V2DBG/hw_snapshot" >/dev/null 2>&1; then
-			_ctl_note="nnp-ctl-v2=ok"
+			_ctl_note="nnp-ctl=ok"
 		else
-			record_result "1.v2-core-slota-cdev" "FAIL" "nnp-ctl-v2 failed reading $V2DBG/{status,hw_snapshot}"
+			record_result "1.nnp-core-cdev" "FAIL" "nnp-ctl failed reading $V2DBG/{status,hw_snapshot}"
 			return
 		fi
 	fi
 
 	if [ "${_fw:-0}" != "1" ] || [ "${_hw:-0}" != "1" ]; then
-		record_result "1.v2-core-slota-cdev" "FAIL" "V2-SlotA not ready (fw_loaded=${_fw:-?} hw_ready=${_hw:-?} chip=${_chip:-?})"
+		record_result "1.nnp-core-cdev" "FAIL" "NNP not ready (fw_loaded=${_fw:-?} hw_ready=${_hw:-?} chip=${_chip:-?})"
 		return
 	fi
-	record_result "1.v2-core-slota-cdev" "PASS" "zte_npu_native + $V2DEV + ${_present}/17 debugfs nodes ok (chip=${_chip:-?} end_pc=${_endpc:-?} feat=${_feat:-?} $_ctl_note)"
+	record_result "1.nnp-core-cdev" "PASS" "nnp + $V2DEV + ${_present}/17 debugfs nodes ok (chip=${_chip:-?} end_pc=${_endpc:-?} feat=${_feat:-?} $_ctl_note)"
 }
 
 # 2. V2 Wi-Fi WOE offload hooks

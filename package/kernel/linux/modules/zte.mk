@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # ZX279133/ZX279132 clocks, PHYs, XPCS, I2C, BTTL SEC and DSA core are provided by the ZTE target.
-# The unified V2-SlotA NPU datapath driver lives in package/kernel/zte-npu-native/.
+# The unified NNP NPU datapath driver lives in package/kernel/nnp/.
 #
 # Packaging rule:
 #   After `make target/linux/compile` and `make package/kernel/linux/{clean,compile}`,
