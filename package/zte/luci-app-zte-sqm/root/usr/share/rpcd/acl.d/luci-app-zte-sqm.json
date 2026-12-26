@@ -27,9 +27,6 @@
 				"/usr/sbin/sqm-npu-ctl status": [
 					"exec"
 				],
-				"/usr/sbin/sqm-npu-ctl metrics": [
-					"exec"
-				],
 				"/usr/sbin/sqm-npu-ctl history": [
 					"exec"
 				],

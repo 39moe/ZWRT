@@ -715,28 +715,7 @@ static bool sqm_port_in_wan_req(const char *ifname,
 	return false;
 }
 
-struct sqm_extra_wan {
-	char l3[16];
-	char phys[16];
-	uint32_t upload;
-	uint32_t weights[8];
-	uint8_t strict_mask;
-};
-
-static bool sqm_is_extra_wan(const char *ifname,
-			     const struct sqm_extra_wan *extra, size_t nextra)
-{
-	if (!ifname || !*ifname)
-		return false;
-	for (size_t i = 0; i < nextra; i++) {
-		if (strcmp(ifname, extra[i].phys) == 0)
-			return true;
-	}
-	return false;
-}
-
 static void collect_lan_shaper_ports(const char *wan_phys,
-				     const struct sqm_extra_wan *extra, size_t nextra,
 				     const struct zte_npu_wan_ports_req *wreq,
 				     char out_ports[8][16], size_t *out_cnt)
 {
@@ -770,7 +749,6 @@ static void collect_lan_shaper_ports(const char *wan_phys,
 		if (!sqm_is_direct_eth_port(de->d_name))
 			continue;
 		if ((wan_phys && strcmp(de->d_name, wan_phys) == 0) ||
-		    sqm_is_extra_wan(de->d_name, extra, nextra) ||
 		    sqm_port_in_wan_req(de->d_name, wreq))
 			continue;
 		snprintf(out_ports[*out_cnt], 16, "%.15s", de->d_name);
@@ -1227,12 +1205,20 @@ static void clear_staged_qos(const char *ifn, uint32_t first_queue)
 	}
 }
 
+/* The runtime MAC policer / nft sync is the last step of apply.  It is
+ * deliberately non-fatal for a normal apply (a missing nft set must not
+ * turn the whole device into pass-through), but a rollback has to know
+ * about it: reporting success when UCI was restored and the NPU rules
+ * were not would leave an invisible half-applied state. */
+static bool g_last_apply_sync_failed;
+
 static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 {
 	struct zc_uci_doc doc;
 	int err = 0;
 	char fp_str[128] = "";
 
+	g_last_apply_sync_failed = false;
 	if (write_stamp || allow_dedup)
 		compute_apply_fingerprint(fp_str, sizeof(fp_str));
 	if (allow_dedup && fp_str[0] && check_apply_stamp_dedup(fp_str))
@@ -1369,51 +1355,9 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 
 	int rc = 0;
 
-	/*
-	 * Optional additional WAN instances: extra `config wan` sections with
-	 * enabled=1 and an explicit, currently present wan_ifname receive their
-	 * own uplink shaper and scheduler weights. Classification/OAF/DNS/DSCP
-	 * policy stays anchored on the primary `wan` section.
-	 */
-	struct sqm_extra_wan extra_wans[4];
-	size_t n_extra_wan = 0;
-	for (const struct zc_uci_sec *es = doc.secs;
-	     es && n_extra_wan < 4U; es = es->next) {
-		if (!es->type || strcmp(es->type, "wan") != 0 || es == wan)
-			continue;
-		if (!zc_uci_get_bool(es, "enabled", false))
-			continue;
-		const char *eif = zc_uci_get(es, "wan_ifname", "");
-		if (!eif || !*eif || !strcmp(eif, "auto") || !zc_valid_ifname(eif))
-			continue;
-		char ephys[16];
-		snprintf(ephys, sizeof(ephys), "%.15s", eif);
-		char *edot = strchr(ephys, '.');
-		if (edot)
-			*edot = '\0';
-		if (strncmp(ephys, "pppoe-", 6) == 0 ||
-		    (wan_phys[0] && strcmp(ephys, wan_phys) == 0) ||
-		    sqm_is_extra_wan(ephys, extra_wans, n_extra_wan))
-			continue;
-		char sysp[64], sysrel[384];
-		snprintf(sysp, sizeof(sysp), "/sys/class/net/%s", ephys);
-		if (access(zc_rel_path(sysp, sysrel, sizeof(sysrel)), F_OK) != 0)
-			continue;
-		struct sqm_extra_wan *ew = &extra_wans[n_extra_wan];
-		memset(ew, 0, sizeof(*ew));
-		snprintf(ew->l3, sizeof(ew->l3), "%.15s", eif);
-		snprintf(ew->phys, sizeof(ew->phys), "%.15s", ephys);
-		ew->upload = zc_uci_get_u32(es, "upload", upload);
-		if (!parse_weights_str(zc_uci_get(es, "wan_weights", NULL), ew->weights))
-			memcpy(ew->weights, weights, sizeof(ew->weights));
-		ew->strict_mask = resolve_strict_mask_uci(es, is_smart);
-		n_extra_wan++;
-	}
-
 	char lan_ports[8][16];
 	size_t n_lan = 0;
-	collect_lan_shaper_ports(wan_phys, extra_wans, n_extra_wan, &wreq,
-				 lan_ports, &n_lan);
+	collect_lan_shaper_ports(wan_phys, &wreq, lan_ports, &n_lan);
 
 	/*
 	 * Reconcile stale SQM shapers & schedulers on ports no longer serving as
@@ -1430,8 +1374,7 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 				if (prev_sqm) {
 					for (uint32_t i = 0; i < qst_prev->shaper_count && i < ZTE_NPU_QOS_MAX_SHAPERS; i++) {
 						const char *ifn = qst_prev->shapers[i].ifname;
-						bool is_wan = (wan_phys[0] && strcmp(ifn, wan_phys) == 0) ||
-							      sqm_is_extra_wan(ifn, extra_wans, n_extra_wan);
+						bool is_wan = wan_phys[0] && strcmp(ifn, wan_phys) == 0;
 						bool is_lan = false;
 
 						if (!ifn[0] || strcmp(ifn, "detached") == 0 ||
@@ -1462,8 +1405,6 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 						continue;
 					if (is_smart) {
 						if (wan_phys[0] && strcmp(ifn, wan_phys) == 0)
-							keep = true;
-						if (sqm_is_extra_wan(ifn, extra_wans, n_extra_wan))
 							keep = true;
 						for (size_t j = 0; !keep && j < n_lan; j++) {
 							if (strcmp(ifn, lan_ports[j]) == 0)
@@ -1578,58 +1519,6 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 				}
 			} else {
 				reset_pon_secsch_quiet("pon");
-			}
-		}
-	}
-
-	/* 1b. Additional WAN instances: per-interface uplink shaper + scheduler */
-	for (size_t xi = 0; err == 0 && xi < n_extra_wan; xi++) {
-		const struct sqm_extra_wan *ew = &extra_wans[xi];
-		struct zte_npu_qos_op_req op;
-
-		memset(&op, 0, sizeof(op));
-		op.version = ZTE_NPU_CTL_VERSION;
-		snprintf(op.ifname, sizeof(op.ifname), "%s", ew->phys);
-		op.queue = 8U;
-		if (ew->upload > 0U) {
-			op.op = ZTE_NPU_QOS_OP_SET_SHAPER;
-			op.rate_kbps = ew->upload;
-			rc = zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
-			if (rc < 0) {
-				fprintf(stderr,
-					"sqm-npu-ctl: wan[%s] shaper %s (%u kbps) failed: %s\n",
-					ew->phys, ew->phys, ew->upload, strerror(-rc));
-				err = 1;
-			}
-		} else {
-			op.op = ZTE_NPU_QOS_OP_CLEAR_SHAPER;
-			(void)zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
-			for (uint32_t q = 0; q < 8U; q++) {
-				op.queue = (uint8_t)q;
-				(void)zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
-			}
-		}
-		if (err == 0) {
-			memset(&op, 0, sizeof(op));
-			op.version = ZTE_NPU_CTL_VERSION;
-			snprintf(op.ifname, sizeof(op.ifname), "%s", ew->phys);
-			if (is_smart) {
-				op.op = ZTE_NPU_QOS_OP_SET_SCHED;
-				op.strict_queue = (ew->strict_mask & 1U) ? 0U : 8U;
-				op.strict_mask = ew->strict_mask;
-				op.pipe_flags = ZTE_NPU_QOS_PIPE_F_USE_STRICT_MASK;
-				for (int q = 0; q < 8; q++)
-					op.weights[q] = ew->weights[q];
-				rc = set_sched_retry(&op);
-				if (rc < 0) {
-					fprintf(stderr,
-						"sqm-npu-ctl: wan[%s] sched %s failed: %s\n",
-						ew->phys, ew->phys, strerror(-rc));
-					err = 1;
-				}
-			} else {
-				op.op = ZTE_NPU_QOS_OP_CLEAR_SCHED;
-				(void)zc_npu_ctl_call(ZTE_NPU_CTL_IOC_QOS_OP, &op, true);
 			}
 		}
 	}
@@ -1878,10 +1767,17 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 	/* 6. Re-apply persistent MAC host limits & MAC policers AFTER SQM activation */
 	if (err == 0) {
 		reapply_saved_host_limits(&doc);
-		if (npol > 0U)
-			(void)sync_mac_policy_collect_and_apply_policers(&doc, eff, neff);
-		else
-			(void)reconcile_orphan_mac_policers(&doc, NULL, 0);
+		if (npol > 0U) {
+			if (sync_mac_policy_collect_and_apply_policers(&doc, eff, neff) < 0) {
+				fprintf(stderr,
+					"sqm-npu-ctl: warning: MAC policer runtime sync failed\n");
+				g_last_apply_sync_failed = true;
+			}
+		} else if (reconcile_orphan_mac_policers(&doc, NULL, 0) < 0) {
+			fprintf(stderr,
+				"sqm-npu-ctl: warning: orphan MAC policer cleanup failed\n");
+			g_last_apply_sync_failed = true;
+		}
 	}
 
 	if (err != 0) {
@@ -1889,8 +1785,6 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 		(void)cmd_stop_policy();
 		if (wan_phys[0])
 			clear_staged_qos(wan_phys, 0U);
-		for (size_t xi = 0; xi < n_extra_wan; xi++)
-			clear_staged_qos(extra_wans[xi].phys, 0U);
 		for (size_t i = 0; i < n_lan; i++)
 			clear_staged_qos(lan_ports[i], 8U);
 		reapply_saved_host_limits(&doc);
@@ -2762,8 +2656,8 @@ static void sqm_ctl_lock_release(int fd)
 
 static bool sqm_ctl_cmd_is_mutating(const char *sub, int argc, char **argv)
 {
-	if (!strcmp(sub, "status") || !strcmp(sub, "metrics") ||
-	    !strcmp(sub, "mac-snap") || !strcmp(sub, "connections"))
+	if (!strcmp(sub, "status") || !strcmp(sub, "mac-snap") ||
+	    !strcmp(sub, "connections"))
 		return false;
 	if (!strcmp(sub, "app-limit") && argc >= 3 && !strcmp(argv[2], "list"))
 		return false;
@@ -2811,12 +2705,23 @@ static int cmd_history_rollback(int argc, char **argv)
 		fprintf(stderr,
 			"sqm-npu-ctl: rollback apply failed; restoring previous configuration\n");
 		(void)sqm_audit_config_write(prev, plen);
-		(void)cmd_apply_policy(true, false);
+		if (cmd_apply_policy(true, false) != 0 || g_last_apply_sync_failed)
+			fprintf(stderr,
+				"sqm-npu-ctl: rollback compensation could not restore the runtime state; an explicit apply is required\n");
 		rc = 1;
-	} else {
-		(void)sqm_audit_record("history-rollback", argc, argv,
-				       prev, plen, target, tlen, 0);
+	} else if (g_last_apply_sync_failed) {
+		/* UCI was restored, but the NPU/nft rules were not: never
+		 * report this as a successful rollback.  Keep the restored
+		 * configuration and ask for a re-apply instead of undoing
+		 * it into a pass-through half-state. */
+		fprintf(stderr,
+			"sqm-npu-ctl: configuration snapshot restored, but MAC policer runtime sync failed; re-apply to finish the rollback\n");
+		rc = 1;
 	}
+	/* Record the attempt (success or failure) while the control lock is
+	 * still held, so history and configuration cannot diverge. */
+	(void)sqm_audit_record("history-rollback", argc, argv,
+			       prev, plen, target, tlen, rc);
 	free(target);
 	free(prev);
 	return rc;
@@ -2865,6 +2770,14 @@ int sqm_npu_ctl_main(int argc, char **argv)
 	bool is_mutating = sqm_ctl_cmd_is_mutating(sub, argc, argv);
 	bool need_lock = is_mutating || !strcmp(sub, "history");
 
+	/* Without a session token the operation cannot be attributed to a
+	 * logged-in operator.  Never fall back to a privileged-looking name:
+	 * sqm_ctl_audit.c records these as "unattributed".  The LuCI view
+	 * always supplies --session= through withSession(). */
+	if (is_mutating && (!session_arg || !*session_arg) && !from_init)
+		fprintf(stderr,
+			"sqm-npu-ctl: warning: no --session=; this operation is recorded as unattributed\n");
+
 	if (need_lock) {
 		lock_fd = sqm_ctl_lock_acquire();
 		if (lock_fd < 0) {
@@ -2876,8 +2789,6 @@ int sqm_npu_ctl_main(int argc, char **argv)
 
 	if (!strcmp(sub, "status")) {
 		rc = cmd_status_json();
-	} else if (!strcmp(sub, "metrics")) {
-		rc = cmd_metrics_text();
 	} else if (!strcmp(sub, "history")) {
 		rc = cmd_history_json(argc, argv);
 	} else if (!strcmp(sub, "history-rollback")) {
@@ -3000,7 +2911,7 @@ int sqm_npu_ctl_main(int argc, char **argv)
 		rc = zc_npu_sqm_cmd("reset-stats\n", 12U) == 0 ? 0 : 1;
 	} else {
 		fprintf(stderr,
-			"Usage: sqm-npu-ctl <status|metrics|history [limit]|history-rollback <id>|"
+			"Usage: sqm-npu-ctl <status|history [limit]|history-rollback <id>|"
 			"alerts|alerts-ack <id|all>|mac-snap [start end]|mac-clear [mac|all]|"
 			"hist-flush [--force]|hist-clear <all|before date|start [end]>|"
 			"sync-mac-policy|connections|apply|start|stop|oaf-reload|set-weights|"

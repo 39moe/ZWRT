@@ -2,7 +2,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sqm-npu-policy
-PKG_RELEASE:=39
+PKG_RELEASE:=40
 PKG_FILE_DEPENDS:=$(CURDIR)/files $(CURDIR)/src
 PKG_LICENSE:=GPL-2.0-only
 

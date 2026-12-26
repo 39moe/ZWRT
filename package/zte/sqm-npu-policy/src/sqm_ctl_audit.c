@@ -562,7 +562,7 @@ int sqm_audit_record(const char *action, int argc, char **argv,
 
 	const char *env_actor = getenv("SQM_NPU_ACTOR");
 	if (!env_actor || !*env_actor)
-		env_actor = "local-admin";
+		env_actor = "unattributed";
 	audit_alert_clean(actor, sizeof(actor), env_actor);
 
 	if (!action || !*action)
@@ -1149,7 +1149,7 @@ int cmd_alerts_ack(int argc, char **argv)
 	char actor[SQM_ALERT_ACTOR_LEN];
 	const char *env_actor = getenv("SQM_NPU_ACTOR");
 	if (!env_actor || !*env_actor)
-		env_actor = "local-admin";
+		env_actor = "unattributed";
 	audit_alert_clean(actor, sizeof(actor), env_actor);
 
 	lock_fd = audit_alert_lock();
