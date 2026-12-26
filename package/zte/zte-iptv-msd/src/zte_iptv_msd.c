@@ -95,6 +95,15 @@ enum fcc_state {
 	FCC_MCAST_ACTIVE,
 };
 
+#define FCC_PEND_CAP 1024U
+#define FCC_PEND_PKT_MAX 1500U
+
+struct fcc_pend_pkt {
+	uint16_t seq;
+	uint16_t len;
+	uint8_t data[FCC_PEND_PKT_MAX];
+};
+
 struct msd_ctx;
 struct http_client;
 
@@ -122,12 +131,20 @@ struct channel_hub {
 	bool mcast_paced;
 	bool have_seq;
 	uint16_t last_seq;
+	bool fcc_accepted;
 	int fcc_redirects;
 	uint64_t fcc_start_ms;
+	uint64_t fcc_last_rx_ms;
+	uint64_t fcc_sync_start_ms;
 	uint64_t fcc_fallback_ms;
 	uint64_t next_rejoin_ms;
 	uint64_t next_join_retry_ms;
 	int join_fail_count;
+
+	struct fcc_pend_pkt *mcast_pend;
+	uint32_t pend_head;
+	uint32_t pend_count;
+	size_t pend_bytes;
 
 	uint8_t *ring;
 	size_t ring_size;
@@ -555,6 +572,64 @@ static int flush_pending_hubs(struct msd_ctx *ctx, bool force_all)
 
 /* ==================== FCC State Machine & Multicast Socket ==================== */
 
+static void hub_free_mcast_pend(struct channel_hub *h)
+{
+	if (h->mcast_pend) {
+		free(h->mcast_pend);
+		h->mcast_pend = NULL;
+	}
+	h->pend_head = 0;
+	h->pend_count = 0;
+	h->pend_bytes = 0;
+}
+
+static bool hub_pend_push(struct channel_hub *h, uint16_t seq, const uint8_t *data, size_t len)
+{
+	if (len == 0 || len > FCC_PEND_PKT_MAX)
+		return false;
+	/* Keep total buffered multicast <= half the client ring so draining on cutover
+	 * cannot overflow ring_size and trip drop_slow_clients disconnects. */
+	size_t max_bytes = h->ring_size / 2U;
+	if (h->pend_count >= FCC_PEND_CAP || h->pend_bytes + len > max_bytes)
+		return false;
+	if (!h->mcast_pend) {
+		h->mcast_pend = malloc(sizeof(*h->mcast_pend) * FCC_PEND_CAP);
+		if (!h->mcast_pend)
+			return false;
+		h->pend_head = 0;
+		h->pend_count = 0;
+		h->pend_bytes = 0;
+	}
+	uint32_t idx = (h->pend_head + h->pend_count) % FCC_PEND_CAP;
+	h->mcast_pend[idx].seq = seq;
+	h->mcast_pend[idx].len = (uint16_t)len;
+	memcpy(h->mcast_pend[idx].data, data, len);
+	h->pend_count++;
+	h->pend_bytes += len;
+	return true;
+}
+
+static size_t hub_drain_mcast_pend(struct channel_hub *h)
+{
+	size_t drained = 0;
+	while (h->mcast_pend && h->pend_count > 0) {
+		struct fcc_pend_pkt *p = &h->mcast_pend[h->pend_head];
+		h->pend_head = (h->pend_head + 1U) % FCC_PEND_CAP;
+		h->pend_count--;
+		if (h->have_seq) {
+			int16_t diff = (int16_t)(p->seq - h->last_seq);
+			if (diff <= 0 && diff > -2000)
+				continue;
+		}
+		h->last_seq = p->seq;
+		h->have_seq = true;
+		hub_append_ts(h, p->data, p->len);
+		drained += p->len;
+	}
+	hub_free_mcast_pend(h);
+	return drained;
+}
+
 static void hub_close_fcc(struct channel_hub *h, bool send_term)
 {
 	if (send_term && h->fcc_rtcp_fd >= 0 && h->fcc_srv_addr.s_addr != 0) {
@@ -859,10 +934,20 @@ static int hub_start_fcc(struct channel_hub *h)
 
 	uint64_t now = mono_ms();
 	h->fcc_st = FCC_REQ_SENT;
+	h->fcc_accepted = false;
 	h->fcc_start_ms = now;
+	h->fcc_last_rx_ms = now;
+	h->fcc_sync_start_ms = 0;
 	h->fcc_fallback_ms = now + 450ULL;
 	hub_send_fcc_request(h);
 	return 0;
+}
+
+static size_t hub_finish_fcc_sync(struct channel_hub *h)
+{
+	hub_close_fcc(h, true);
+	h->fcc_st = FCC_MCAST_ACTIVE;
+	return hub_drain_mcast_pend(h);
 }
 
 static void hub_on_udp_readable(struct channel_hub *h, int fd, bool is_fcc)
@@ -898,6 +983,7 @@ static void hub_on_udp_readable(struct channel_hub *h, int fd, bool is_fcc)
 			size_t pay_len = plen - hdr;
 
 			if (is_fcc) {
+				h->fcc_last_rx_ms = mono_ms();
 				if (h->fcc_st == FCC_REQ_SENT)
 					h->fcc_st = FCC_UNICAST;
 				if (has_seq) {
@@ -906,6 +992,36 @@ static void hub_on_udp_readable(struct channel_hub *h, int fd, bool is_fcc)
 				}
 				hub_append_ts(h, pkt + hdr, pay_len);
 				batch_bytes += pay_len;
+
+				/* During FCC_SYNCING, check if unicast just caught up to buffered multicast */
+				if (h->fcc_st == FCC_SYNCING && h->have_seq && h->mcast_pend && h->pend_count > 0) {
+					while (h->pend_count > 0) {
+						int16_t d = (int16_t)(h->mcast_pend[h->pend_head].seq - h->last_seq);
+						if (d <= 0 && d > -2000) {
+							size_t plen_p = h->mcast_pend[h->pend_head].len;
+							h->pend_bytes = h->pend_bytes >= plen_p ? (h->pend_bytes - plen_p) : 0;
+							h->pend_head = (h->pend_head + 1U) % FCC_PEND_CAP;
+							h->pend_count--;
+						} else {
+							break;
+						}
+					}
+					if (h->pend_count > 0) {
+						int16_t d = (int16_t)(h->mcast_pend[h->pend_head].seq - h->last_seq);
+						if (d == 1) {
+							char mstr[INET_ADDRSTRLEN];
+							inet_ntop(AF_INET, &h->mcast_addr, mstr, sizeof(mstr));
+							syslog(LOG_INFO,
+							       "FCC seamless handoff group=%s:%u seq=%u->%u pend=%u",
+							       mstr, (unsigned int)h->mcast_port,
+							       (unsigned int)h->last_seq,
+							       (unsigned int)h->mcast_pend[h->pend_head].seq,
+							       (unsigned int)h->pend_count);
+							batch_bytes += hub_finish_fcc_sync(h);
+							break;
+						}
+					}
+				}
 			} else {
 				/* Multicast packet arrived */
 				if (h->fcc_st != FCC_OFF && h->fcc_st != FCC_MCAST_ACTIVE) {
@@ -913,9 +1029,29 @@ static void hub_on_udp_readable(struct channel_hub *h, int fd, bool is_fcc)
 						int16_t diff = (int16_t)(seq - h->last_seq);
 						if (diff <= 0 && diff > -2000)
 							continue; /* Deduplicate overlap */
+						if (diff > 1 && diff < 8000) {
+							/* Multicast is still ahead of unicast: buffer while FCC catches up */
+							if (hub_pend_push(h, seq, pkt + hdr, pay_len))
+								continue;
+							/* Pending buffer full: cut over cleanly now */
+							batch_bytes += hub_finish_fcc_sync(h);
+						} else if (diff == 1) {
+							/* Exact next packet: emit before draining any buffered ahead packets */
+							h->last_seq = seq;
+							h->have_seq = true;
+							hub_append_ts(h, pkt + hdr, pay_len);
+							batch_bytes += pay_len;
+							batch_bytes += hub_finish_fcc_sync(h);
+							continue;
+						} else {
+							/* Unrelated sequence jump: discard stale buffer and switch */
+							hub_free_mcast_pend(h);
+							hub_close_fcc(h, true);
+							h->fcc_st = FCC_MCAST_ACTIVE;
+						}
+					} else {
+						batch_bytes += hub_finish_fcc_sync(h);
 					}
-					hub_close_fcc(h, true);
-					h->fcc_st = FCC_MCAST_ACTIVE;
 				}
 				if (has_seq) {
 					h->last_seq = seq;
@@ -991,6 +1127,9 @@ static void hub_on_fcc_rtcp(struct channel_hub *h)
 		uint8_t fmt = buf[0] & 0x1fU;
 
 		if (fmt == 3U && n >= 36) {
+			/* Ignore duplicate/late FMT=3 once unicast burst or sync is already active */
+			if (h->fcc_st != FCC_REQ_SENT)
+				continue;
 			/* Standard 36-byte Huawei/ZTE/Unicom FMT=3 FCC Response */
 			uint8_t result = buf[12];
 			uint8_t action = buf[13];
@@ -1016,6 +1155,10 @@ static void hub_on_fcc_rtcp(struct channel_hub *h)
 			}
 
 			if (action == 3U) {
+				/* Deduplicate repeated UDP redirect packets pointing to the same server */
+				uint16_t eff_port = sig_port > 0 ? sig_port : h->fcc_srv_port;
+				if (server_ip.s_addr == h->fcc_srv_addr.s_addr && eff_port == h->fcc_srv_port)
+					continue;
 				/* Redirect to media FCC server */
 				if (h->fcc_redirects < 3 && server_ip.s_addr != 0) {
 					h->fcc_srv_addr = server_ip;
@@ -1039,13 +1182,16 @@ static void hub_on_fcc_rtcp(struct channel_hub *h)
 					return;
 				}
 			} else if (action == 2U) {
+				/* Deduplicate repeated UDP accept packets */
+				if (h->fcc_accepted)
+					continue;
+				h->fcc_accepted = true;
 				/* Accept unicast burst; record media server endpoint for later FMT=5 */
 				if (server_ip.s_addr != 0)
 					h->fcc_srv_addr = server_ip;
 				if (sig_port > 0)
 					h->fcc_srv_port = sig_port;
-				if (h->fcc_st == FCC_REQ_SENT)
-					h->fcc_fallback_ms = mono_ms() + 450ULL;
+				h->fcc_fallback_ms = mono_ms() + 450ULL;
 				syslog(LOG_INFO,
 				       "FCC accepted unicast burst group=%s:%u server=%s:%u media_port=%u valid_time=%" PRIu32 " speed=%" PRIu32 " speed_after_sync=%" PRIu32,
 				       mstr, (unsigned int)h->mcast_port,
@@ -1063,6 +1209,8 @@ static void hub_on_fcc_rtcp(struct channel_hub *h)
 				return;
 			}
 		} else if (fmt == 3U && n >= 20) {
+			if (h->fcc_st != FCC_REQ_SENT)
+				continue;
 			/* Legacy non-36B FMT=3 fallback redirect parsing */
 			uint8_t result = buf[12];
 			if (result != 0 && result != 1) {
@@ -1086,8 +1234,16 @@ static void hub_on_fcc_rtcp(struct channel_hub *h)
 			}
 		} else if (fmt == 4U) {
 			/* FMT=4: Sync Notification -> Join multicast group now! */
-			h->fcc_st = FCC_SYNCING;
-			(void)hub_join_multicast(h);
+			if (h->fcc_st == FCC_REQ_SENT || h->fcc_st == FCC_UNICAST) {
+				h->fcc_st = FCC_SYNCING;
+				h->fcc_sync_start_ms = mono_ms();
+				syslog(LOG_INFO,
+				       "FCC FMT=4 sync group=%s:%u elapsed=%llums last_seq=%u",
+				       mstr, (unsigned int)h->mcast_port,
+				       (unsigned long long)(h->fcc_sync_start_ms - h->fcc_start_ms),
+				       (unsigned int)h->last_seq);
+				(void)hub_join_multicast(h);
+			}
 		} else {
 			syslog(LOG_NOTICE,
 			       "FCC RTCP unexpected fmt=%u pt=%u bytes=%zd group=%s:%u",
@@ -1170,6 +1326,7 @@ static void hub_release_if_unused(struct channel_hub *h)
 	hub_clear_pending_tx(h);
 	hub_set_mcast_paced(h, false);
 	h->clients_head = NULL;
+	hub_free_mcast_pend(h);
 	hub_close_fcc(h, h->fcc_st == FCC_UNICAST || h->fcc_st == FCC_SYNCING);
 	if (h->igmp_fd >= 0) {
 		close(h->igmp_fd);
@@ -2321,17 +2478,39 @@ static void on_timer_tick(struct msd_ctx *ctx)
 				h->join_fail_count++;
 				h->next_join_retry_ms = now + 2000ULL;
 			}
-		} else if (h->fcc_st == FCC_UNICAST && now >= h->fcc_start_ms + 1200ULL) {
-			/* Proactively join multicast if FMT=4 sync wasn't sent yet */
-			h->fcc_st = FCC_SYNCING;
-			(void)hub_join_multicast(h);
-		} else if ((h->fcc_st == FCC_UNICAST || h->fcc_st == FCC_SYNCING) &&
-			   now >= h->fcc_start_ms + ctx->fcc_timeout_ms) {
-			hub_close_fcc(h, true);
-			h->fcc_st = FCC_MCAST_ACTIVE;
-			if (hub_join_multicast(h) < 0) {
-				h->join_fail_count++;
-				h->next_join_retry_ms = now + 2000ULL;
+		} else if (h->fcc_st == FCC_UNICAST) {
+			/* Wait for server FMT=4 sync notification while unicast catches up;
+			 * force-join multicast if unicast stalls (>400ms) or exceeds catch-up cap. */
+			uint64_t catchup_cap = (uint64_t)ctx->fcc_timeout_ms * 3ULL;
+			if (catchup_cap < 12000ULL)
+				catchup_cap = 12000ULL;
+			if (now >= h->fcc_last_rx_ms + 400ULL || now >= h->fcc_start_ms + catchup_cap) {
+				h->fcc_st = FCC_SYNCING;
+				h->fcc_sync_start_ms = now;
+				if (hub_join_multicast(h) < 0) {
+					h->join_fail_count++;
+					h->next_join_retry_ms = now + 2000ULL;
+				}
+			}
+		} else if (h->fcc_st == FCC_SYNCING) {
+			/* Wait for unicast to catch up to buffered multicast; cut over cleanly if
+			 * unicast stops arriving (300ms when multicast is buffered, 800ms otherwise)
+			 * or sync window exceeds fcc_timeout_ms. */
+			uint64_t ref_ms = h->fcc_last_rx_ms > h->fcc_sync_start_ms
+				? h->fcc_last_rx_ms : h->fcc_sync_start_ms;
+			uint64_t stall_ms = h->pend_count > 0 ? 300ULL : 800ULL;
+			if (now >= ref_ms + stall_ms ||
+			    (h->fcc_sync_start_ms > 0 && now >= h->fcc_sync_start_ms + ctx->fcc_timeout_ms)) {
+				size_t drained = hub_finish_fcc_sync(h);
+				if (drained > 0) {
+					hub_flush_clients(h);
+					if (!h->used)
+						continue;
+				}
+				if (!h->mcast_joined && hub_join_multicast(h) < 0) {
+					h->join_fail_count++;
+					h->next_join_retry_ms = now + 2000ULL;
+				}
 			}
 		}
 
