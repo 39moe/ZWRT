@@ -43,8 +43,5 @@ define Device/cmcc_fxm6000
 	luci-app-zte-fttr \
 	$(ZTE_WIFI_MESH_PACKAGES)
   SUPPORTED_DEVICES := cmcc,fxm6000
-  # Hold back persistent flash images until on-device sysupgrade + rollback
-  # and zwrt-ppu-selftest verification are reported (initramfs still builds).
-  IMAGES :=
 endef
 TARGET_DEVICES += cmcc_fxm6000

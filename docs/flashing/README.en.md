@@ -19,10 +19,10 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 | Scheme | Example Boards | Edit U-Boot `env`? | How It Works |
 | :--- | :--- | :--- | :--- |
 | **1. Vendor Dual-Slot**<br>*(`vendor-dualslot`)* | `SR1010`, `SR7420` | **No** | Preserves stock A/B firmware slots and `Plugin/.owrt` overlay. `SR1010` switches freely with stock; `SR7420` flashes Slot B from stock Slot A via `/bin/fw_flashing -f` with automatic rollback |
-| **2. Stock `zxboot-ubi`** | `SG350H`, `HX5-9saLite`, `SK-D840N`, `SK-D841N`, `SK-D847N`, `SK-D849L`, `DCMG150` (plus RAM-only `FXM6000`, `SG659HZ`) | **No** | Compatible with stock `zxboot`: boots a `0x99999999`-wrapped pure-FIT `kernel1` slot (matching `#conf@<ZXICVID>`), with remaining writable flash concatenated into dynamic UBI |
+| **2. Stock `zxboot-ubi`** | `SG350H`, `HX5-9saLite`, `SK-D840N`, `SK-D841N`, `SK-D847N`, `SK-D849L`, `DCMG150`, `FXM6000` (plus RAM-only `SG659HZ`) | **No** | Compatible with stock `zxboot`: boots a `0x99999999`-wrapped pure-FIT `kernel1` slot (matching `#conf@<ZXICVID>`), with remaining writable flash concatenated into dynamic UBI |
 | **3. Standard `nand-ubi`** | `SR1010 Max`, `SG651H`, `F7005MV3/TV3`, `F7015MV3/TV3/UV3b`, `F7615MV3/MV30/UV3b`, `G7615AV5`, `G7615V2`, `G7715V5`, `SK-D849N CU`, `SK-D840L`, `HX5-FM1Pro`, `G100P-17N3 (256M)` | **Yes (`bootcmd`/`mtdparts`)**<br>*(except SR1010 Max)* | Keeps factory calibration partitions read-only and merges remaining flash into raw FIT `kernel` + shared `linux,ubi` (no stock fallback slot remains; keep backups) |
 | **4. Syzygy Dual-UBI**<br>*(`prod-single-104`)* | `G7615` (V1), `G7615A` | Requires **Syzygy U-Boot** | `ZX279132` quad-core layout: `13M` RO factory guard + `12M` 64-bit FIT `kernel` + `1M` `bootmeta` + `104M` `rootfs` UBI + `125M` `rootfs_data` UBIFS (`platform.sh` refuses flashing if `mtd0` still runs stock U-Boot 2016.01) |
-| **5. RAM-Boot Testing**<br>*(`IMAGES :=`)* | `FXM6000`, `SG659HZ`, `G100S-17N3`, `G7611V2`, `Ruijie T60G` | **Does not write flash** | Builds `*-initramfs.itb` only for non-destructive UART + TFTP boot in RAM; power-cycling returns to stock firmware |
+| **5. RAM-Boot Testing**<br>*(`IMAGES :=`)* | `SG659HZ`, `G100S-17N3`, `G7611V2`, `Ruijie T60G` | **Does not write flash** | Builds `*-initramfs.itb` only for non-destructive UART + TFTP boot in RAM; power-cycling returns to stock firmware |
 
 ---
 
@@ -72,7 +72,7 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 | **ZTE ZXHN F7615UV3b** *(CU FTTR `vid=63`)* | `zte_f7615uv3b` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`16M @0x1700000 + 216M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-f7615uv3b.md](ttl-flash-f7615uv3b.md) |
 | **Skyworth SK-D849N CU** *(CU `vid=2`)* | `skyworth_sk-d849n-cu` | <kbd>🔵 Testing</kbd> | `nand-ubi` env-switch (`22M @0x200000 + 224M UBI`) | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-sk-d849n-cu.md](ttl-flash-sk-d849n-cu.md) |
 | **CMDC DCMG150** *(Parallel NAND FTTR)* | `cmdc_dcmg150` | <kbd>🟡 Partial</kbd> | Stock `zxboot-ubi` (32 MiB kernel + 185 MiB UBI), persistent install and cold boot verified | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-dcmg150.md](ttl-flash-dcmg150.md) |
-| **CMCC FXM6000** *(Parallel NAND FTTR)* | `cmcc_fxm6000` | <kbd>🧪 RAM-only</kbd> | `zxboot-ubi` prepared (RAM-boot only by default) | `initramfs.itb` only | [ttl-flash-fxm6000.md](ttl-flash-fxm6000.md) |
+| **CMCC FXM6000** *(Parallel NAND FTTR)* | `cmcc_fxm6000` | <kbd>🟢 Verified</kbd> | Stock `zxboot-ubi` (32 MiB kernel + 185 MiB UBI), persistent cold boot and `sysupgrade` verified | `sysupgrade.bin` + `initramfs.itb` | [ttl-flash-fxm6000.md](ttl-flash-fxm6000.md) |
 | **ZTE ZXHN G7611V2** *(4×1G + FTTR `vid=81`)* | `zte_g7611v2` | <kbd>🧪 RAM-only</kbd> | TFTP RAM boot (all OEM partitions RO) | `initramfs.itb` only | Section 3 generic TFTP RAM boot |
 | **STAR SG659HZ** *(CU Wi-Fi 6)* | `star_sg659hz` | <kbd>🧪 RAM-only</kbd> | `zxboot-ubi` 6M LZMA prepared (RAM-boot only) | `initramfs.itb` only | Section 3 generic TFTP RAM boot |
 | **ZTE ZXEN G100S/G100P-17N3** *(512M NAND Wi-Fi 7)* | `zte_g100s-17n3` | <kbd>🧪 RAM-only</kbd> | `16M @0x1c00000 + 464M UBI` prepared (RAM-boot only) | `initramfs.itb` only | Section 3 generic TFTP RAM boot |

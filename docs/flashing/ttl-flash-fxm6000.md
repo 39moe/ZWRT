@@ -2,7 +2,7 @@
 
 - **适用机型**：中国移动 FXM6000（繁星智算 FTTR Wi-Fi 6 主网关，`ZX279133`，`256 MiB` 并行 Denali NAND）
 - **Target Profile**：`cmcc_fxm6000`
-- **持久化方案**：**`zxboot-ubi` 双段拼接 UBI（方案 A）** — 原厂 `zxboot` 免改 U-Boot 环境变量（注：**当前主线 `cmcc_fxm6000.mk` 默认设置 `IMAGES :=` 仅编译产出 `initramfs.itb` 内存引导包**，待真机持久化与 `zwrt-ppu-selftest` 回报确认后放开 `squashfs-sysupgrade.bin`）
+- **持久化方案**：**`zxboot-ubi` 双段拼接 UBI（方案 A）** — 原厂 `zxboot` 免改 U-Boot 环境变量（已实机验证原厂 `zxboot` 冷启动 `kernel1`、`initramfs -> sysupgrade` 落盘与二次 `sysupgrade` 闭环及 `zwrt-ppu-selftest --all` `PASS=9 FAIL=0`，默认同时产出 `initramfs.itb` 与 `squashfs-sysupgrade.bin`）
 - **已确认硬件事实**（来自原厂 U-Boot `V6F4.AA1.02` 的 `printenv` / `mtd list`、原厂备份 DTB/内核/`kmodule`/脚本与运行中 RAM 镜像实测）：
   - SoC：`ZTE ZXIC ZX279133`（双核 Cortex-A53），串口 `ttyAMA0 @ 115200 8N1`
   - 内存：`512 MiB` DDR（平台默认内存节点 `0x80000000..0xa0000000`）
@@ -137,6 +137,6 @@ ubinfo -a
 
 ## 五、验证状态与注意事项
 
-- **待首台真机验证**：原厂 `zxboot`（`V6F4.AA1.02`）在 `kernel0` 为 UBI 时是否会自动跳过并从 `kernel1` 引导未签名纯 FIT；是否按 `ZXICVID=0x01080481` 命中 `conf@01080481`；从 RAM initramfs 执行 `sysupgrade -n` 写 UBI 是否成功。
+- **已实机验证**（#645）：原厂 `zxboot`（未修改 env）在 `kernel0`（`ubiconcat0`）格式化为 UBI 后自动跳过并从 `kernel1` 引导纯 FIT，185.375 MiB 拼接 UBI（`ubi0:rootfs` + `ubi0:rootfs_data` UBIFS overlay）正常挂载；已于两台样机完成 `initramfs -> sysupgrade` 首刷、断电冷启及系统内再次 `sysupgrade` 升级验证，`zwrt-ppu-selftest --all` `PASS=9 FAIL=0 SKIP=0`。
 - 若引导失败：`boot` 与原厂只读分区、U-Boot 环境变量均未改动，断电重启仍可通过 TTL/U-Boot 恢复；必要时用备份恢复 `kernel0` 等已写入区域。
 - 不要擦除 `boot` / `others` / `parameter tags` / `usercfg` / `middleware` / `wlan` / `GN25L95_datas`；这些分区承载引导、MAC/SN、BOSA 与 Wi-Fi 校准。
