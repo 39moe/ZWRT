@@ -684,7 +684,7 @@ zte_dual_ubi_norm_board() {
 }
 
 zte_dual_ubi_check_bootloader() {
-	local ub_mtd ub_dev ub_ascii
+	local ub_mtd ub_dev ub_ascii tr_cmd
 
 	ub_mtd="$(find_mtd_index u-boot)"
 	[ -n "$ub_mtd" ] || ub_mtd="$(find_mtd_index uboot)"
@@ -697,7 +697,14 @@ zte_dual_ubi_check_bootloader() {
 	# before u-boot-env @ 0x280000): OEM Stage-2 lives at ~0x0..0x1c0000
 	# while Syzygy U-Boot 2025.01 (M6.16-OPEN / M6.17-OPEN) may either
 	# replace Stage-2 or chainload from 0x1c0000..0x240000.
-	ub_ascii="$(dd if="$ub_dev" bs=65536 count=40 2>/dev/null | LC_ALL=C tr '\0' '\n' | LC_ALL=C tr -cd '\40-\176\12')"
+	# Stage2 ramfs copies /bin/busybox and sed, but does not install a
+	# standalone tr symlink.
+	if [ -x /bin/busybox ]; then
+		tr_cmd="/bin/busybox tr"
+	else
+		tr_cmd="tr"
+	fi
+	ub_ascii="$(dd if="$ub_dev" bs=65536 count=40 2>/dev/null | LC_ALL=C $tr_cmd '\0' '\n' | LC_ALL=C $tr_cmd -cd '\40-\176\12')"
 	case "$ub_ascii" in
 		*"U-Boot 2016.01"*)
 			case "$ub_ascii" in
@@ -1193,7 +1200,7 @@ zte_g100_check_layout() {
 		;;
 	esac
 
-	ZTE_G100_BOARD_DIR="sysupgrade-$(zte_board_name | tr ',' '_')"
+	ZTE_G100_BOARD_DIR="sysupgrade-$(zte_board_name | sed 's/,/_/g')"
 }
 
 # Static checks of the image; nothing is written. Bare FIT/UBI/UBIFS images
