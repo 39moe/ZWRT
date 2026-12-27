@@ -126,6 +126,13 @@ function appendMsdToken(url, token) {
 	return u + (u.indexOf('?') === -1 ? '?' : '&') + 'token=' + encodeURIComponent(tok);
 }
 
+function getPlaylistM3uUrl(st) {
+	var pl = (st && st.playlist) || {};
+	var plStatus = pl.status || {};
+	var rawUrl = pl.m3u_url || plStatus.m3u_url || (getRouterStreamOrigin(st && st.msd) + '/playlist.m3u');
+	return appendMsdToken(rawUrl, getMsdToken());
+}
+
 function fmtDuration(sec) {
 	var n = Math.floor(Number(sec) || 0);
 	if (n <= 0)
@@ -897,16 +904,13 @@ return view.extend({
 		if (this.busyAction)
 			return Promise.resolve();
 		this.busyAction = true;
-		ui.showModal(_('正在拉取上海电信 IPTV 播放列表'), [
-			E('p', { 'class': 'spinning' }, _('正在通过 B 面认证链获取频道表并生成 playlist.m3u，请稍候...'))
-		], 'cbi-modal');
-		var saveP = Promise.resolve();
-		if (this.msdMap) {
-			saveP = this.msdMap.save().then(function() {
-				return commitPackageUci('zte_msd');
-			});
-		}
+		var saveP = this.msdMap ? this.msdMap.save(null, true) : Promise.resolve();
 		return saveP.then(function() {
+			ui.showModal(_('正在拉取上海电信 IPTV 播放列表'), [
+				E('p', { 'class': 'spinning' }, _('正在通过 B 面认证链获取频道表并生成 playlist.m3u，请稍候...'))
+			], 'cbi-modal');
+			return self.msdMap ? commitPackageUci('zte_msd') : Promise.resolve();
+		}).then(function() {
 			syncUiChangesIndicator();
 			return execIptvCtl('playlist-refresh');
 		}).then(function() {
@@ -916,13 +920,15 @@ return view.extend({
 				var st = self.statusData || {};
 				var pl = (st.playlist && st.playlist.status) || {};
 				if (pl.ok === false && pl.last_error) {
-					ui.addNotification(null, E('p',
-						_('播放列表已保存，但拉取失败：%s').format(pl.last_error)), 'warning');
+					ui.addNotification(null, E('p', {}, [
+						_('播放列表已保存，但拉取失败：%s').format(pl.last_error)
+					]), 'warning');
 				} else {
-					var m3uToastUrl = appendMsdToken((st.playlist && st.playlist.m3u_url) || '', getMsdToken());
-					ui.addTimeLimitedNotification(null, E('p',
+					var m3uToastUrl = getPlaylistM3uUrl(st);
+					ui.addTimeLimitedNotification(null, E('p', {}, [
 						_('播放列表已刷新：%d 个频道。M3U：%s').format(
-							pl.channel_count || 0, m3uToastUrl)), 5000, 'notice');
+							pl.channel_count || 0, m3uToastUrl)
+					]), 5000, 'notice');
 				}
 			});
 		}).catch(function(err) {
@@ -930,8 +936,9 @@ return view.extend({
 			self.busyAction = false;
 			syncUiChangesIndicator();
 			self.refreshStatus(false).catch(function() {});
-			ui.addNotification(null, E('p',
-				_('拉取播放列表失败：%s').format(err && err.message ? err.message : String(err))), 'warning');
+			ui.addNotification(null, E('p', {}, [
+				_('拉取播放列表失败：%s').format(err && err.message ? err.message : String(err))
+			]), 'warning');
 		});
 	},
 
@@ -1313,7 +1320,7 @@ return view.extend({
 			(playlist.installed == null && (playlist.enabled || !!playlist.m3u_url));
 		var plStatus = playlist.status || {};
 		var msdToken = getMsdToken();
-		var plUrl = appendMsdToken(plStatus.m3u_url || playlist.m3u_url || (baseUrl + '/playlist.m3u'), msdToken);
+		var plUrl = getPlaylistM3uUrl(st);
 		var indexUrl = appendMsdToken(baseUrl + '/', msdToken);
 		var statusUrl = appendMsdToken(baseUrl + '/status', msdToken);
 		var plTone = 'muted';
@@ -1359,7 +1366,7 @@ return view.extend({
 				}, _('打开频道页 /')) : '')
 			]),
 			E('div', { 'style': 'font-size:12px;opacity:0.85;line-height:1.6;' }, plLines.map(function(line) {
-				return E('div', {}, line);
+				return E('div', {}, [ line ]);
 			})),
 			E('div', { 'style': 'margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;' }, [
 				E('button', {
@@ -1633,6 +1640,11 @@ return view.extend({
 			dom.content(this.omcStatusEl, this.renderOmcStatusCard(st));
 		else if (this.activeTab === 'msd' && this.msdStatusEl)
 			dom.content(this.msdStatusEl, this.renderMsdStatusCard(st));
+		if (this.playlistActionLinkEl) {
+			var liveM3u = getPlaylistM3uUrl(st);
+			this.playlistActionLinkEl.setAttribute('href', liveM3u);
+			this.playlistActionLinkEl.textContent = liveM3u;
+		}
 	},
 
 	refreshStatus: function(isPoll) {
@@ -2434,13 +2446,13 @@ return view.extend({
 
 		o = s.taboption('playlist', form.DummyValue, '_playlist_actions', _('立即拉取 / M3U 地址'));
 		o.renderWidget = function() {
-			var st = self.statusData || {};
-			var pl = st.playlist || {};
-			var m3u = appendMsdToken((pl.status && pl.status.m3u_url) || pl.m3u_url || (getRouterStreamOrigin(st.msd) + '/playlist.m3u'), getMsdToken());
+			var m3u = getPlaylistM3uUrl(self.statusData || {});
+			var linkEl = E('a', { 'href': m3u, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:monospace;' }, [ m3u ]);
+			self.playlistActionLinkEl = linkEl;
 			return E('div', {}, [
 				E('div', { 'style': 'margin-bottom:6px;' }, [
 					E('span', {}, _('当前 M3U 地址：')),
-					E('a', { 'href': m3u, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:monospace;' }, [ m3u ])
+					linkEl
 				]),
 				E('div', { 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [
 					E('button', {
