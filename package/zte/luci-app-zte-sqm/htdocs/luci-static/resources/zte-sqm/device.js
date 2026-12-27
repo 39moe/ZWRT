@@ -630,11 +630,22 @@ var methods = {
 
 	backToQuickPanel: function(mac, notice) {
 		var self = this;
+		self._quickModalSeq = (self._quickModalSeq || 0) + 1;
 		ui.hideModal();
 		var cl = self.findMacClient(mac);
 		if (!cl)
 			cl = { mac: mac, hostname: '', ip: '' };
 		self.openDeviceQuickPanel(cl, notice);
+	},
+
+	revertSqmUci: function() {
+		try {
+			if (typeof uci.unload === 'function')
+				uci.unload('sqm-npu');
+			if (typeof uci.load === 'function')
+				return Promise.resolve(uci.load('sqm-npu')).catch(function() {});
+		} catch (e) {}
+		return Promise.resolve();
 	},
 
 	refreshQuickState: function() {
@@ -660,9 +671,11 @@ var methods = {
 		}).catch(function() {});
 	},
 
-	reopenQuickPanel: function(mac, notice) {
+	reopenQuickPanel: function(mac, notice, seq) {
 		var self = this;
 		return self.refreshQuickState().then(function() {
+			if ((seq && seq !== self._quickModalSeq) || isModalOpen())
+				return;
 			var cl = self.findMacClient(mac);
 			if (!cl)
 				cl = { mac: mac, hostname: '', ip: '' };
@@ -689,48 +702,61 @@ var methods = {
 			self.deviceWarnReadOnly(inlineEl);
 			return Promise.resolve();
 		}
+		var seq = (self._quickModalSeq = (self._quickModalSeq || 0) + 1);
 		var ctlOpts = verifyOpts ? Object.assign({}, verifyOpts, { quietToast: true }) : { quietToast: true };
 		ui.hideModal();
 		return Promise.resolve(self.runCtlAndRefresh(args, okMsg, ctlOpts)).then(function() {
-			return self.reopenQuickPanel(mac, self.buildQuickNoticeFromFeedback(okMsg));
+			return self.reopenQuickPanel(mac, self.buildQuickNoticeFromFeedback(okMsg), seq);
 		});
 	},
 
-	runQuickPolicy: function(mutator, okMsg, mac, inlineEl) {
+	runQuickPolicy: function(mutator, okMsg, mac, inlineEl, onRevert) {
 		var self = this;
 		if (self.isReadOnly()) {
+			if (typeof onRevert === 'function')
+				onRevert();
 			self.deviceWarnReadOnly(inlineEl);
-			return Promise.resolve();
+			return Promise.resolve(false);
 		}
+		var seq = (self._quickModalSeq = (self._quickModalSeq || 0) + 1);
 		try {
 			mutator();
 		} catch (err) {
 			var mutMsg = '保存策略失败：' + errorMsg(err);
+			if (typeof onRevert === 'function')
+				onRevert();
 			if (typeof self.setFeedback === 'function')
 				self.setFeedback('danger', '保存策略失败', errorMsg(err));
-			if (inlineEl) {
-				if (inlineEl.classList && inlineEl.classList.contains('zsqm-qp-notice'))
-					inlineEl.className = 'zsqm-qp-notice is-err';
-				inlineEl.textContent = mutMsg;
-				inlineEl.style.display = '';
-			} else {
-				self.backToQuickPanel(mac, { level: 'err', text: mutMsg });
-			}
-			return Promise.resolve();
+			return self.revertSqmUci().then(function() {
+				if (inlineEl) {
+					if (inlineEl.classList && inlineEl.classList.contains('zsqm-qp-notice'))
+						inlineEl.className = 'zsqm-qp-notice is-err';
+					inlineEl.textContent = mutMsg;
+					inlineEl.style.display = '';
+				} else if (seq === self._quickModalSeq) {
+					self.backToQuickPanel(mac, { level: 'err', text: mutMsg });
+				}
+				return false;
+			});
 		}
 		ui.hideModal();
 		var notice = null;
+		var ok = false;
 		return self.commitSqmUci().then(function() {
 			return self.runCtlAndRefresh(['apply'], okMsg, { quietToast: true });
 		}).then(function() {
 			notice = self.buildQuickNoticeFromFeedback(okMsg);
+			ok = !notice || notice.level !== 'err';
 		}).catch(function(err) {
 			var errText = errorMsg(err);
 			if (typeof self.setFeedback === 'function')
 				self.setFeedback('danger', '保存策略失败', errText);
 			notice = { level: 'err', text: '保存策略失败：' + errText };
+			return self.revertSqmUci();
 		}).then(function() {
-			return self.reopenQuickPanel(mac, notice);
+			return self.reopenQuickPanel(mac, notice, seq);
+		}).then(function() {
+			return ok;
 		});
 	},
 
@@ -762,6 +788,8 @@ var methods = {
 			msg = '已关闭上线提醒';
 		}
 		writeAlerts(map);
+		if (this.dashRoot && typeof this.refreshActiveView === 'function')
+			this.refreshActiveView(true);
 		return { enabled: !!map[macL], text: msg };
 	},
 
@@ -816,6 +844,7 @@ var methods = {
 		var self = this;
 		if (!c || !c.mac || c.mac === 'ALL')
 			return;
+		self._quickModalSeq = (self._quickModalSeq || 0) + 1;
 		var latest = self.findMacClient(c.mac) || c;
 		var mac = String(latest.mac || '').toLowerCase();
 		var name = latest.hostname || latest.ip || latest.mac;
@@ -986,7 +1015,9 @@ var methods = {
 						[ 'cats', 'apps', 'quota_min', 'quota_mb' ].forEach(function(k) {
 							uci.unset('sqm-npu', sid, k);
 						});
-					}, '已开启一键断网：立即阻断该终端全部网络流量', mac, noticeEl);
+					}, '已开启一键断网：立即阻断该终端全部网络流量', mac, noticeEl, function() {
+						ev.target.checked = false;
+					});
 				} else {
 					if (!state.allDayBlocks.length) {
 						ev.target.checked = false;
@@ -996,7 +1027,9 @@ var methods = {
 						state.allDayBlocks.forEach(function(sec) {
 							uci.remove('sqm-npu', sec.sid);
 						});
-					}, '已解除一键断网，该终端网络恢复', mac, noticeEl);
+					}, '已解除一键断网，该终端网络恢复', mac, noticeEl, function() {
+						ev.target.checked = true;
+					});
 				}
 			}, {
 				disabled: ro,
@@ -1040,6 +1073,7 @@ var methods = {
 
 	openQuickLimitSheet: function(c) {
 		var self = this;
+		self._quickModalSeq = (self._quickModalSeq || 0) + 1;
 		var mac = String(c.mac || '').toLowerCase();
 		var name = c.hostname || c.ip || c.mac;
 		var state = self.getDeviceQuickState(mac);
@@ -1212,6 +1246,7 @@ var methods = {
 
 	openQuickScheduleSheet: function(c) {
 		var self = this;
+		self._quickModalSeq = (self._quickModalSeq || 0) + 1;
 		var mac = String(c.mac || '').toLowerCase();
 		var name = c.hostname || c.ip || c.mac;
 		var state = self.getDeviceQuickState(mac);
