@@ -511,7 +511,7 @@ static long nnp_ctl_dump_flows(struct nnp_ctl_state *ctl, void __user *argp)
 	struct nnp_priv *priv = &vpriv->base;
 	struct zte_npu_flows_req req;
 	struct zte_npu_flow_record *recs = NULL;
-	u32 max_recs, out_cnt = 0U, total_active = 0U, i;
+	u32 max_recs, out_cnt = 0U, total_zcam = 0U, total_ddr = 0U, i;
 	u64 wan_mask;
 	long ret = 0;
 
@@ -530,10 +530,76 @@ static long nnp_ctl_dump_flows(struct nnp_ctl_state *ctl, void __user *argp)
 	mutex_unlock(&g_nnp_ctl_lock);
 
 	mutex_lock(&priv->datapath_lock);
+#ifdef CONFIG_NF_FLOW_TABLE_CLIENT_STATS
+	if (vpriv->v2_ft && vpriv->v2_ft->flow_stat_ht) {
+		struct nnp_ft_state *st = vpriv->v2_ft;
+
+		for (i = 0U; i < NNP_FLOW_STAT_HT_SIZE; ++i) {
+			struct nnp_flow_stat_bind *b;
+
+			hlist_for_each_entry(b, &st->flow_stat_ht[i], hnode) {
+				struct zte_npu_flow_record *dst;
+				u32 flags = 0U;
+
+				if (b->in_ddr)
+					total_ddr++;
+				else
+					total_zcam++;
+				if (!recs || out_cnt >= max_recs)
+					continue;
+
+				dst = &recs[out_cnt++];
+				memcpy(dst->key, b->tuple_key, sizeof(dst->key));
+				if ((b->out_port < 64U &&
+				     (wan_mask & BIT_ULL(b->out_port))) ||
+				    (priv->has_pon_port &&
+				     b->out_port == priv->pon_hw_port))
+					flags |= ZTE_NPU_FLOW_F_UPSTREAM;
+				else
+					flags |= ZTE_NPU_FLOW_F_LAN_ROUTED;
+				if (b->in_ddr)
+					flags |= ZTE_NPU_FLOW_F_IN_DDR;
+				dst->queue = b->egress_queue;
+				if (b->policer_id != 0U) {
+					flags |= ZTE_NPU_FLOW_F_POLICE_SET;
+					dst->meter_bucket = b->policer_id;
+				}
+				flags |= ZTE_NPU_FLOW_F_HAS_STAT;
+				if (b->shared) {
+					flags |= ZTE_NPU_FLOW_F_STAT_SHARED;
+					dst->packets = 0ULL;
+					dst->bytes = 0ULL;
+				} else {
+					u64 fp = 0ULL, fb = 0ULL;
+					u64 live_dp = 0ULL, live_db = 0ULL;
+
+					if (nnp_se_fast_stat_read(
+						    priv, b->stat_id,
+						    &fp, &fb) == 0 &&
+					    fp >= b->last_pkts &&
+					    fb >= b->last_bytes) {
+						live_dp = fp - b->last_pkts;
+						live_db = fb - b->last_bytes;
+						if (live_dp && b->group) {
+							u64 ovh = live_dp *
+								  (u64)b->group->key.frame_bytes;
+
+							live_db = (live_db > ovh) ?
+								  (live_db - ovh) : 0ULL;
+						}
+					}
+					dst->packets = b->total_pkts + live_dp;
+					dst->bytes = b->total_bytes + live_db;
+				}
+				dst->flags = flags;
+			}
+		}
+	} else
+#endif
 	if (vpriv->v2_drv) {
 		const struct nnp_zcam5120_ledger *lg = &vpriv->v2_drv->zcam_ledger;
 
-		total_active = lg->total_active;
+		total_zcam = lg->total_active;
 		if (recs) {
 			for (i = 0U; i < NNP_MAX_FLOW_TRACK && out_cnt < max_recs; ++i) {
 				const struct nnp_flow_record *fr = &lg->flows[i];
@@ -555,8 +621,8 @@ static long nnp_ctl_dump_flows(struct nnp_ctl_state *ctl, void __user *argp)
 					flags |= ZTE_NPU_FLOW_F_LAN_ROUTED;
 
 				dst->flags = flags;
-				dst->queue = fr->out_port;
-				dst->meter_bucket = fr->nh_idx9;
+				dst->queue = 4U;
+				dst->meter_bucket = 0U;
 				dst->packets = 0ULL;
 				dst->bytes = 0ULL;
 			}
@@ -574,8 +640,8 @@ static long nnp_ctl_dump_flows(struct nnp_ctl_state *ctl, void __user *argp)
 
 	req.version = NNP_UAPI_VERSION;
 	req.count = out_cnt;
-	req.total_zcam = total_active;
-	req.total_ddr = 0U;
+	req.total_zcam = total_zcam;
+	req.total_ddr = total_ddr;
 	if (copy_to_user(argp, &req, sizeof(req)))
 		ret = -EFAULT;
 
