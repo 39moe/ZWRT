@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-iptv-epg-shanghai
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_MAINTAINER:=OpenWrt ZTE Port <dev@openwrt.org>
 PKG_LICENSE:=Apache-2.0
@@ -26,6 +26,9 @@ define Package/zte-iptv-epg-shanghai/description
   channel list through the operator EPG authentication chain into an M3U
   playlist and serves a self-hosted mpegts.js web player. Kept as a separate
   package so the core zte-iptv-msd package stays GPL-2.0-only.
+endef
+
+define Build/Compile
 endef
 
 define Package/zte-iptv-epg-shanghai/install

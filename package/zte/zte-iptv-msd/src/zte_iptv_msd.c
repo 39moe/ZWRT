@@ -2318,7 +2318,8 @@ static bool serve_playlist(struct http_client *c, bool is_head)
 		const char *p = pbody;
 		while (*p) {
 			const char *eol = strchr(p, '\n');
-			size_t len = eol ? (size_t)(eol - p) : strlen(p);
+			size_t raw_len = eol ? (size_t)(eol - p) : strlen(p);
+			size_t len = (raw_len > 0 && p[raw_len - 1U] == '\r') ? (raw_len - 1U) : raw_len;
 			if ((len >= 7U && strncmp(p, "http://", 7U) == 0) ||
 			    (len >= 8U && strncmp(p, "https://", 8U) == 0)) {
 				if ((line_contains(p, len, "/rtp/") ||
@@ -2346,7 +2347,9 @@ static bool serve_playlist(struct http_client *c, bool is_head)
 				p = pbody;
 				while (*p) {
 					const char *eol = strchr(p, '\n');
-					size_t len = eol ? (size_t)(eol - p) : strlen(p);
+					size_t raw_len = eol ? (size_t)(eol - p) : strlen(p);
+					bool has_cr = (raw_len > 0 && p[raw_len - 1U] == '\r');
+					size_t len = has_cr ? (raw_len - 1U) : raw_len;
 					bool rewrite = false;
 					if ((len >= 7U && strncmp(p, "http://", 7U) == 0) ||
 					    (len >= 8U && strncmp(p, "https://", 8U) == 0)) {
@@ -2367,6 +2370,8 @@ static bool serve_playlist(struct http_client *c, bool is_head)
 						memcpy(out + opos, etok, strlen(etok));
 						opos += strlen(etok);
 					}
+					if (has_cr)
+						out[opos++] = '\r';
 					if (eol) {
 						out[opos++] = '\n';
 						p = eol + 1;
@@ -2473,9 +2478,10 @@ static void handle_http_request(struct http_client *c)
 	}
 
 	if (strcmp(path, "/mpegts.min.js") == 0) {
+		const char *cc = c->ctx->token[0] ? "private, max-age=86400" : "public, max-age=86400";
 		if (!ext_player_installed() ||
 		    !serve_static_file(c, MPEGTS_JS_PATH, "application/javascript; charset=utf-8",
-				       "public, max-age=86400", 4U * 1024U * 1024U, is_head))
+				       cc, 4U * 1024U * 1024U, is_head))
 			send_http_error(c, 404, "mpegts.js not installed. Install zte-iptv-epg-shanghai.\n");
 		return;
 	}

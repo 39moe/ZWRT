@@ -122,8 +122,8 @@ resolve_bp_parent() {
 
 cleanup_temp() {
 	rm -f "$WORKDIR/.playlist.http.body" "$WORKDIR/.playlist.cookies" \
-		"$WORKDIR/.playlist.aes.in" "$WORKDIR/playlist.m3u.tmp" \
-		"$WORKDIR/playlist.status.json.tmp" 2>/dev/null || true
+		"$WORKDIR/.playlist.aes.in" "$WORKDIR/.playlist.aes.out" \
+		"$WORKDIR/playlist.m3u.tmp" "$WORKDIR/playlist.status.json.tmp" 2>/dev/null || true
 }
 
 cleanup_bplane() {

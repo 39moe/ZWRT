@@ -11,6 +11,7 @@ const M3U_PATH = WORKDIR + '/playlist.m3u';
 const STATUS_PATH = WORKDIR + '/playlist.status.json';
 const TMP_BODY = WORKDIR + '/.playlist.http.body';
 const TMP_JAR = WORKDIR + '/.playlist.cookies';
+const TMP_AES_OUT = WORKDIR + '/.playlist.aes.out';
 const TMP_AES_KEY = 'e10adc3949ba59abbe56e057f20f883e'; // MD5("123456")
 const USER_AGENT = 'webkit;Resolution(PAL,720P,1080P,2106P,4K)';
 const FIXED_UPDATE_TIME = '20230301175307';
@@ -286,17 +287,24 @@ function build_authenticator(cfg, encrytoken) {
 		'","SN":"' + json_escape(cfg.sn) +
 		'","MAC":"' + json_escape(cfg.mac) +
 		'","MagicCode":"CTC","UpdateTime":"' + FIXED_UPDATE_TIME + '"}';
-	// Feed the plaintext through stdin so no credential file is ever written.
-	let cmd = "printf '%s' " + shq(plain) +
-		" | openssl enc -aes-128-ecb -K " + TMP_AES_KEY + " -nosalt 2>/dev/null" +
-		" | hexdump -ve '1/1 \"%02x\"'";
-	let fd = popen(cmd, 'r');
+	// Feed plaintext via stdin pipe so credentials never appear in argv/cmdline
+	// or on disk; only the temporary AES-128 ciphertext touches TMP_AES_OUT
+	// (under umask 077) and is unlinked immediately after reading.
+	unlink(TMP_AES_OUT);
+	let cmd = 'openssl enc -aes-128-ecb -K ' + TMP_AES_KEY +
+		' -nosalt -out ' + shq(TMP_AES_OUT) + ' 2>/dev/null';
+	let fd = popen(cmd, 'w');
 	if (!fd)
 		die('无法执行 openssl 加密');
-	let out = trim(fd.read('all') || '');
-	fd.close();
-	if (!length(out) || !match(out, /^[0-9a-f]+$/))
+	fd.write(plain);
+	let rc = fd.close();
+	let raw = readfile(TMP_AES_OUT);
+	unlink(TMP_AES_OUT);
+	if (rc != 0 || raw == null || !length(raw))
 		die('AES authenticator 加密失败');
+	let out = '';
+	for (let i = 0; i < length(raw); i++)
+		out += sprintf('%02x', ord(raw, i));
 	return out;
 }
 
