@@ -17,7 +17,21 @@
 #     (keeping any saved initial_mode=... parameter intact).
 
 ZTE_PON_OPTICAL_CFG=/etc/config/pon
-ZTE_PON_OPTICAL_MOD_FILE=/etc/modules.d/32-zte-npu-pon
+
+zte_pon_optical_detect_mod() {
+	if [ -f /etc/modules.d/30-nnp ]; then
+		ZTE_PON_OPTICAL_MOD_FILE=/etc/modules.d/30-nnp
+		ZTE_PON_OPTICAL_MOD_NAME=nnp
+	elif [ -f /etc/modules.d/32-zte-npu-pon ]; then
+		ZTE_PON_OPTICAL_MOD_FILE=/etc/modules.d/32-zte-npu-pon
+		ZTE_PON_OPTICAL_MOD_NAME=npu-pon
+	else
+		ZTE_PON_OPTICAL_MOD_FILE=""
+		ZTE_PON_OPTICAL_MOD_NAME=""
+		return 1
+	fi
+	return 0
+}
 
 zte_pon_optical_is_on() {
 	local enabled=""
@@ -31,6 +45,18 @@ zte_pon_optical_is_on() {
 		*)
 			return 0 ;;
 	esac
+}
+
+zte_pon_optical_strip_pon_args() {
+	local line="$1" tok="" out=""
+
+	for tok in $line; do
+		case "$tok" in
+			initial_mode=*|disable_tx=*) ;;
+			*) out="${out:+$out }$tok" ;;
+		esac
+	done
+	printf '%s\n' "${out:-$ZTE_PON_OPTICAL_MOD_NAME}"
 }
 
 zte_pon_optical_mode_arg() {
@@ -52,7 +78,7 @@ zte_pon_optical_write() {
 	if ( printf '%s\n' "$want" > "$tmp" &&
 	     mv -f "$tmp" "$ZTE_PON_OPTICAL_MOD_FILE" ) 2>/dev/null; then
 		if [ -w /dev/kmsg ]; then
-			echo "zte-pon-optical: npu-pon autoload line set to '$want'" > /dev/kmsg 2>/dev/null || true
+			echo "zte-pon-optical: ${ZTE_PON_OPTICAL_MOD_NAME} autoload line set to '$want'" > /dev/kmsg 2>/dev/null || true
 		fi
 		return 0
 	fi
@@ -60,11 +86,13 @@ zte_pon_optical_write() {
 }
 
 zte_pon_optical_preinit() {
-	local line="" mode_arg="" want="npu-pon"
+	local line="" base="" mode_arg="" want=""
 
-	[ -f "$ZTE_PON_OPTICAL_MOD_FILE" ] || return 0
+	zte_pon_optical_detect_mod || return 0
 	line="$(head -n 1 "$ZTE_PON_OPTICAL_MOD_FILE" 2>/dev/null || true)"
+	base="$(zte_pon_optical_strip_pon_args "$line")"
 	mode_arg="$(zte_pon_optical_mode_arg "$line")"
+	want="$base"
 	[ -n "$mode_arg" ] && want="$want $mode_arg"
 
 	if zte_pon_optical_is_on; then

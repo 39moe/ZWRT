@@ -184,11 +184,24 @@ static void load_sysfs_extra(const char *netdev, struct pon_sysfs_extra *ex)
 
 	while (fgets(line, sizeof(line), fp)) {
 		char *eq = strchr(line, '=');
+		char *col = strchr(line, ':');
+		char *p;
 		size_t vlen;
 
-		if (!eq)
+		if (!eq && col) {
+			*col++ = '\0';
+			while (*col == ' ' || *col == '\t')
+				col++;
+			eq = col;
+		} else if (eq) {
+			/* Also support space-separated debugfs lines like "... irq=553" */
+			p = strstr(line, "irq=");
+			if (p && (p == line || p[-1] == ' '))
+				ex->irq_cnt = (uint64_t)strtoull(p + 4, NULL, 0);
+			*eq++ = '\0';
+		} else {
 			continue;
-		*eq++ = '\0';
+		}
 		vlen = strlen(eq);
 		while (vlen > 0 && (eq[vlen - 1] == '\n' || eq[vlen - 1] == '\r'))
 			eq[--vlen] = '\0';

@@ -9,7 +9,9 @@
 #define __NNP_PON_HW_H__
 
 #include <linux/atomic.h>
+#include <linux/bitmap.h>
 #include <linux/gpio/consumer.h>
+#include <linux/i2c.h>
 #include <linux/ktime.h>
 #include <linux/miscdevice.h>
 #include <linux/poll.h>
@@ -110,11 +112,34 @@ struct nnp_pon_ctx {
 
 	struct gpio_desc *txp_gpio;
 	struct gpio_desc *opsd_gpio;
+	struct gpio_desc *gpon_txp_gpio;
+	struct gpio_desc *gpon_mux_gpio;
+	struct gpio_desc *gpon_los_mux_gpio;
+	struct gpio_desc *xgpon_apd_gpio;
+	struct device_node *pri_i2c_np;
+	struct device_node *gpon_i2c_np;
+	struct i2c_adapter *pri_i2c_adap;
+	struct i2c_adapter *gpon_i2c_adap;
+	unsigned long xgpon_apd_los_since;
+	u32 xgpon_apd_orig_mux;
 	int pon_irq;
 	u32 gpon_serdes_a0;
 	bool has_gpon_serdes_a0;
 	bool keep_txp_gpio_mux;
 	bool defer_tx_until_configured;
+	bool has_xgpon_apd_prop;
+	bool xgpon_apd_high;
+	bool xgpon_apd_dark_logged;
+	bool has_aux_gpon_bob;
+	bool aux_bob_epon;
+	bool gpon_ben_polarity_high;
+	bool aux_gpon_tx_synced;
+	bool aux_bob_reg6e_valid;
+	u8 aux_bob_reg6e;
+	bool tx_power_configured;
+	u8 tx_power_mode;
+	bool disabled;
+	bool configured_by_uapi;
 	bool orig_top_saved;
 	bool mac_initialized;
 	bool stopping;
@@ -122,6 +147,21 @@ struct nnp_pon_ctx {
 	u32 orig_pon_top_68;
 	u32 orig_pon_top_6c;
 	const char *serdes_seq_tag;
+
+	/* GPON (ITU-T G.984.3) runtime state, preamble & AES port bitmap */
+	u16 gpon_omcc_port;
+	u16 omci_configured_onu_id;
+	u8 gpon_guard_bits;
+	u8 gpon_t1_bits;
+	u8 gpon_t2_bits;
+	u8 gpon_t3_pat;
+	u8 gpon_t3_sync_bytes;
+	u8 gpon_t3_oper_bytes;
+	u8 gpon_delim_len;
+	u32 gpon_delim;
+	u8 gpon_key_index;
+	u8 gpon_aes_key[16];
+	DECLARE_BITMAP(gpon_aes_ports, 4096);
 
 	/* UAPI `/dev/zte-pon` master lock & state-change sequence counter */
 	atomic_t master_open;
@@ -245,11 +285,17 @@ int nnp_pon_populate_child(struct nnp_priv *priv);
 void nnp_pon_depopulate_child(struct nnp_priv *priv);
 void nnp_pon_quiesce(struct nnp_pon_ctx *pon);
 
+bool nnp_pon_param_disable_tx(void);
+int nnp_pon_param_initial_mode(void);
+
 bool nnp_pon_serdes_hw_ready(const struct nnp_pon_ctx *pon);
 bool nnp_pon_los_detected(struct nnp_pon_ctx *pon);
 void nnp_pon_sync_carrier(struct nnp_pon_ctx *pon);
 void nnp_pon_read_ugem_tx_cnt(struct nnp_pon_ctx *pon, u32 *out_pkts);
+void nnp_pon_gpon_set_tx_enable(struct nnp_pon_ctx *pon, bool enable);
+void nnp_pon_release_xgpon_apd(struct nnp_pon_ctx *pon);
 void nnp_pon_set_tx_power(struct nnp_pon_ctx *pon, bool enable);
+void nnp_pon_stop_laser(struct nnp_pon_ctx *pon);
 void nnp_pon_hw_apply_credentials(struct nnp_pon_ctx *pon);
 void nnp_pon_hw_finish_datapath(struct nnp_pon_ctx *pon, u16 primary_gem,
 				 bool have_primary);
