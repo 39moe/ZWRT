@@ -144,7 +144,91 @@ void zte_oam_reset_state(struct zte_pond_ctx *ctx)
 	ctx->mcast_vid_cnt = 0;
 	/* A ResetONU belongs to the session which is over now */
 	ctx->olt_reboot_due_ms = 0;
+	ctx->olt_vendor_id[0] = '\0';
+	ctx->olt_equipment_id[0] = '\0';
+	ctx->olt_version[0] = '\0';
 	oam_ctc_reset(ctx);
+}
+
+static const char *oam_oui_vendor_tag(const uint8_t oui[3])
+{
+	static const struct {
+		uint8_t oui[3];
+		const char *tag;
+	} known[] = {
+		{ { 0x00, 0xe0, 0xfc }, "HWTC" },
+		{ { 0x00, 0x25, 0x9e }, "HWTC" },
+		{ { 0x00, 0x18, 0x82 }, "HWTC" },
+		{ { 0x48, 0x46, 0xfb }, "HWTC" },
+		{ { 0x00, 0x19, 0xc6 }, "ZTEG" },
+		{ { 0x00, 0x1e, 0x73 }, "ZTEG" },
+		{ { 0x00, 0x22, 0x93 }, "ZTEG" },
+		{ { 0x00, 0x26, 0xed }, "ZTEG" },
+		{ { 0x00, 0x0a, 0xc2 }, "FHTT" },
+		{ { 0x00, 0x19, 0xbe }, "FHTT" },
+		{ { 0x00, 0x25, 0x5e }, "FHTT" },
+		{ { 0x11, 0x11, 0x11 }, "CTC"  },
+	};
+
+	for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+		if (memcmp(oui, known[i].oui, 3U) == 0)
+			return known[i].tag;
+	}
+	return NULL;
+}
+
+/*
+ * Populate pond OLT identity fields from IEEE 802.3ah Local Information TLV
+ * (16 B: [2]=OAM version, [9..11]=OUI, [12..15]=Vendor Specific Info) and
+ * negotiated CTC OAM version so status_json / LuCI show OLT info in EPON mode.
+ */
+static void oam_update_olt_identity(struct zte_pond_ctx *ctx,
+				    const uint8_t peer_local[16])
+{
+	const uint8_t *oui = &peer_local[9];
+	uint32_t vsi = oam_be32(&peer_local[12]);
+	bool oui_nonzero = (oui[0] | oui[1] | oui[2]) != 0U;
+	bool mac_nonzero = (ctx->oam_olt_mac[0] | ctx->oam_olt_mac[1] |
+			    ctx->oam_olt_mac[2]) != 0U;
+	const uint8_t *id_oui = oui_nonzero ? oui :
+				(mac_nonzero ? ctx->oam_olt_mac : NULL);
+
+	if (id_oui) {
+		const char *tag = oam_oui_vendor_tag(id_oui);
+
+		if (tag)
+			snprintf(ctx->olt_vendor_id, sizeof(ctx->olt_vendor_id),
+				 "%s", tag);
+		else
+			snprintf(ctx->olt_vendor_id, sizeof(ctx->olt_vendor_id),
+				 "%02X%02X%02X",
+				 id_oui[0], id_oui[1], id_oui[2]);
+
+		if (vsi != 0U)
+			snprintf(ctx->olt_equipment_id,
+				 sizeof(ctx->olt_equipment_id),
+				 "OUI %02X:%02X:%02X %08X",
+				 id_oui[0], id_oui[1], id_oui[2], vsi);
+		else
+			snprintf(ctx->olt_equipment_id,
+				 sizeof(ctx->olt_equipment_id),
+				 "OUI %02X:%02X:%02X",
+				 id_oui[0], id_oui[1], id_oui[2]);
+	} else {
+		snprintf(ctx->olt_vendor_id, sizeof(ctx->olt_vendor_id),
+			 "EPON");
+		ctx->olt_equipment_id[0] = '\0';
+	}
+
+	if (ctx->oam_ctc_supported && ctx->oam_ctc_version != 0U) {
+		snprintf(ctx->olt_version, sizeof(ctx->olt_version),
+			 "CTC %u.%u",
+			 (unsigned int)(ctx->oam_ctc_version >> 4),
+			 (unsigned int)(ctx->oam_ctc_version & 0x0fU));
+	} else {
+		snprintf(ctx->olt_version, sizeof(ctx->olt_version),
+			 "OAM v%u", (unsigned int)peer_local[2]);
+	}
 }
 
 static void oam_ctc_ensure_init(struct zte_pond_ctx *ctx)
@@ -1915,6 +1999,7 @@ void zte_oam_process_frame(struct zte_pond_ctx *ctx, const uint8_t *buf, size_t 
 		ctx->oam_remote_seen = true;
 		memcpy(ctx->oam_peer_local, peer_local, 16U);
 		ctx->oam_peer_local_valid = true;
+		oam_update_olt_identity(ctx, peer_local);
 
 		/*
 		 * Step 1-2: OLT in Local Evaluating (Flags BIT(4)=0, e.g. 0x0008).
@@ -2025,6 +2110,7 @@ void zte_oam_process_frame(struct zte_pond_ctx *ctx, const uint8_t *buf, size_t 
 				ctx->oam_ctc_supported = true;
 				ctx->oam_ctc_version = ext_ver;
 				ctx->oam_discovery_complete = true;
+				oam_update_olt_identity(ctx, peer_local);
 				if (first) {
 					ctx->oam_disc_done_ms = zte_mono_ms();
 					ctx->oam_local_rev++;

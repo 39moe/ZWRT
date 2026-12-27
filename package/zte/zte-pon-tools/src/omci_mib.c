@@ -2055,6 +2055,81 @@ static size_t zwrt_marker_get(struct zte_pond_ctx *ctx, uint16_t tci,
 				body, 32U, tx, tx_cap);
 }
 
+#define HW_ONT_IMAGE_MODE_CLASS	350U
+
+/*
+ * Huawei proprietary ME 350 ("ONT image mode", instance 0), virtual Get-only.
+ * Answered only when talking to a Huawei OLT (OLT-G "HWTC") or spoofing HWTC
+ * vendor_id; omitted from MIB upload so non-Huawei OLTs never see it.
+ * Attribute layout verified from stock Huawei HG8321R MIB dump (Issue #599).
+ */
+static size_t hw_me350_get(struct zte_pond_ctx *ctx, uint16_t tci,
+			   uint8_t action, uint8_t dev_id,
+			   uint16_t class_id, uint16_t entity_id,
+			   uint16_t req_mask, uint8_t *tx, size_t tx_cap)
+{
+	static const struct {
+		uint8_t len;
+		uint8_t val[6];
+	} attrs[16] = {
+		{ 1, { 0x00 } },                         /* Att1  0x8000 */
+		{ 1, { 0x02 } },                         /* Att2  0x4000 */
+		{ 1, { 0x01 } },                         /* Att3  0x2000 */
+		{ 1, { 0x02 } },                         /* Att4  0x1000 */
+		{ 2, { 0x00, 0x00 } },                   /* Att5  0x0800 */
+		{ 4, { 0x00, 0x00, 0x02, 0x58 } },       /* Att6  0x0400 (600) */
+		{ 1, { 0x01 } },                         /* Att7  0x0200 (queried) */
+		{ 4, { 0x07, 0xea, 0x0c, 0x1b } },       /* Att8  0x0100 (date) */
+		{ 4, { 0x00, 0x00, 0x00, 0x00 } },       /* Att9  0x0080 (time) */
+		{ 2, { 0x00, 0x00 } },                   /* Att10 0x0040 */
+		{ 2, { 0x00, 0x00 } },                   /* Att11 0x0020 */
+		{ 1, { 0x00 } },                         /* Att12 0x0010 */
+		{ 2, { 0x00, 0x00 } },                   /* Att13 0x0008 */
+		{ 4, { 0x01, 0x08, 0x01, 0x08 } },       /* Att14 0x0004 */
+		{ 6, { 0x05, 0x39, 0x77, 0x05, 0x39, 0x77 } }, /* Att15 0x0002 */
+		{ 1, { 0x00 } },                         /* Att16 0x0001 */
+	};
+	uint8_t body[64];
+	size_t max_vals = (dev_id == 0x0bU) ? (sizeof(body) - 7U) : 25U;
+	size_t vlen = 0;
+	uint16_t ret_mask = 0, unexec_mask = 0;
+	uint8_t res;
+
+	memset(body, 0, sizeof(body));
+	for (uint8_t idx = 1; idx <= 16U; idx++) {
+		uint16_t bit = attr_bit(idx);
+		uint8_t alen;
+
+		if (!(req_mask & bit))
+			continue;
+		alen = attrs[idx - 1U].len;
+		if (vlen + alen > max_vals) {
+			unexec_mask |= bit;
+			continue;
+		}
+		memcpy(&body[3U + vlen], attrs[idx - 1U].val, alen);
+		vlen += alen;
+		ret_mask |= bit;
+	}
+	res = unexec_mask ? OMCI_RES_ATTR_FAILED : OMCI_RES_SUCCESS;
+	body[0] = res;
+	put_be16(&body[1], ret_mask);
+	ctx->last_tx = (struct zte_pond_last_tx){
+		true, tci, class_id, entity_id, action, res
+	};
+	if (dev_id == 0x0bU) {
+		memmove(&body[7], &body[3], vlen);
+		put_be16(&body[3], 0U);
+		put_be16(&body[5], unexec_mask);
+		return format_omci_resp(tci, action, dev_id, class_id, entity_id,
+					body, 7U + vlen, tx, tx_cap);
+	}
+	put_be16(&body[28], 0U);
+	put_be16(&body[30], unexec_mask);
+	return format_omci_resp(tci, action, dev_id, class_id, entity_id,
+				body, 32U, tx, tx_cap);
+}
+
 /* The OLT sends whole seconds, so a smaller difference says nothing */
 #define OLT_TIME_MIN_STEP_S	2
 
@@ -2612,6 +2687,15 @@ int zte_omci_handle_pdu(struct zte_pond_ctx *ctx, const uint8_t *rx,
 			*tx_len_out = zwrt_marker_get(ctx, tci, action, dev_id,
 						      class_id, entity_id,
 						      get_be16(payload), tx, tx_cap);
+			return 0;
+		}
+		if (action == OMCI_ACT_GET && class_id == HW_ONT_IMAGE_MODE_CLASS &&
+		    entity_id == 0U &&
+		    (strncasecmp(ctx->olt_vendor_id, "HWTC", 4) == 0 ||
+		     strncasecmp(ctx->cfg.vendor_id, "HWTC", 4) == 0)) {
+			*tx_len_out = hw_me350_get(ctx, tci, action, dev_id,
+						   class_id, entity_id,
+						   get_be16(payload), tx, tx_cap);
 			return 0;
 		}
 		if (!e) {
