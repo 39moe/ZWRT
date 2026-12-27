@@ -531,19 +531,22 @@ static enum bob_bin_chip bin_file_chip_family(const char *path)
 
 /*
  * Detect ZTE uncalibrated GN28L96/GN28L97 default template blobs: Page 0x83
- * APD temperature LUT (blob+0x3c0, 64 B = 32 big-endian u16 entries) is filled
- * with a constant placeholder (e.g. 0x004a repeated 32 times) instead of a
- * real factory-calibrated temperature ramp.
+ * APD temperature LUT (blob+0x3c0, 64 B = 32 big-endian 12-bit DAC entries)
+ * is filled with a constant placeholder (e.g. 0x04a repeated 32 times)
+ * instead of a real factory-calibrated temperature ramp.
+ *
+ * Real ZTE GN28L96/GN28L97 blobs pack hardware control bits in the upper
+ * nibble of the MSB byte (e.g. 0xa0 at blob+0x3ee / Page 0x83 reg 0xee:
+ * 0xa04a in templates, 0xa0f5 in calibrated ramps), so mask lut[i] with 0x0f
+ * when comparing the 32 APD DAC values for flatness.
  */
-static bool bin_file_apd_lut_is_flat(const char *path)
+static bool bin_file_page83_apd_lut_is_flat(const char *path)
 {
-	enum bob_bin_chip chip = bin_file_chip_family(path);
 	uint8_t lut[64];
+	uint16_t ref;
 	int fd;
 	ssize_t n;
 
-	if (chip != BOB_CHIP_GN28L96 && chip != BOB_CHIP_GN28L97)
-		return false;
 	fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
 		return false;
@@ -551,8 +554,11 @@ static bool bin_file_apd_lut_is_flat(const char *path)
 	close(fd);
 	if (n != (ssize_t)sizeof(lut))
 		return false;
+	ref = (uint16_t)(((uint16_t)(lut[0] & 0x0fU) << 8) | lut[1]);
 	for (size_t i = 2U; i < sizeof(lut); i += 2U) {
-		if (lut[i] != lut[0] || lut[i + 1U] != lut[1])
+		uint16_t val = (uint16_t)(((uint16_t)(lut[i] & 0x0fU) << 8) |
+					  lut[i + 1U]);
+		if (val != ref)
 			return false;
 	}
 	return true;
@@ -1815,30 +1821,6 @@ static bool find_bin_in_mounts(const struct calib_mount *mounts, size_t nmnts,
 			break;
 		}
 	}
-	/*
-	 * Some GN28L96/GN28L97 boards ship both bob_GN28L96_gpon.bin and
-	 * bob_GN28L96_epon.bin in factory MTD, but only one mode's blob was
-	 * factory-calibrated while the other is an uncalibrated default template
-	 * (flat APD LUT, e.g. constant 00 4a across Page 0x83 0xc0..0xff).
-	 * Prefer the calibrated sibling blob over an uncalibrated template.
-	 */
-	if (factory_found && bin_file_apd_lut_is_flat(factory_tgt.src_path)) {
-		for (size_t m = 0; m < nmnts; m++) {
-			char alt_path[512];
-			if (mounts[m].is_override)
-				continue;
-			if (find_bin_calib_file(mounts[m].dir, !want_epon, true, filt,
-						false, BOB_CHIP_UNKNOWN,
-						alt_path, sizeof(alt_path)) &&
-			    !bin_file_apd_lut_is_flat(alt_path)) {
-				snprintf(factory_tgt.src_path, sizeof(factory_tgt.src_path),
-					 "%s", alt_path);
-				factory_tgt.mnt_idx = (int)m;
-				factory_tgt.used_fallback = true;
-				break;
-			}
-		}
-	}
 	if (!factory_found) {
 		for (size_t m = 0; m < nmnts; m++) {
 			if (mounts[m].is_override)
@@ -1851,6 +1833,65 @@ static bool find_bin_in_mounts(const struct calib_mount *mounts, size_t nmnts,
 				factory_tgt.used_fallback = true;
 				factory_found = true;
 				break;
+			}
+		}
+	}
+	/*
+	 * Some GN28L96/GN28L97 boards ship both bob_GN28L96_gpon.bin and
+	 * bob_GN28L96_epon.bin (or a generic bobdefault_{epon,gpon}.bin) in
+	 * factory MTD, where only one blob was factory-calibrated while the
+	 * other is an uncalibrated default template (flat 12-bit Page 0x83
+	 * APD LUT across 0x3c0..0x3ff, ignoring upper control bits like 0xa0
+	 * at 0x3ee).  Prefer a calibrated GN28L96/GN28L97 blob (same mode on
+	 * another factory mount first, then sibling gpon<->epon mode).
+	 */
+	if (factory_found) {
+		enum bob_bin_chip fchip = bin_file_chip_family(factory_tgt.src_path);
+		bool maybe_l96_flat =
+			(fchip == BOB_CHIP_GN28L96 || fchip == BOB_CHIP_GN28L97 ||
+			 fchip == BOB_CHIP_UNKNOWN) &&
+			bin_file_page83_apd_lut_is_flat(factory_tgt.src_path);
+
+		if (maybe_l96_flat) {
+			bool replaced = false;
+
+			for (size_t m = 0; m < nmnts && !replaced; m++) {
+				char alt_path[512];
+				enum bob_bin_chip achip;
+				if (mounts[m].is_override || (int)m == factory_tgt.mnt_idx)
+					continue;
+				if (!find_bin_calib_file(mounts[m].dir, want_epon, true, filt,
+							 false, BOB_CHIP_UNKNOWN,
+							 alt_path, sizeof(alt_path)))
+					continue;
+				achip = bin_file_chip_family(alt_path);
+				if ((achip == BOB_CHIP_GN28L96 || achip == BOB_CHIP_GN28L97) &&
+				    !bin_file_page83_apd_lut_is_flat(alt_path)) {
+					snprintf(factory_tgt.src_path, sizeof(factory_tgt.src_path),
+						 "%s", alt_path);
+					factory_tgt.mnt_idx = (int)m;
+					factory_tgt.used_fallback = false;
+					replaced = true;
+				}
+			}
+			for (size_t m = 0; m < nmnts && !replaced; m++) {
+				char alt_path[512];
+				enum bob_bin_chip achip;
+				if (mounts[m].is_override)
+					continue;
+				if (!find_bin_calib_file(mounts[m].dir, !want_epon, true, filt,
+							 false, BOB_CHIP_UNKNOWN,
+							 alt_path, sizeof(alt_path)))
+					continue;
+				achip = bin_file_chip_family(alt_path);
+				if ((achip == BOB_CHIP_GN28L96 || achip == BOB_CHIP_GN28L97) &&
+				    !bin_file_page83_apd_lut_is_flat(alt_path)) {
+					snprintf(factory_tgt.src_path, sizeof(factory_tgt.src_path),
+						 "%s", alt_path);
+					factory_tgt.mnt_idx = (int)m;
+					factory_tgt.used_fallback = true;
+					replaced = true;
+				}
 			}
 		}
 	}

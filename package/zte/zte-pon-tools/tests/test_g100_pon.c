@@ -255,10 +255,196 @@ static void test_bug_g100_pon_02_gn28l96_eeprom(void)
 	(void)rmdir(root);
 }
 
+static uint32_t test_crc32_le(const uint8_t *buf, size_t len)
+{
+	uint32_t crc = 0xffffffffU;
+
+	for (size_t i = 0; i < len; i++) {
+		crc ^= (uint32_t)buf[i];
+		for (int b = 0; b < 8; b++)
+			crc = (crc >> 1) ^ ((crc & 1U) ? 0xedb88320U : 0U);
+	}
+	return ~crc;
+}
+
+static void write_bosa_blob(const char *path, const char *pn7, bool flat_lut,
+			    uint16_t base_dac, bool set_ee_a0, bool add_crc)
+{
+	uint8_t buf[1028];
+	FILE *fp;
+
+	memset(buf, 0, sizeof(buf));
+	if (pn7 && *pn7)
+		memcpy(buf + 0x28, pn7, strlen(pn7) <= 7U ? strlen(pn7) : 7U);
+	for (size_t idx = 0; idx < 32U; idx++) {
+		uint16_t v = flat_lut ? base_dac : (uint16_t)(base_dac + idx);
+		uint8_t hi = (uint8_t)((v >> 8) & 0x0fU);
+		if (set_ee_a0 && idx == 23U)
+			hi |= 0xa0U;
+		buf[0x3c0U + idx * 2U] = hi;
+		buf[0x3c0U + idx * 2U + 1U] = (uint8_t)(v & 0xffU);
+	}
+	if (add_crc) {
+		uint32_t crc = test_crc32_le(buf, 1024U);
+		buf[1024] = (uint8_t)(crc & 0xffU);
+		buf[1025] = (uint8_t)((crc >> 8) & 0xffU);
+		buf[1026] = (uint8_t)((crc >> 16) & 0xffU);
+		buf[1027] = (uint8_t)((crc >> 24) & 0xffU);
+	}
+	fp = fopen(path, "wb");
+	assert(fp != NULL);
+	assert(fwrite(buf, 1, add_crc ? 1028U : 1024U, fp) == (add_crc ? 1028U : 1024U));
+	fclose(fp);
+}
+
+static void write_pon_mode_uci(const char *root, const char *mode)
+{
+	char path[300];
+	FILE *fp;
+
+	snprintf(path, sizeof(path), "%s/etc/config/pon", root);
+	fp = fopen(path, "w");
+	assert(fp != NULL);
+	fprintf(fp, "config pon 'main'\n\toption mode '%s'\n", mode);
+	fclose(fp);
+}
+
+static void test_gn28l96_flat_apd_lut_fallback(void)
+{
+	char tmpl[] = "/tmp/zte-flat-lut-XXXXXX";
+	char *root = mkdtemp(tmpl);
+	char dir_etc[256], dir_cfg[256], dir_var[256], dir_run[256], dir_lock[256];
+	char dir_m0[256], dir_m1[256], dir_ovr[256];
+	char st_path[300], uci_path[300], p_a[320], p_b[320], p_c[320], p_d[320];
+	char state_buf[2048];
+	char *argv_cal[] = { "zte-pon-calibrate", "--bus", "0", NULL };
+
+	assert(root != NULL);
+	snprintf(dir_etc, sizeof(dir_etc), "%s/etc", root);
+	snprintf(dir_cfg, sizeof(dir_cfg), "%s/etc/config", root);
+	snprintf(dir_var, sizeof(dir_var), "%s/var", root);
+	snprintf(dir_run, sizeof(dir_run), "%s/var/run", root);
+	snprintf(dir_lock, sizeof(dir_lock), "%s/var/lock", root);
+	snprintf(dir_m0, sizeof(dir_m0), "%s/m0", root);
+	snprintf(dir_m1, sizeof(dir_m1), "%s/m1", root);
+	snprintf(dir_ovr, sizeof(dir_ovr), "%s/ovr", root);
+	assert(mkdir(dir_etc, 0755) == 0);
+	assert(mkdir(dir_cfg, 0755) == 0);
+	assert(mkdir(dir_var, 0755) == 0);
+	assert(mkdir(dir_run, 0755) == 0);
+	assert(mkdir(dir_lock, 0755) == 0);
+	assert(mkdir(dir_m0, 0755) == 0);
+	assert(mkdir(dir_m1, 0755) == 0);
+	assert(mkdir(dir_ovr, 0755) == 0);
+
+	assert(setenv("ZTE_CORE_MOCK_ROOT", root, 1) == 0);
+	assert(setenv("ZTE_CALIB_MOCK_DIR", dir_m0, 1) == 0);
+	unsetenv("ZTE_CALIB_MOCK_PARAM_DIR");
+	unsetenv("ZTE_CALIB_OVERRIDE_DIR");
+	zc_pon_calib_set_i2c_mock(NULL, NULL);
+	snprintf(st_path, sizeof(st_path), "%s%s", root, ZTE_PON_CALIB_STATE);
+	snprintf(uci_path, sizeof(uci_path), "%s/etc/config/pon", root);
+
+	/*
+	 * Case 1: Real ZTE GN28L97 flat template (0x004a x31 + 0xa04a at 0x3ee)
+	 * in bob_GN28L96_epon.bin + calibrated ramp (with 0xa0f5 at 0x3ee) in
+	 * bob_GN28L96_gpon.bin -> 10gepon_asym must fall back to gpon.bin.
+	 */
+	write_pon_mode_uci(root, "10gepon_asym");
+	snprintf(p_a, sizeof(p_a), "%s/bob_GN28L96_epon.bin", dir_m0);
+	snprintf(p_b, sizeof(p_b), "%s/bob_GN28L96_gpon.bin", dir_m0);
+	write_bosa_blob(p_a, "GN28L97", true, 0x004aU, true, true);
+	write_bosa_blob(p_b, "GN28L97", false, 0x00ddU, true, true);
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "calib_requested_mode=epon\n") != NULL);
+	assert(strstr(state_buf, "bob_GN28L96_gpon.bin") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=1\n") != NULL);
+
+	/* Case 2: Requesting xgpon picks calibrated gpon.bin directly (no fallback). */
+	write_pon_mode_uci(root, "xgpon");
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "calib_requested_mode=gpon\n") != NULL);
+	assert(strstr(state_buf, "bob_GN28L96_gpon.bin") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=0\n") != NULL);
+	(void)unlink(p_a);
+
+	/*
+	 * Case 3: Generic bobdefault_epon.bin with empty A0h+0x28 PN and flat
+	 * 0x004a/0xa04a LUT + calibrated bob_GN28L96_gpon.bin -> falls back.
+	 */
+	write_pon_mode_uci(root, "10gepon_asym");
+	snprintf(p_a, sizeof(p_a), "%s/bobdefault_epon.bin", dir_m0);
+	write_bosa_blob(p_a, "", true, 0x004aU, true, false);
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "bob_GN28L96_gpon.bin") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=1\n") != NULL);
+
+	/*
+	 * Case 4: Cross-mount same-mode preference: m0 has flat bobdefault_epon.bin,
+	 * m1 has calibrated bob_GN28L96_epon.bin -> prefer m1 same-mode (fallback=0).
+	 */
+	snprintf(p_c, sizeof(p_c), "%s/bob_GN28L96_epon.bin", dir_m1);
+	write_bosa_blob(p_c, "GN28L97", false, 0x0120U, true, true);
+	assert(setenv("ZTE_CALIB_MOCK_PARAM_DIR", dir_m1, 1) == 0);
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "calib_part=mock1\n") != NULL);
+	assert(strstr(state_buf, "bob_GN28L96_epon.bin") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=0\n") != NULL);
+	unsetenv("ZTE_CALIB_MOCK_PARAM_DIR");
+	(void)unlink(p_c);
+
+	/* Case 5: Explicit /etc/zte-pon/bob/ override preserved even if flat. */
+	snprintf(p_d, sizeof(p_d), "%s/bob_GN28L96_epon.bin", dir_ovr);
+	write_bosa_blob(p_d, "GN28L97", true, 0x004aU, true, true);
+	assert(setenv("ZTE_CALIB_OVERRIDE_DIR", dir_ovr, 1) == 0);
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "calib_part=override\n") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=0\n") != NULL);
+	unsetenv("ZTE_CALIB_OVERRIDE_DIR");
+	(void)unlink(p_d);
+	(void)unlink(p_a);
+	(void)unlink(p_b);
+
+	/*
+	 * Case 6: GN28L95 safety: real OEM GN28L95 blobs have constant 0x2000 at
+	 * 0x3c0..0x3ff; flat check must NOT apply to GN28L95.
+	 */
+	snprintf(p_a, sizeof(p_a), "%s/bob_GN28L95_epon.bin", dir_m0);
+	snprintf(p_b, sizeof(p_b), "%s/bob_GN28L95_gpon.bin", dir_m0);
+	write_bosa_blob(p_a, "GN28L95", true, 0x0000U, false, true);
+	write_bosa_blob(p_b, "GN28L95", false, 0x0100U, false, true);
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "bob_GN28L95_epon.bin") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=0\n") != NULL);
+
+	unsetenv("ZTE_CALIB_MOCK_DIR");
+	unsetenv("ZTE_CORE_MOCK_ROOT");
+	(void)unlink(p_a);
+	(void)unlink(p_b);
+	(void)unlink(st_path);
+	(void)unlink(uci_path);
+	(void)rmdir(dir_ovr);
+	(void)rmdir(dir_m1);
+	(void)rmdir(dir_m0);
+	(void)rmdir(dir_lock);
+	(void)rmdir(dir_run);
+	(void)rmdir(dir_var);
+	(void)rmdir(dir_cfg);
+	(void)rmdir(dir_etc);
+	(void)rmdir(root);
+}
+
 int main(void)
 {
 	test_bug_g100_pon_01_paramtag();
 	test_bug_g100_pon_02_gn28l96_eeprom();
+	test_gn28l96_flat_apd_lut_fallback();
 	printf("test_g100_pon: ALL PASS\n");
 	return 0;
 }
