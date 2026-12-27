@@ -12,7 +12,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 ---
 --- a/agg-rx.c
 +++ b/agg-rx.c
-@@ -4,6 +4,20 @@
+@@ -4,12 +4,83 @@
   */
  #include "mt76.h"
  
@@ -33,10 +33,11 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  static unsigned long mt76_aggr_tid_to_timeo(u8 tidno)
  {
  	/* Currently voice traffic (AC_VO) always runs without aggregation,
-@@ -12,6 +26,63 @@
+ 	 * no special handling is needed. AC_BE/AC_BK use tids 0-3. Just check
+ 	 * for non AC_BK/AC_BE and set smaller timeout for it. */
  	return HZ / (tidno >= 4 ? 25 : 10);
- }
- 
++}
++
 +static unsigned long mt76_aggr_timeo(struct mt76_rx_tid *tid)
 +{
 +	unsigned long t;
@@ -92,11 +93,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +
 +	hdr = mt76_skb_get_hdr(skb);
 +	return ieee80211_is_frag(hdr);
-+}
-+
+ }
+ 
  static void
- mt76_rx_aggr_pn_check(struct sk_buff *skb)
- {
 @@ -88,9 +159,10 @@
  		status = (struct mt76_rx_status *)skb->cb;
  		if (!time_after32(jiffies,
@@ -118,7 +117,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	mt76_rx_complete(dev, &frames, NULL);
  
  	rcu_read_unlock();
-@@ -143,10 +215,26 @@
+@@ -143,9 +215,25 @@
  
  	status->qos_ctl = tidno = le16_to_cpu(bar->control) >> 12;
  	seqno = IEEE80211_SEQ_TO_SN(le16_to_cpu(bar->start_seq_num));
@@ -129,7 +128,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	tid = rcu_dereference(wcid->aggr[tidno]);
  	if (!tid)
  		return;
- 
++
 +#ifdef CONFIG_NET_MEDIATEK_SOC_WED
 +	if (mt76_wed_is_direct_wfdma(&tid->dev->mmio.wed)) {
 +		struct mtk_wed_rx_ba_args ba_bar = {
@@ -142,10 +141,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		mtk_wed_device_rx_ba_cmd(&tid->dev->mmio.wed, &ba_bar);
 +	}
 +#endif
-+
+ 
  	spin_lock_bh(&tid->lock);
  	if (!tid->stopped) {
- 		mt76_rx_aggr_release_frames(tid, frames, seqno);
 @@ -161,7 +249,7 @@
  	struct mt76_wcid *wcid = status->wcid;
  	struct ieee80211_sta *sta;
@@ -174,8 +172,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	tid = rcu_dereference(wcid->aggr[tidno]);
  	if (!tid)
 -		return;
+-
 +		goto nonba_dedup;
- 
++
 +	wcid->rx_nonba_valid &= ~BIT(tidno);
  	status->flag |= RX_FLAG_DUP_VALIDATED;
  	spin_lock_bh(&tid->lock);
@@ -185,11 +184,17 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	seqno = status->seqno;
  	size = tid->size;
 -	sn_less = ieee80211_sn_less(seqno, head);
-+	frag = mt76_rx_skb_is_frag(skb);
- 
+-
 -	if (!tid->started) {
 -		if (sn_less)
 -			goto out;
+-
+-		tid->started = true;
+-	}
+-
+-	if (sn_less) {
++	frag = mt76_rx_skb_is_frag(skb);
++
 +	/* (c)/(g) multipath / reflected duplicates: per-(STA,TID) SN bitmap,
 +	 * independent of the Retry bit and mac80211 last_seq_ctrl.
 +	 * Split A-MSDU non-first subframes share the head MPDU seqno, so only
@@ -197,12 +202,12 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	 */
 +	if (!frag && (!status->amsdu || status->first_amsdu) &&
 +	    mt76_rx_sn_seen(tid, seqno)) {
-+		__skb_unlink(skb, frames);
-+		dev_kfree_skb(skb);
+ 		__skb_unlink(skb, frames);
+ 		dev_kfree_skb(skb);
 +		tid->dev->reo_stats.dup_drop_bitmap++;
-+		goto out;
+ 		goto out;
 +	}
- 
++
 +	/* (a)/(h) lazy start: first frame after ADDBA or HW<->SW owner
 +	 * switch resyncs the window head instead of buffering/dropping
 +	 * against a stale SSN.
@@ -219,11 +224,11 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +			tid->head = head = seqno;
 +			tid->dev->reo_stats.lazy_resync++;
 +		}
- 		tid->started = true;
- 	}
- 
++		tid->started = true;
++	}
++
 +	sn_less = ieee80211_sn_less(seqno, head);
- 	if (sn_less) {
++	if (sn_less) {
 +		/* (b)/(d)/(f) late frame behind an advanced window (or VIP
 +		 * ARP/EAPOL / non-AMPDU): deliver once (bitmap-deduplicated)
 +		 * instead of dropping.
@@ -238,12 +243,12 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +			tid->dev->reo_stats.late_insert++;
 +			goto out;
 +		}
- 		__skb_unlink(skb, frames);
- 		dev_kfree_skb(skb);
++		__skb_unlink(skb, frames);
++		dev_kfree_skb(skb);
 +		tid->dev->reo_stats.stale_drop++;
- 		goto out;
- 	}
- 
++		goto out;
++	}
++
 +	if (!frag && (!status->amsdu || status->last_amsdu))
 +		mt76_rx_sn_mark(tid, seqno);
 +
@@ -261,8 +266,8 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		}
 +		__skb_queue_tail(frames, skb);
 +		head = seqno;
-+	}
-+
+ 	}
+ 
  	if (seqno == head) {
  		mt76_rx_aggr_pn_check(skb);
 -		tid->head = ieee80211_sn_inc(head);
@@ -431,12 +436,26 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	struct mt76_txwi_cache *t;
  	struct sk_buff *iter;
  	dma_addr_t addr;
-@@ -687,8 +688,12 @@
+@@ -687,8 +688,26 @@
  	if (test_bit(MT76_RESET, &phy->state))
  		goto free_skb;
  
 +	if (mt76_tx_wcid_over_soft_cap(dev, qid, skb, wcid))
 +		return -EAGAIN;
++
++	/*
++	 * V1-3: Backpressure regular data before DMA map & txwi allocation
++	 * when CPU DMAD reaches the 111/127 watermark, reserving the final
++	 * 16 slots for mgmt / EAPOL / VO priority control frames.
++	 */
++	if (mt76_queue_is_wed_tx_direct(q)) {
++		int ring = FIELD_GET(MT_QFLAG_WED_RING, q->flags);
++		bool prio = (qid >= MT_TXQ_PSD || qid == MT_TXQ_VO ||
++			     mt76_skb_is_control_vip(skb));
++
++		if (!prio && !mtk_wed_device_direct_tx_has_space(q->wed, ring))
++			return -EAGAIN;
++	}
 +
  	/* TODO: Take into account unlinear skbs */
 -	if (mt76_npu_device_active(dev) && skb_linearize(skb))
@@ -445,7 +464,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		goto free_skb;
  
  	t = mt76_get_txwi(dev);
-@@ -697,6 +702,9 @@
+@@ -697,6 +716,9 @@
  
  	t->phy_idx = phy->band_idx;
  	t->qid = qid;
@@ -455,7 +474,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	txwi = mt76_get_txwi_ptr(dev, t);
  
  	skb->prev = skb->next = NULL;
-@@ -704,6 +712,7 @@
+@@ -704,6 +726,7 @@
  		mt76_insert_hdr_pad(skb);
  
  	len = skb_headlen(skb);
@@ -463,29 +482,31 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	addr = dma_map_single(dev->dma_dev, skb->data, len, DMA_TO_DEVICE);
  	if (unlikely(dma_mapping_error(dev->dma_dev, addr)))
  		goto free;
-@@ -727,7 +736,14 @@
+@@ -727,7 +750,8 @@
  	}
  	tx_info.nbuf = n;
  
 -	if (q->queued + (tx_info.nbuf + 1) / 2 >= q->ndesc - 1) {
-+	if (mt76_queue_is_wed_tx_direct(q)) {
-+		int ring = FIELD_GET(MT_QFLAG_WED_RING, q->flags);
-+
-+		if (!mtk_wed_device_direct_tx_has_space(q->wed, ring)) {
-+			ret = -ENOMEM;
-+			goto unmap;
-+		}
-+	} else if (q->queued + (tx_info.nbuf + 1) / 2 >= q->ndesc - 1) {
++	if (!mt76_queue_is_wed_tx_direct(q) &&
++	    q->queued + (tx_info.nbuf + 1) / 2 >= q->ndesc - 1) {
  		ret = -ENOMEM;
  		goto unmap;
  	}
-@@ -740,6 +756,34 @@
+@@ -739,6 +763,81 @@
+ 				   DMA_TO_DEVICE);
  	if (ret < 0)
  		goto unmap;
- 
++
 +	if (mt76_queue_is_wed_tx_direct(q)) {
 +		int ring = FIELD_GET(MT_QFLAG_WED_RING, q->flags);
-+		u32 sd_len1 = min_t(u32, orig_len, tx_info.buf[1].len);
++		/*
++		 * Connac2/3 Cut-Through TX requires SD_LEN1 = tx_info.buf[1].len
++		 * (MT_CT_PARSE_LEN = 72) even when orig_len < 72 (e.g. 26B Deauth,
++		 * 42B ARP, 54B TCP SYN/ACK, 64B ICMP), matching mt76_dma_add_buf().
++		 * Truncating SD_LEN1 to orig_len desyncs PSE/WA by (72 - orig_len)
++		 * bytes and triggers WA reason:3 drops + SER_PSE_ERR (0x100).
++		 */
++		u32 sd_len1 = (tx_info.nbuf > 1) ? tx_info.buf[1].len : 0U;
 +
 +		/* tx_prepare_skb already bound t->skb to the token and cleared
 +		 * tx_info.skb; overwriting it with NULL here loses the skb, so
@@ -505,16 +526,55 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		t->skb = NULL;
 +		for (n--; n > 0; n--)
 +			dma_unmap_single(dev->dma_dev, tx_info.buf[n].addr,
-+					 tx_info.buf[n].len, DMA_TO_DEVICE);
++					 (n == 1) ? orig_len : tx_info.buf[n].len,
++					 DMA_TO_DEVICE);
 +		mt76_put_txwi(dev, t);
-+		__mt76_tx_complete_skb(dev, wcid ? wcid->idx : 0, skb, NULL);
-+		return ret;
-+	}
++		/*
++		 * V1-3: Never call __mt76_tx_complete_skb() here (non_aql_packets
++		 * and tx_inflight are only incremented after tx_queue_skb returns
++		 * >= 0), remove any pending pktid IDR slot so wcid->status never
++		 * stalls/UAFs, free via ieee80211_tx_status_ext(), and never
++		 * return -EAGAIN after freeing skb.
++		 */
++		{
++			struct mt76_tx_cb *cb = mt76_tx_skb_cb(skb);
++			struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
++			size_t start = offsetofend(typeof(info->status), rates);
++			size_t end = offsetof(typeof(info->status), status_driver_data);
 +
++			if (cb->pktid >= MT_PACKET_ID_FIRST) {
++				struct mt76_wcid *swcid = NULL;
++
++				spin_lock_bh(&dev->status_lock);
++				if (cb->wcid < ARRAY_SIZE(dev->wcid))
++					swcid = rcu_dereference_protected(
++						dev->wcid[cb->wcid],
++						lockdep_is_held(&dev->status_lock));
++				if (!swcid)
++					swcid = wcid;
++				if (swcid &&
++				    idr_find(&swcid->pktid, cb->pktid) == skb) {
++					idr_remove(&swcid->pktid, cb->pktid);
++					if (idr_is_empty(&swcid->pktid))
++						list_del_init(&swcid->list);
++				}
++				spin_unlock_bh(&dev->status_lock);
++			}
++			cb->pktid = 0;
++			cb->flags = 0;
++			memset((u8 *)&info->status + start, 0, end - start);
++		}
++		status.skb = skb;
++		hw = mt76_tx_status_get_hw(dev, skb);
++		spin_lock_bh(&dev->rx_lock);
++		ieee80211_tx_status_ext(hw, &status);
++		spin_unlock_bh(&dev->rx_lock);
++		return (ret == -EAGAIN) ? -ENOSPC : ret;
++	}
+ 
  	if (mt76_npu_device_active(dev))
  		return mt76_npu_dma_add_buf(phy, q, skb, &tx_info.buf[1], txwi);
- 
-@@ -872,8 +916,11 @@
+@@ -872,8 +971,11 @@
  	if (ret)
  		return ret;
  
@@ -526,7 +586,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		    mt76_queue_is_wed_tx_free(q))
  			return 0;
  	}
-@@ -892,7 +939,7 @@
+@@ -892,7 +994,7 @@
  	void *buf;
  	bool more;
  
@@ -535,19 +595,19 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		return;
  
  	if (mt76_queue_is_npu(q)) {
-@@ -938,6 +985,11 @@
+@@ -937,6 +1039,11 @@
+ 
  	if (!q->ndesc)
  		return;
- 
++
 +	if (mt76_queue_is_wed_rx_direct(q)) {
 +		mt76_wed_dma_setup(dev, q, true);
 +		return;
 +	}
-+
+ 
  	if (!mt76_queue_is_wed_rro_ind(q) &&
  	    !mt76_queue_is_wed_rro_rxdmad_c(q) && !mt76_queue_is_npu(q)) {
- 		int i;
-@@ -1168,6 +1220,10 @@
+@@ -1168,6 +1275,10 @@
  	mt76_for_each_q_rx(dev, i) {
  		if (mt76_queue_is_wed_rro(&dev->q_rx[i]))
  			continue;
@@ -558,7 +618,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  		mt76_dma_rx_queue_init(dev, i, poll);
  	}
-@@ -1226,6 +1282,8 @@
+@@ -1226,6 +1337,8 @@
  		page_pool_destroy(q->page_pool);
  	}
  
@@ -574,10 +634,11 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  {
  	struct mt76_rx_status *status = (struct mt76_rx_status *)skb->cb;
 -	struct sk_buff *head = phy->rx_amsdu[q].head;
+-
+-	if (head &&
 +	struct mt76_rx_status *hstat = phy->rx_amsdu[q].head ?
 +		(struct mt76_rx_status *)phy->rx_amsdu[q].head->cb : NULL;
- 
--	if (head &&
++
 +	if (hstat && status->no_grp4 &&
 +	    status->amsdu && !status->first_amsdu) {
 +		if (hstat->wcid == status->wcid &&
@@ -723,7 +784,15 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		else
 --- a/mt76.h
 +++ b/mt76.h
-@@ -456,6 +456,9 @@
+@@ -386,6 +386,7 @@
+ 	MT_WCID_FLAG_HDR_TRANS,
+ 	MT_WCID_FLAG_TDLS_PEER,
+ 	MT_WCID_FLAG_TX_HOLD,
++	MT_WCID_FLAG_SW_CRYPTO,
+ };
+ 
+ #define MT76_N_WCIDS 1088
+@@ -456,6 +457,9 @@
  	struct mt76_rx_group_pn *rx_group_pn;
  	u16 cipher;
  	u16 tx_inflight_limit;
@@ -733,7 +802,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  	u32 tx_info;
  	bool sw_iv;
-@@ -505,6 +508,7 @@
+@@ -505,6 +509,7 @@
  
  	u8 qid;
  	u8 phy_idx;
@@ -741,7 +810,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  };
  
  struct mt76_rx_tid {
-@@ -523,6 +527,16 @@
+@@ -523,6 +528,16 @@
  	u8 num;
  
  	u8 started:1, stopped:1, timer_pending:1;
@@ -758,7 +827,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  	struct sk_buff *reorder_buf[];
  };
-@@ -816,6 +830,9 @@
+@@ -816,6 +831,9 @@
  	u8 phy_idx:2;
  	u8 aggr:1;
  	u8 no_flow_learn:1;
@@ -768,7 +837,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	u8 qos_ctl;
  	u16 seqno;
  
-@@ -1070,6 +1087,23 @@
+@@ -1070,6 +1088,23 @@
  	spinlock_t rx_lock;
  	struct napi_struct napi[__MT_RXQ_MAX];
  	struct sk_buff_head rx_skb[__MT_RXQ_MAX];
@@ -792,7 +861,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	struct tasklet_struct irq_tasklet;
  
  	struct list_head txwi_cache;
-@@ -1091,6 +1125,14 @@
+@@ -1091,6 +1126,14 @@
  	u16 token_count;
  	u16 token_start;
  	u16 token_size;
@@ -807,7 +876,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  	spinlock_t rx_token_lock;
  	struct idr rx_token;
-@@ -1363,11 +1405,10 @@
+@@ -1363,11 +1406,10 @@
  			  void *type_data);
  #ifdef CONFIG_NET_MEDIATEK_SOC_WED
  u32 mt76_wed_init_rx_buf(struct mtk_wed_device *wed, int size);
@@ -821,10 +890,11 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  #else
  static inline u32 mt76_wed_init_rx_buf(struct mtk_wed_device *wed, int size)
  {
-@@ -1384,6 +1425,15 @@
+@@ -1383,6 +1425,15 @@
+ 				     bool reset)
  {
  	return 0;
- }
++}
 +
 +static inline void mt76_wed_punt_init(struct mt76_dev *dev,
 +				      struct mtk_wed_device *wed)
@@ -833,11 +903,10 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +
 +static inline void mt76_wed_punt_cleanup(struct mt76_dev *dev)
 +{
-+}
+ }
  #endif /* CONFIG_NET_MEDIATEK_SOC_WED */
  
- #define mt76xx_chip(dev) mt76_chip(&((dev)->mt76))
-@@ -1710,6 +1760,8 @@
+@@ -1710,6 +1761,8 @@
  int mt76_rx_aggr_start(struct mt76_dev *dev, struct mt76_wcid *wcid, u8 tid,
  		       u16 ssn, u16 size);
  void mt76_rx_aggr_stop(struct mt76_dev *dev, struct mt76_wcid *wcid, u8 tid);
@@ -846,7 +915,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  static inline bool
  mt76_key_has_rx_pn(struct ieee80211_key_conf *key)
-@@ -2244,6 +2296,229 @@
+@@ -2244,6 +2297,263 @@
  	       FIELD_GET(MT_QFLAG_WED_TYPE, q->flags) == MT76_WED_Q_RX;
  }
  
@@ -959,6 +1028,26 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +#define MTK_WED_MSG_STA_SET_PLCR	0x57504c43 /* "WPLC" */
 +#define MTK_WED_MSG_STA_FDB_TOUCH	0x57464442 /* "WFDB" */
 +#define MTK_WED_MSG_WIRED_PRESSURE	0x57505253 /* "WPRS" */
++#define MTK_WED_MSG_STA_META		0x57535441 /* "WSTA" */
++
++#define MT76_WED_STA_FLAG_PS		BIT(0)
++#define MT76_WED_STA_FLAG_TWT		BIT(1)
++#define MT76_WED_STA_FLAG_WEAK_LINK	BIT(2)
++#define MT76_WED_STA_FLAG_LINK_UPDATE	BIT(7) /* Update rssi/link_flags only */
++
++struct mt76_wed_sta_meta_msg {
++	u16 wcid;
++	u16 bss_vid12;
++	u8  band_idx;
++	u8  bss_idx;
++	u8  ap_isolation;
++	u8  bridge_punt_cpu;
++	u8  is_4addr;
++	u8  sw_crypto;
++	s8  rssi;
++	u8  link_flags;
++	int vap_ifindex;
++};
 +
 +struct mt76_wed_sta_plcr_msg {
 +	u16 wcid;
@@ -979,8 +1068,22 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	u8  tx_pause;
 +	u8  rx_pause;
 +	u8  pressure_level;
-+	u8  pad0;
++	u8  tok_pressure;
 +};
++
++static inline int mt76_wed_sta_meta_update(struct mtk_wed_device *wed,
++					   const struct mt76_wed_sta_meta_msg *msg)
++{
++#ifdef CONFIG_NET_MEDIATEK_SOC_WED
++	if (!wed || !msg || !mtk_wed_device_active(wed) || !wed->ops ||
++	    !wed->ops->msg_update)
++		return -EOPNOTSUPP;
++	return wed->ops->msg_update(wed, MTK_WED_MSG_STA_META,
++				    (void *)msg, sizeof(*msg));
++#else
++	return -EOPNOTSUPP;
++#endif
++}
 +
 +static inline int mt76_wed_sta_set_plcr(struct mt76_dev *dev, u16 wcid,
 +					u32 kbps, u16 burst_ms)
@@ -1076,7 +1179,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  static inline bool mt76_queue_is_emi(struct mt76_queue *q)
  {
  	return q->flags & MT_QFLAG_EMI_EN;
-@@ -2423,4 +2698,203 @@
+@@ -2423,4 +2733,203 @@
  	return ctx->phy;
  }
  
@@ -1487,7 +1590,11 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  		if (unlikely(n_frames < 0))
  			return n_frames;
-@@ -811,7 +871,8 @@
+@@ -808,10 +868,12 @@
+ 	struct ieee80211_sta *sta;
+ 	struct mt76_queue *q;
+ 	struct sk_buff *skb;
++	u8 wed_full_mask = 0;
  	int ret = 0;
  
  	spin_lock(&head->lock);
@@ -1497,7 +1604,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		struct ieee80211_hdr *hdr = (struct ieee80211_hdr *)skb->data;
  		struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
  		int qid = skb_get_queue_mapping(skb);
-@@ -836,8 +897,7 @@
+@@ -836,8 +898,7 @@
  		 */
  		if (qid == MT_TXQ_PSD && (wcid->sta || wcid->nan_dw) &&
  		    info->control.vif &&
@@ -1507,15 +1614,28 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		    head != &wcid->tx_offchannel)
  			qid = skb_get_queue_mapping(skb);
  
-@@ -846,17 +906,38 @@
+@@ -846,17 +907,51 @@
  			ret = -1;
  			break;
  		}
 +		if (qid != MT_TXQ_PSD && qid != MT_TXQ_VO &&
-+		    mt76_tx_wcid_is_throttled(dev, wcid) &&
 +		    !mt76_skb_is_control_vip(skb)) {
-+			skb = skb_peek_next(skb, head);
-+			continue;
++			if (mt76_tx_wcid_is_throttled(dev, wcid)) {
++				skb = skb_peek_next(skb, head);
++				continue;
++			}
++			if (mt76_queue_is_wed_tx_direct(q)) {
++				int ring = FIELD_GET(MT_QFLAG_WED_RING, q->flags);
++				u8 rbit = (ring >= 0 && ring < 8) ? BIT(ring) : 0;
++
++				if ((wed_full_mask & rbit) ||
++				    !mtk_wed_device_direct_tx_has_space(
++					    q->wed, ring)) {
++					wed_full_mask |= rbit;
++					skb = skb_peek_next(skb, head);
++					continue;
++				}
++			}
 +		}
  
  		__skb_unlink(skb, head);
@@ -1547,7 +1667,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	}
  	spin_unlock(&head->lock);
  
-@@ -1170,7 +1251,12 @@
+@@ -1170,7 +1265,12 @@
  			  dev->token_start + dev->token_size,
  			  GFP_ATOMIC);
  	if (token >= dev->token_start) {
@@ -1560,7 +1680,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  		if ((*ptxwi)->qid == MT_TXQ_PSD) {
  			struct mt76_phy *mphy = mt76_dev_phy(dev, (*ptxwi)->phy_idx);
-@@ -1211,16 +1297,171 @@
+@@ -1211,16 +1311,171 @@
  }
  EXPORT_SYMBOL_GPL(mt76_rx_token_consume);
  
@@ -1732,7 +1852,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  		if (txwi->qid == MT_TXQ_PSD) {
  			struct mt76_phy *mphy = mt76_dev_phy(dev, txwi->phy_idx);
-@@ -1242,6 +1483,21 @@
+@@ -1242,6 +1497,21 @@
  
  	spin_unlock_bh(&dev->token_lock);
  
@@ -1838,12 +1958,38 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		ret = mtk_wed_device_rx_ring_setup(q->wed, ring, q->regs,
  						   reset);
  		if (!ret)
-@@ -183,6 +194,111 @@
+@@ -183,6 +194,159 @@
  	return ret;
  }
  EXPORT_SYMBOL_GPL(mt76_wed_dma_setup);
 +
-+#define MT76_WED_MSG_DIRECT_RX_PUNT_CB	0x57525850 /* "WRXP" */
++#define MT76_WED_MSG_DIRECT_RX_PUNT_CB		0x57525850 /* "WRXP" */
++#define MT76_WED_MSG_DIRECT_BA_DOWNGRADE_CB	0x57424144 /* "WBAD" */
++#define MT76_WED_MSG_DIRECT_TX_WAKE_CB		0x57545857 /* "WTXW" */
++
++static void mt76_wed_ba_downgrade_cb(struct mtk_wed_device *wed,
++				     u16 wcid_idx, u8 tid)
++{
++	struct mt76_dev *dev = mt76_wed_to_dev(wed);
++	struct mt76_wcid *wcid;
++
++	if (!dev || wcid_idx == 0 || wcid_idx >= MT76_N_WCIDS ||
++	    tid >= IEEE80211_NUM_TIDS)
++		return;
++	rcu_read_lock();
++	wcid = rcu_dereference(dev->wcid[wcid_idx]);
++	if (wcid && wcid->sta)
++		mt76_rx_aggr_set_owner(dev, wcid, tid, false);
++	rcu_read_unlock();
++}
++
++static void mt76_wed_tx_wake_cb(struct mtk_wed_device *wed)
++{
++	struct mt76_dev *dev = mt76_wed_to_dev(wed);
++
++	if (dev)
++		mt76_worker_schedule(&dev->tx_worker);
++}
 +
 +static int mt76_wed_punt_napi_poll(struct napi_struct *napi, int budget)
 +{
@@ -1909,6 +2055,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +{
 +	void (*cb)(struct mtk_wed_device *wed, u8 band_idx,
 +		   struct sk_buff *skb) = mt76_wed_rx_punt_cb;
++	void (*ba_cb)(struct mtk_wed_device *wed, u16 wcid,
++		      u8 tid) = mt76_wed_ba_downgrade_cb;
++	void (*tx_wake_cb)(struct mtk_wed_device *wed) = mt76_wed_tx_wake_cb;
 +
 +	if (!dev || !wed || !mtk_wed_device_active(wed))
 +		return;
@@ -1920,9 +2069,14 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		napi_enable(&dev->wed_punt_napi);
 +		dev->wed_punt_napi_en = true;
 +	}
-+	if (wed->ops && wed->ops->msg_update)
++	if (wed->ops && wed->ops->msg_update) {
 +		wed->ops->msg_update(wed, MT76_WED_MSG_DIRECT_RX_PUNT_CB,
 +				     &cb, sizeof(cb));
++		wed->ops->msg_update(wed, MT76_WED_MSG_DIRECT_BA_DOWNGRADE_CB,
++				     &ba_cb, sizeof(ba_cb));
++		wed->ops->msg_update(wed, MT76_WED_MSG_DIRECT_TX_WAKE_CB,
++				     &tx_wake_cb, sizeof(tx_wake_cb));
++	}
 +}
 +EXPORT_SYMBOL_GPL(mt76_wed_punt_init);
 +
@@ -1931,15 +2085,29 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	if (!dev || !dev->wed_punt_napi_en)
 +		return;
 +	if (mtk_wed_device_active(&dev->mmio.wed) &&
-+	    dev->mmio.wed.ops && dev->mmio.wed.ops->msg_update)
++	    dev->mmio.wed.ops && dev->mmio.wed.ops->msg_update) {
 +		dev->mmio.wed.ops->msg_update(&dev->mmio.wed,
 +					      MT76_WED_MSG_DIRECT_RX_PUNT_CB,
 +					      NULL, 0);
++		dev->mmio.wed.ops->msg_update(&dev->mmio.wed,
++					      MT76_WED_MSG_DIRECT_BA_DOWNGRADE_CB,
++					      NULL, 0);
++		dev->mmio.wed.ops->msg_update(&dev->mmio.wed,
++					      MT76_WED_MSG_DIRECT_TX_WAKE_CB,
++					      NULL, 0);
++	}
 +	if (mtk_wed_device_active(&dev->mmio.wed_hif2) &&
-+	    dev->mmio.wed_hif2.ops && dev->mmio.wed_hif2.ops->msg_update)
++	    dev->mmio.wed_hif2.ops && dev->mmio.wed_hif2.ops->msg_update) {
 +		dev->mmio.wed_hif2.ops->msg_update(&dev->mmio.wed_hif2,
 +						   MT76_WED_MSG_DIRECT_RX_PUNT_CB,
 +						   NULL, 0);
++		dev->mmio.wed_hif2.ops->msg_update(&dev->mmio.wed_hif2,
++						   MT76_WED_MSG_DIRECT_BA_DOWNGRADE_CB,
++						   NULL, 0);
++		dev->mmio.wed_hif2.ops->msg_update(&dev->mmio.wed_hif2,
++						   MT76_WED_MSG_DIRECT_TX_WAKE_CB,
++						   NULL, 0);
++	}
 +	dev->wed_punt_napi_en = false;
 +	napi_disable(&dev->wed_punt_napi);
 +	netif_napi_del(&dev->wed_punt_napi);
@@ -1973,7 +2141,20 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  			RXQ_CONFIG(MT_RXQ_MAIN, WFDMA0, MT_INT_WED_RX_DONE_BAND0_MT7916,
  				   MT7916_RXQ_BAND0);
  			RXQ_CONFIG(MT_RXQ_MCU_WA, WFDMA0, MT_INT_WED_RX_DONE_WA_MT7916,
-@@ -306,19 +309,25 @@
+@@ -292,6 +295,12 @@
+ 
+ 			mt76_set(dev, MT_WFDMA_HOST_CONFIG,
+ 				MT_WFDMA_HOST_CONFIG_PDMA_BAND);
++
++			if (is_mt7916(mdev) &&
++			    mtk_wed_device_active(&mdev->mmio.wed) &&
++			    mt76_wed_is_direct_wfdma(&mdev->mmio.wed))
++				mt76_rmw(dev, MT_WFDMA_EXT_CSR_PHYS(0x2c),
++					 GENMASK(24, 17), BIT(25) | BIT(23));
+ 		}
+ 	}
+ 
+@@ -306,19 +315,25 @@
  	if (dev->dbdc_support || dev->phy.mt76->band_idx)
  		irq_mask |= MT_INT_BAND1_RX_DONE;
  
@@ -1990,15 +2171,16 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 -			mt76_wr(dev, MT_INT_WED_MASK_CSR, wed_irq_mask);
 -		else
 -			mt76_wr(dev, MT_INT_MASK_CSR, wed_irq_mask);
+-
+-		ret = mt7915_mcu_wed_enable_rx_stats(dev);
+-		if (ret)
+-			return ret;
 +		if (!mt76_wed_is_direct_wfdma(&dev->mt76.mmio.wed)) {
 +			if (!is_mt798x(&dev->mt76))
 +				mt76_wr(dev, MT_INT_WED_MASK_CSR, wed_irq_mask);
 +			else
 +				mt76_wr(dev, MT_INT_MASK_CSR, wed_irq_mask);
- 
--		ret = mt7915_mcu_wed_enable_rx_stats(dev);
--		if (ret)
--			return ret;
++
 +			ret = mt7915_mcu_wed_enable_rx_stats(dev);
 +			if (ret)
 +				return ret;
@@ -2006,7 +2188,20 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  		mtk_wed_device_start(&dev->mt76.mmio.wed, wed_irq_mask);
  	}
-@@ -421,7 +430,8 @@
+@@ -402,7 +417,11 @@
+ 	mt76_poll(dev, MT_WFDMA_EXT_CSR_HIF_MISC,
+ 		  MT_WFDMA_EXT_CSR_HIF_MISC_BUSY, 0, 1000);
+ 
+-	return mt7915_dma_start(dev, reset, true);
++	/*
++	 * V1-4: During L1 SER (`reset == true`), defer `mtk_wed_device_start()`
++	 * and `offload_enable()` until after `MT_MCU_CMD_NORMAL_STATE`.
++	 */
++	return mt7915_dma_start(dev, reset, !reset);
+ }
+ 
+ int mt7915_dma_init(struct mt7915_dev *dev, struct mt7915_phy *phy2)
+@@ -421,7 +440,8 @@
  
  	mt7915_dma_disable(dev, true);
  
@@ -2016,7 +2211,43 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		if (!is_mt798x(mdev)) {
  			u8 wed_control_rx1 = is_mt7915(mdev) ? 1 : 2;
  
-@@ -491,7 +501,8 @@
+@@ -438,6 +458,12 @@
+ 		}
+ 	} else {
+ 		mt76_clear(dev, MT_WFDMA_HOST_CONFIG, MT_WFDMA_HOST_CONFIG_WED);
++		if (mtk_wed_device_active(&mdev->mmio.wed) &&
++		    mt76_wed_is_direct_wfdma(&mdev->mmio.wed) &&
++		    !is_mt798x(mdev))
++			mt76_rmw(dev, MT_WFDMA0_EXT0_CFG,
++				 MT_WFDMA0_EXT0_RXWB_KEEP,
++				 MT_WFDMA0_EXT0_RXWB_KEEP);
+ 	}
+ 
+ 	/* init tx queue */
+@@ -449,10 +475,21 @@
+ 		return ret;
+ 
+ 	if (phy2) {
++		u32 tx1_base = MT_TXQ_RING_BASE(1);
++
++		/*
++		 * Dual-HIF MT7916 (e.g. G7615AV5): route Band 1 5G TX to
++		 * dedicated PCIe1 WFDMA0 TX19 (0xd8430) under direct_wfdma.
++		 */
++		if (dev->hif2 && is_mt7916(mdev) &&
++		    mtk_wed_device_active(&mdev->mmio.wed) &&
++		    mt76_wed_is_direct_wfdma(&mdev->mmio.wed))
++			tx1_base += hif1_ofs;
++
+ 		ret = mt7915_init_tx_queues(phy2,
+ 					    MT_TXQ_ID(phy2->mt76->band_idx),
+ 					    MT7915_TX_RING_SIZE,
+-					    MT_TXQ_RING_BASE(1));
++					    tx1_base);
+ 		if (ret)
+ 			return ret;
+ 	}
+@@ -491,7 +528,8 @@
  		return ret;
  
  	/* event from WA */
@@ -2026,7 +2257,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		wa_rx_base = MT_WED_RX_RING_BASE;
  		wa_rx_idx = MT7915_RXQ_MCU_WA;
  		mdev->q_rx[MT_RXQ_MCU_WA].flags = MT_WED_Q_TXFREE;
-@@ -506,7 +517,7 @@
+@@ -506,7 +544,7 @@
  	if (ret)
  		return ret;
  
@@ -2035,7 +2266,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	if (!dev->phy.mt76->band_idx) {
  		if (mtk_wed_device_active(&mdev->mmio.wed) &&
  		    mtk_wed_get_rx_capa(&mdev->mmio.wed)) {
-@@ -527,10 +538,14 @@
+@@ -527,10 +565,14 @@
  
  	/* tx free notify event from WA for band0 */
  	if (!is_mt7915(mdev)) {
@@ -2051,7 +2282,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  			mdev->q_rx[MT_RXQ_MAIN_WA].flags = MT_WED_Q_TXFREE;
  			mdev->q_rx[MT_RXQ_MAIN_WA].wed = &mdev->mmio.wed;
  			if (is_mt7916(mdev)) {
-@@ -540,13 +555,17 @@
+@@ -540,13 +582,17 @@
  		}
  
  		ret = mt76_queue_alloc(dev, &dev->mt76.q_rx[MT_RXQ_MAIN_WA],
@@ -2070,7 +2301,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		if (mtk_wed_device_active(&mdev->mmio.wed) &&
  		    mtk_wed_get_rx_capa(&mdev->mmio.wed)) {
  			mdev->q_rx[MT_RXQ_BAND1].flags =
-@@ -558,7 +577,7 @@
+@@ -558,7 +604,7 @@
  		/* rx data queue for band1 */
  		ret = mt76_queue_alloc(dev, &dev->mt76.q_rx[MT_RXQ_BAND1],
  				       MT_RXQ_ID(MT_RXQ_BAND1),
@@ -2079,7 +2310,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  				       MT_RX_BUF_SIZE,
  				       MT_RXQ_RING_BASE(MT_RXQ_BAND1) + hif1_ofs);
  		if (ret)
-@@ -567,7 +586,7 @@
+@@ -567,7 +613,7 @@
  		/* tx free notify event from WA for band1 */
  		ret = mt76_queue_alloc(dev, &dev->mt76.q_rx[MT_RXQ_BAND1_WA],
  				       MT_RXQ_ID(MT_RXQ_BAND1_WA),
@@ -2121,7 +2352,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +
 +	if (mtk_wed_device_active(&dev->mt76.mmio.wed) &&
 +	    mt76_wed_is_direct_wfdma(&dev->mt76.mmio.wed))
-+		mt7915_mcu_set_auto_ba_trigger(dev, true, 256U);
++		mt7915_mcu_set_auto_ba_trigger(dev, true, 64U);
  }
  
  int mt7915_txbf_init(struct mt7915_dev *dev)
@@ -2178,10 +2409,11 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	if (!status->wcid || !ieee80211_is_data_qos(fc))
  		return 0;
  
-@@ -553,6 +559,47 @@
+@@ -552,6 +558,47 @@
+ 		       !ieee80211_is_qos_nullfunc(fc);
  	status->qos_ctl = qos_ctl;
  	status->seqno = IEEE80211_SEQ_TO_SN(seq_ctrl);
- 
++
 +	if (status->aggr) {
 +		bool is_vip = false;
 +
@@ -2222,10 +2454,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +			dev->mt76.reo_stats.arp_bypass++;
 +		}
 +	}
-+
+ 
  	return 0;
  }
- 
 @@ -885,6 +932,7 @@
  	struct mt76_txwi_cache *txwi;
  	struct ieee80211_sta *sta = NULL;
@@ -2325,7 +2556,103 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	}
  	local_bh_enable();
  	clear_bit(MT76_MCU_RESET, &dev->mphy.state);
-@@ -1566,12 +1627,14 @@
+@@ -1547,10 +1608,21 @@
+ 	rcu_read_lock();
+ 	for (i = 0; i < ARRAY_SIZE(dev->mt76.wcid); i++) {
+ 		struct mt76_wcid *wcid = mt76_wcid_ptr(dev, i);
+-
+-		if (!wcid_to_sta(wcid))
++		struct ieee80211_sta *sta = wcid_to_sta(wcid);
++
++		if (!sta)
+ 			continue;
+ 
++		/*
++		 * V1-4: Clear cached PLCR shadow after SER (`nnp_wifi_sta_plcr_reset_all`
++		 * already zeroed HW meters) so rate control stays synchronized.
++		 */
++		{
++			struct mt7915_sta *msta = (struct mt7915_sta *)sta->drv_priv;
++
++			WRITE_ONCE(msta->plcr_last_kbps, 0U);
++			msta->ps_since = 0;
++		}
+ 		mt76_wcid_tx_limit_set(&dev->mt76, wcid, 0);
+ 		if (!test_bit(MT_WCID_FLAG_PS, &wcid->flags))
+ 			continue;
+@@ -1561,17 +1633,86 @@
+ }
+ 
+ static void
++mt7915_mac_reset_replay_rx_ba(struct mt7915_dev *dev)
++{
++#ifdef CONFIG_NET_MEDIATEK_SOC_WED
++	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
++	int i;
++
++	if (!mt76_wed_is_direct_wfdma(wed) || !mtk_wed_get_rx_capa(wed))
++		return;
++
++	for (i = 1; i < ARRAY_SIZE(dev->mt76.wcid); i++) {
++		u16 head[IEEE80211_NUM_TIDS];
++		u16 size[IEEE80211_NUM_TIDS];
++		u8 tid_mask = 0;
++		struct mt76_wcid *wcid;
++		u8 t;
++
++		rcu_read_lock();
++		wcid = mt76_wcid_ptr(dev, i);
++		if (wcid && wcid_to_sta(wcid) && !wcid->sta_disabled) {
++			for (t = 0; t < IEEE80211_NUM_TIDS; t++) {
++				struct mt76_rx_tid *tid =
++					rcu_dereference(wcid->aggr[t]);
++
++				if (!tid)
++					continue;
++				spin_lock_bh(&tid->lock);
++				if (!tid->stopped && tid->size) {
++					head[t] = tid->head;
++					size[t] = tid->size;
++					tid_mask |= BIT(t);
++				}
++				spin_unlock_bh(&tid->lock);
++			}
++		}
++		rcu_read_unlock();
++
++		if (!tid_mask)
++			continue;
++
++		for (t = 0; t < IEEE80211_NUM_TIDS; t++) {
++			struct mtk_wed_rx_ba_args ba;
++			bool hw_ba;
++
++			if (!(tid_mask & BIT(t)))
++				continue;
++			memset(&ba, 0, sizeof(ba));
++			ba.cmd = MTK_WED_RX_BA_START;
++			ba.primary_wcid = (u16)i;
++			ba.link_wcids[0] = (u16)i;
++			ba.link_cnt = 1;
++			ba.tid = t;
++			ba.ssn = head[t];
++			ba.win_size = size[t];
++			hw_ba = (mtk_wed_device_rx_ba_cmd(wed, &ba) == 0);
++
++			rcu_read_lock();
++			wcid = mt76_wcid_ptr(dev, i);
++			if (wcid && wcid->sta)
++				mt76_rx_aggr_set_owner(&dev->mt76, wcid, t,
++						       hw_ba);
++			rcu_read_unlock();
++		}
++	}
++#endif
++}
++
++static void
+ mt7915_mac_reset_napi_enable(struct mt7915_dev *dev)
+ {
  	int i;
  
  	mt76_for_each_q_rx(&dev->mt76, i) {
@@ -2342,7 +2669,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	}
  	local_bh_enable();
  
-@@ -1665,8 +1728,10 @@
+@@ -1665,8 +1806,10 @@
  	mutex_lock(&dev->mt76.mutex);
  
  	mt76_worker_disable(&dev->mt76.tx_worker);
@@ -2355,7 +2682,19 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	napi_disable(&dev->mt76.tx_napi);
  
  
-@@ -2147,6 +2212,12 @@
+@@ -1692,8 +1835,9 @@
+ 
+ 	mt7915_mac_reset_sta_ps(dev);
+ 
+-	/* enable DMA Tx/Rx and interrupt */
+-	mt7915_dma_start(dev, false, false);
++	/* enable DMA Tx/Rx, start WED after NORMAL_STATE, and replay RX BA */
++	mt7915_dma_start(dev, false, true);
++	mt7915_mac_reset_replay_rx_ba(dev);
+ 
+ 	clear_bit(MT76_MCU_RESET, &dev->mphy.state);
+ 	clear_bit(MT76_RESET, &dev->mphy.state);
+@@ -2147,6 +2291,12 @@
  	if (ps)
  		return;
  
@@ -2368,7 +2707,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	spin_lock_bh(&dev->mt76.sta_poll_lock);
  	held = msta->changed && list_empty(&msta->rc_list);
  	if (held)
-@@ -2158,6 +2229,326 @@
+@@ -2158,6 +2308,411 @@
  				     &dev->rc_work);
  }
  
@@ -2546,8 +2885,8 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	struct mt76_dev *mdev = &dev->mt76;
 +	unsigned long now = jiffies;
 +	u16 active_stas = 0;
-+	u8 wpress;
-+	bool run_aql;
++	u8 wpress, tok_press;
++	bool run_aql, high_pressure;
 +	u16 i;
 +
 +	if (!mtk_wed_device_active(&mdev->mmio.wed) ||
@@ -2558,31 +2897,54 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		struct mt76_wed_wired_pressure_msg wp = {};
 +
 +		dev->wired_pressure_ts = now;
-+		if (mt76_wed_get_wired_pressure(mdev, &wp) == 0)
++		if (mt76_wed_get_wired_pressure(mdev, &wp) == 0) {
 +			WRITE_ONCE(dev->wired_pressure_lvl, wp.pressure_level);
++			WRITE_ONCE(dev->woe_tok_pressure, wp.tok_pressure);
++		}
 +	}
 +	wpress = READ_ONCE(dev->wired_pressure_lvl);
++	tok_press = READ_ONCE(dev->woe_tok_pressure);
++	high_pressure = (tok_press >= 16U ||
++			 READ_ONCE(mdev->token_count) >= 128 ||
++			 wpress >= 1);
 +
 +	for (i = 1; i < MT7915_WTBL_RESERVED; i++) {
 +		struct mt76_wcid *wcid;
++		struct ieee80211_sta *sta;
++		struct mt7915_sta *msta;
++		u64 cur_tx;
 +
 +		rcu_read_lock();
 +		wcid = rcu_dereference(mdev->wcid[i]);
 +		if (wcid && wcid->sta && !wcid->sta_disabled &&
-+		    wcid->phy_idx == phy->mt76->band_idx &&
-+		    !test_bit(MT_WCID_FLAG_PS, &wcid->flags) &&
-+		    READ_ONCE(wcid->stats.tx_packets) > 0)
-+			active_stas++;
++		    wcid->phy_idx == phy->mt76->band_idx) {
++			sta = container_of((void *)wcid, struct ieee80211_sta,
++					   drv_priv);
++			msta = (struct mt7915_sta *)sta->drv_priv;
++			cur_tx = READ_ONCE(wcid->stats.tx_bytes) +
++				 (u64)READ_ONCE(wcid->stats.tx_packets) +
++				 (u64)msta->airtime_ac[0] +
++				 (u64)msta->airtime_ac[1] +
++				 (u64)msta->airtime_ac[2] +
++				 (u64)msta->airtime_ac[3];
++			if (cur_tx != msta->woe_prev_tx_metric) {
++				msta->woe_prev_tx_metric = cur_tx;
++				msta->woe_active_ts = now;
++			}
++			if (!test_bit(MT_WCID_FLAG_PS, &wcid->flags) &&
++			    msta->woe_active_ts &&
++			    time_before(now, msta->woe_active_ts + 2 * HZ))
++				active_stas++;
++		}
 +		rcu_read_unlock();
 +	}
 +
 +	run_aql = time_after_eq(
-+		now, dev->plcr_last_eval +
-+		     msecs_to_jiffies((active_stas >= 2 &&
-+				       (READ_ONCE(mdev->token_count) >= 128 ||
-+					wpress >= 1)) ? 250 : 2000));
++		now, phy->plcr_last_eval +
++		     msecs_to_jiffies((active_stas >= 2 && high_pressure) ?
++				      250 : 2000));
 +	if (run_aql)
-+		dev->plcr_last_eval = now;
++		phy->plcr_last_eval = now;
 +
 +	for (i = 1; i < MT7915_WTBL_RESERVED; i++) {
 +		struct mt76_wcid *wcid;
@@ -2592,7 +2954,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		struct net_device *ndev = NULL;
 +		u32 cur_p, cur_f, rx_air = 0, want_kbps = 0;
 +		u16 want_burst = 20;
-+		bool in_ps;
++		bool in_ps, in_twt;
++		s8 rssi;
++		u8 link_flags;
 +		int ac;
 +
 +		rcu_read_lock();
@@ -2620,21 +2984,83 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		cur_p = READ_ONCE(wcid->stats.tx_packets);
 +		cur_f = READ_ONCE(wcid->stats.tx_failed);
 +		in_ps = test_bit(MT_WCID_FLAG_PS, &wcid->flags);
++		in_twt = (msta->twt.flowid_mask != 0);
 +
-+		/* 1) PS 512kbps wake-probe clamp (>=300ms PS) + instant RX/wake release */
-+		if (in_ps && rx_air == msta->fdb_prev_rx_airtime) {
-+			if (!msta->ps_since)
-+				msta->ps_since = now;
-+			if (time_after_eq(now, msta->ps_since +
-+					       msecs_to_jiffies(300))) {
-+				want_kbps = 512U;
-+				want_burst = 128U; /* 8192B CBS > 5*MTU */
++		/* 1) PS/TWT idle tracker: 300ms -> 512kbps wake-probe PLCR, 1000ms -> CPU fallback */
++		{
++			bool ps_deep_sleep = false;
++			bool weak_link = false;
++			int avg_sig = (int)ewma_avg_signal_read(&msta->avg_ack_signal);
++
++			if (in_ps || in_twt) {
++				if (rx_air != msta->ps_prev_rx_airtime) {
++					msta->ps_prev_rx_airtime = rx_air;
++					msta->ps_since = now;
++				} else if (!msta->ps_since) {
++					msta->ps_since = now;
++				}
++				if (time_after_eq(now, msta->ps_since +
++						       msecs_to_jiffies(300))) {
++					want_kbps = 512U;
++					want_burst = 128U; /* 8192B CBS > 5*MTU */
++				}
++				if (time_after_eq(now, msta->ps_since +
++						       msecs_to_jiffies(1000)))
++					ps_deep_sleep = true;
++			} else {
++				msta->ps_since = 0;
++				msta->ps_prev_rx_airtime = rx_air;
 +			}
-+		} else {
-+			msta->ps_since = 0;
++
++			/* EWMA-smoothed RSSI + 2s debounce (<-75 dBm enter, >=-72 dBm exit) */
++			rssi = avg_sig ? -(s8)avg_sig : (s8)msta->ack_signal;
++			if (rssi < 0) {
++				bool prev_weak = !!(msta->woe_last_link_flags &
++						    MT76_WED_STA_FLAG_WEAK_LINK);
++
++				if (rssi < -75) {
++					if (!msta->weak_since)
++						msta->weak_since = now;
++					if (prev_weak ||
++					    time_after_eq(now, msta->weak_since +
++							       msecs_to_jiffies(2000)))
++						weak_link = true;
++				} else if (rssi >= -72) {
++					msta->weak_since = 0;
++					weak_link = false;
++				} else {
++					weak_link = prev_weak;
++				}
++			} else {
++				msta->weak_since = 0;
++			}
++
++			/* 0) V2-1: Debounced RSSI/PS/TWT LINK_UPDATE -> CPU fallback */
++			link_flags = ((ps_deep_sleep && in_ps) ?
++				      MT76_WED_STA_FLAG_PS : 0) |
++				     ((ps_deep_sleep && in_twt) ?
++				      MT76_WED_STA_FLAG_TWT : 0) |
++				     (weak_link ? MT76_WED_STA_FLAG_WEAK_LINK : 0);
++			if (link_flags != msta->woe_last_link_flags ||
++			    (abs((int)rssi - (int)msta->woe_last_rssi) >= 3 &&
++			     time_after_eq(now, msta->woe_meta_last_ts + HZ)) ||
++			    time_after_eq(now, msta->woe_meta_last_ts + 5 * HZ)) {
++				struct mt76_wed_sta_meta_msg meta = {};
++
++				meta.wcid = wcid->idx;
++				meta.band_idx = phy->mt76->band_idx;
++				meta.rssi = rssi;
++				meta.link_flags = link_flags |
++						  MT76_WED_STA_FLAG_LINK_UPDATE;
++				if (mt76_wed_sta_meta_update(&mdev->mmio.wed, &meta) == 0) {
++					msta->woe_last_rssi = rssi;
++					msta->woe_last_link_flags = link_flags;
++					msta->woe_meta_last_ts = now;
++				}
++			}
 +		}
 +
-+		/* 2) Dual-side AQL/PLCR (520..647) + wired Pause/BMU backpressure */
++		/* 2) Dual-side AQL/PLCR (520..647) + WOE tok_pressure & wired pressure */
 +		if (want_kbps == 512U) {
 +			if (READ_ONCE(msta->plcr_last_kbps) != 512U &&
 +			    mt76_wed_sta_set_plcr(mdev, wcid->idx, 512U,
@@ -2644,9 +3070,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +			if (mt76_wed_sta_set_plcr(mdev, wcid->idx, 0U, 0U) == 0)
 +				WRITE_ONCE(msta->plcr_last_kbps, 0U);
 +		} else if (run_aql) {
-+			if (active_stas >= 2 &&
-+			    (READ_ONCE(mdev->token_count) >= 128 ||
-+			     wpress >= 1)) {
++			if (active_stas >= 2 && high_pressure) {
 +				u32 phy_100k = cfg80211_calculate_bitrate(&wcid->rate);
 +				u32 base_kbps = phy_100k ? (phy_100k * 80U) : 200000U;
 +				u32 cur_kbps = READ_ONCE(msta->plcr_last_kbps);
@@ -2695,7 +3119,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  void mt7915_mac_work(struct work_struct *work)
  {
  	struct mt7915_phy *phy;
-@@ -2170,11 +2561,13 @@
+@@ -2170,11 +2725,13 @@
  	mutex_lock(&mphy->dev->mutex);
  
  	mt76_update_survey(mphy);
@@ -2711,7 +3135,100 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  			mt7915_mcu_muru_debug_get(phy);
 --- a/mt7915/main.c
 +++ b/mt7915/main.c
-@@ -930,6 +930,38 @@
+@@ -370,6 +370,11 @@
+ 	return ret;
+ }
+ 
++static void mt7915_wed_notify_sta(struct mt7915_dev *dev,
++				  struct ieee80211_vif *vif,
++				  struct ieee80211_sta *sta,
++				  bool authorize, bool remove);
++
+ static int mt7915_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 			  struct ieee80211_vif *vif, struct ieee80211_sta *sta,
+ 			  struct ieee80211_key_conf *key)
+@@ -382,6 +387,8 @@
+ 	struct mt76_wcid *wcid = &msta->wcid;
+ 	u8 *wcid_keyidx = &wcid->hw_key_idx;
+ 	int idx = key->keyidx;
++	bool is_mgmt_key = false;
++	bool sw_before, sw_changed = false;
+ 	int err = 0;
+ 
+ 	if (sta && !wcid->sta) {
+@@ -390,6 +397,8 @@
+ 
+ 		return -EOPNOTSUPP;
+ 	}
++
++	sw_before = test_bit(MT_WCID_FLAG_SW_CRYPTO, &wcid->flags);
+ 
+ 	/* The hardware does not support per-STA RX GTK, fallback
+ 	 * to software mode for these.
+@@ -398,14 +407,24 @@
+ 	     vif->type == NL80211_IFTYPE_MESH_POINT) &&
+ 	    (key->cipher == WLAN_CIPHER_SUITE_TKIP ||
+ 	     key->cipher == WLAN_CIPHER_SUITE_CCMP) &&
+-	    !(key->flags & IEEE80211_KEY_FLAG_PAIRWISE))
++	    !(key->flags & IEEE80211_KEY_FLAG_PAIRWISE)) {
++		if (cmd == SET_KEY) {
++			set_bit(MT_WCID_FLAG_SW_CRYPTO, &wcid->flags);
++			if (sta && wcid->sta && !sw_before)
++				mt7915_wed_notify_sta(
++					dev, vif, sta,
++					msta->conn_state == CONN_STATE_PORT_SECURE,
++					false);
++		}
+ 		return -EOPNOTSUPP;
++	}
+ 
+ 	/* fall back to sw encryption for unsupported ciphers */
+ 	switch (key->cipher) {
+ 	case WLAN_CIPHER_SUITE_AES_CMAC:
+ 		wcid_keyidx = &wcid->hw_key_idx2;
+ 		key->flags |= IEEE80211_KEY_FLAG_GENERATE_MMIE;
++		is_mgmt_key = true;
+ 		break;
+ 	case WLAN_CIPHER_SUITE_TKIP:
+ 	case WLAN_CIPHER_SUITE_CCMP:
+@@ -417,6 +436,14 @@
+ 	case WLAN_CIPHER_SUITE_WEP40:
+ 	case WLAN_CIPHER_SUITE_WEP104:
+ 	default:
++		if (cmd == SET_KEY) {
++			set_bit(MT_WCID_FLAG_SW_CRYPTO, &wcid->flags);
++			if (sta && wcid->sta && !sw_before)
++				mt7915_wed_notify_sta(
++					dev, vif, sta,
++					msta->conn_state == CONN_STATE_PORT_SECURE,
++					false);
++		}
+ 		return -EOPNOTSUPP;
+ 	}
+ 
+@@ -439,8 +466,21 @@
+ 	err = mt76_connac_mcu_add_key(&dev->mt76, vif, NULL,
+ 				      key, MCU_EXT_CMD(STA_REC_UPDATE),
+ 				      &msta->wcid, cmd);
++	if (!is_mgmt_key) {
++		if (err)
++			set_bit(MT_WCID_FLAG_SW_CRYPTO, &wcid->flags);
++		else
++			clear_bit(MT_WCID_FLAG_SW_CRYPTO, &wcid->flags);
++		sw_changed = (test_bit(MT_WCID_FLAG_SW_CRYPTO, &wcid->flags) !=
++			      sw_before);
++	}
+ out:
+ 	mutex_unlock(&dev->mt76.mutex);
++
++	if (sw_changed && sta && wcid->sta)
++		mt7915_wed_notify_sta(dev, vif, sta,
++				      msta->conn_state == CONN_STATE_PORT_SECURE,
++				      false);
+ 
+ 	return err;
+ }
+@@ -930,6 +970,56 @@
  	mt76_rmw_field(dev, addr, GENMASK(7, 0), 0xa0);
  }
  
@@ -2724,6 +3241,8 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
 +	struct mt7915_vif *mvif = (struct mt7915_vif *)vif->drv_priv;
 +	struct mt7915_sta *msta = (struct mt7915_sta *)sta->drv_priv;
++	struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
++	struct mt76_wed_sta_meta_msg meta = {};
 +	struct mtk_wed_sta_info info = {};
 +
 +	if (!mtk_wed_device_active(wed))
@@ -2743,6 +3262,22 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		info.valid_links = BIT(0);
 +		info.link_wcids[0] = msta->wcid.idx;
 +	}
++	if (!remove) {
++		meta.wcid = msta->wcid.idx;
++		meta.band_idx = mvif->mt76.band_idx;
++		meta.bss_idx = mvif->mt76.idx;
++		meta.vap_ifindex = (wdev && wdev->netdev) ?
++				   wdev->netdev->ifindex : 0;
++		meta.is_4addr = (test_bit(MT_WCID_FLAG_4ADDR, &msta->wcid.flags) ||
++				 vif->type == NL80211_IFTYPE_AP_VLAN ||
++				 (wdev && wdev->use_4addr)) ? 1 : 0;
++		meta.sw_crypto = (test_bit(MT_WCID_FLAG_SW_CRYPTO, &msta->wcid.flags) ||
++				  test_bit(MT_WCID_FLAG_SW_CRYPTO, &mvif->sta.wcid.flags) ||
++				  !(vif->offload_flags & IEEE80211_OFFLOAD_ENCAP_ENABLED)) ?
++				 1 : 0;
++		meta.bridge_punt_cpu = (meta.is_4addr || meta.sw_crypto) ? 1 : 0;
++		mt76_wed_sta_meta_update(wed, &meta);
++	}
 +	mtk_wed_device_sta_update(wed, &info);
 +#endif
 +}
@@ -2750,8 +3285,11 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  int mt7915_mac_sta_event(struct mt76_dev *mdev, struct ieee80211_vif *vif,
  			 struct ieee80211_sta *sta, enum mt76_sta_event ev)
  {
-@@ -954,6 +986,18 @@
+@@ -952,8 +1042,21 @@
+ 		msta->wcid.tx_info |= MT_WCID_TX_INFO_SET;
+ 		msta->wcid.sta = 1;
  		msta->wcid.sta_disabled = 0;
++		clear_bit(MT_WCID_FLAG_SW_CRYPTO, &msta->wcid.flags);
  		mt7915_rx_off_other_sta(dev, vif, sta);
  		msta->conn_state = CONN_STATE_CONNECT;
 +		msta->amsdu_tier = 0;
@@ -2769,7 +3307,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  		return 0;
  
-@@ -961,12 +1005,15 @@
+@@ -961,12 +1064,15 @@
  		mt7915_drop_other_sta(dev, vif, sta);
  		ret = mt7915_mcu_add_sta(dev, vif, sta, CONN_STATE_PORT_SECURE,
  					 false);
@@ -2786,7 +3324,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		mutex_lock(&dev->mt76.mutex);
  		for (i = 0; i < ARRAY_SIZE(msta->twt.flow); i++)
  			mt7915_mac_twt_teardown_flow(dev, msta, i);
-@@ -995,6 +1042,7 @@
+@@ -995,6 +1101,7 @@
  	struct mt7915_sta *msta = (struct mt7915_sta *)sta->drv_priv;
  	int i;
  
@@ -2794,7 +3332,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	mt7915_mac_wtbl_update(dev, msta->wcid.idx,
  			       MT_WTBL_UPDATE_ADM_COUNT_CLEAR);
  
-@@ -1081,25 +1129,73 @@
+@@ -1081,25 +1188,73 @@
  
  	mutex_lock(&dev->mt76.mutex);
  	switch (action) {
@@ -2870,7 +3408,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		break;
  	case IEEE80211_AMPDU_TX_START:
  		set_bit(tid, &msta->wcid.ampdu_state);
-@@ -1109,6 +1205,11 @@
+@@ -1109,6 +1264,11 @@
  		mtxq->aggr = false;
  		clear_bit(tid, &msta->wcid.ampdu_state);
  		ret = mt7915_mcu_add_tx_ba(dev, params, false);
@@ -2882,7 +3420,62 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		ieee80211_stop_tx_ba_cb_irqsafe(vif, sta->addr, tid);
  		break;
  	}
-@@ -1990,10 +2091,12 @@
+@@ -1329,7 +1489,8 @@
+ 			sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_PACKETS);
+ 		}
+ 
+-		if (mtk_wed_get_rx_capa(&phy->dev->mt76.mmio.wed)) {
++		if (mtk_wed_get_rx_capa(&phy->dev->mt76.mmio.wed) &&
++		    msta->wcid.stats.rx_packets > 0) {
+ 			sinfo->rx_bytes = msta->wcid.stats.rx_bytes;
+ 			sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BYTES64);
+ 
+@@ -1524,6 +1685,11 @@
+ 		mt76_connac_mcu_wtbl_update_hdr_trans(&dev->mt76, vif, sta);
+ 
+ 	mutex_unlock(&dev->mt76.mutex);
++
++	if (msta->wcid.sta)
++		mt7915_wed_notify_sta(dev, vif, sta,
++				      msta->conn_state == CONN_STATE_PORT_SECURE,
++				      false);
+ }
+ 
+ static void mt7915_sta_set_decap_offload(struct ieee80211_hw *hw,
+@@ -1545,6 +1711,11 @@
+ 		mt76_connac_mcu_wtbl_update_hdr_trans(&dev->mt76, vif, sta);
+ 
+ 	mutex_unlock(&dev->mt76.mutex);
++
++	if (msta->wcid.sta)
++		mt7915_wed_notify_sta(dev, vif, sta,
++				      msta->conn_state == CONN_STATE_PORT_SECURE,
++				      false);
+ }
+ 
+ static int mt7915_sta_set_txpwr(struct ieee80211_hw *hw,
+@@ -1976,6 +2147,20 @@
+ 	if (!mtk_wed_device_active(wed))
+ 		return -ENODEV;
+ 
++	/*
++	 * V1-5 security & topology admission gate: refuse HW flow offload for
++	 * disabled STAs, software-encrypted STAs/VIFs, 4-Addr WDS, and AP_VLAN.
++	 */
++	if (!msta->wcid.sta || msta->wcid.sta_disabled ||
++	    test_bit(MT_WCID_FLAG_SW_CRYPTO, &msta->wcid.flags) ||
++	    test_bit(MT_WCID_FLAG_SW_CRYPTO, &mvif->sta.wcid.flags) ||
++	    !(vif->offload_flags & IEEE80211_OFFLOAD_ENCAP_ENABLED) ||
++	    test_bit(MT_WCID_FLAG_4ADDR, &msta->wcid.flags) ||
++	    vif->type == NL80211_IFTYPE_AP_VLAN ||
++	    (ctx->dev && ctx->dev->ieee80211_ptr &&
++	     ctx->dev->ieee80211_ptr->iftype == NL80211_IFTYPE_AP_VLAN))
++		return -EOPNOTSUPP;
++
+ 	/* WED gets the WLAN index on MT7915 and for a 4-address station of a
+ 	 * later chip, which then takes it from the WDS range
+ 	 */
+@@ -1990,10 +2175,12 @@
  
  	path->type = DEV_PATH_MTK_WDMA;
  	path->dev = ctx->dev;
@@ -2988,10 +3581,12 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  	switch (sta->deflink.agg.max_amsdu_len) {
  	case IEEE80211_MAX_MPDU_LEN_VHT_11454:
-@@ -1220,6 +1250,49 @@
+@@ -1218,6 +1248,49 @@
+ 		amsdu->max_mpdu_size = IEEE80211_VHT_CAP_MAX_MPDU_LENGTH_3895;
+ 		return;
  	}
- }
- 
++}
++
 +static void
 +mt7915_mcu_sta_amsdu_tlv(struct mt7915_dev *dev, struct sk_buff *skb,
 +			 struct ieee80211_vif *vif, struct ieee80211_sta *sta)
@@ -3033,11 +3628,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	mt7915_mcu_fill_sta_amsdu_tlv(dev, skb, sta, max_amsdu_num, enable);
 +	return mt76_mcu_skb_send_msg(&dev->mt76, skb,
 +				     MCU_EXT_CMD(STA_REC_UPDATE), true);
-+}
-+
+ }
+ 
  static int
- mt7915_mcu_sta_wtbl_tlv(struct mt7915_dev *dev, struct sk_buff *skb,
- 			struct ieee80211_vif *vif, struct ieee80211_sta *sta)
 @@ -2722,7 +2795,8 @@
  	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
  
@@ -3133,10 +3726,11 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +}
 --- a/mt7915/mcu.h
 +++ b/mt7915/mcu.h
-@@ -83,6 +83,23 @@
+@@ -82,6 +82,23 @@
+ 	MT7915_PS_LIMIT_TWT_MANY = 0x08,
  	MT7915_PS_LIMIT_TWT = 0x80,
  };
- 
++
 +struct mt7915_mcu_auto_ba_req {
 +	u8 enable;
 +	u8 rsv[3];
@@ -3153,10 +3747,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +static_assert(sizeof(struct mt7915_mcu_auto_ba_req) == 8);
 +static_assert(offsetof(struct mt7915_mcu_amsdu_len_event, wlan_idx) == 36);
 +static_assert(sizeof(struct mt7915_mcu_amsdu_len_event) == 40);
-+
+ 
  struct mt7915_mcu_rdd_report {
  	struct mt76_connac2_mcu_rxd_hdr rxd;
- 
 --- a/mt7915/mmio.c
 +++ b/mt7915/mmio.c
 @@ -736,6 +736,9 @@
@@ -3199,7 +3792,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		mt76_wr(dev, MT_INT_MASK_CSR, 0);
 --- a/mt7915/mt7915.h
 +++ b/mt7915/mt7915.h
-@@ -167,6 +167,26 @@
+@@ -167,6 +167,34 @@
  		u16 tx_limit;
  		struct mt7915_twt_flow flow[MT7915_MAX_STA_TWT_AGRT];
  	} twt;
@@ -3215,7 +3808,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	u32 amsdu_prev_retries;
 +	u32 amsdu_prev_failed;
 +
-+	/* Wave 2: PS 512kbps PLCR clamp + dual-side AQL/PLCR + 15s FDB touch */
++	/* Wave 2: PS/TWT 512kbps PLCR clamp + dual-side AQL/PLCR + 15s FDB touch */
 +	u32 plcr_last_kbps;
 +	bool plcr_wake_pending;
 +	unsigned long ps_since;
@@ -3223,10 +3816,26 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +	u32 fdb_prev_tx_pkts;
 +	u32 fdb_prev_tx_failed;
 +	u32 fdb_prev_rx_airtime;
++	/* V2: delta active-STA tracking & RSSI/PS/TWT dynamic fallback */
++	u64 woe_prev_tx_metric;
++	u32 ps_prev_rx_airtime;
++	unsigned long weak_since;
++	unsigned long woe_active_ts;
++	unsigned long woe_meta_last_ts;
++	s8 woe_last_rssi;
++	u8 woe_last_link_flags;
  };
  
  struct mt7915_vif_cap {
-@@ -288,11 +308,15 @@
+@@ -247,6 +275,7 @@
+ 	bool counter_reset;
+ 	bool sku_limit_en:1;
+ 	bool sku_path_en:1;
++	unsigned long plcr_last_eval;
+ 
+ #ifdef CONFIG_NL80211_TESTMODE
+ 	struct {
+@@ -288,11 +317,15 @@
  
  	struct work_struct init_work;
  	struct work_struct rc_work;
@@ -3237,12 +3846,12 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	struct hrtimer cntdwn_timer;
  	wait_queue_head_t reset_wait;
 +	u8 wired_pressure_lvl;
++	u8 woe_tok_pressure;
 +	unsigned long wired_pressure_ts;
-+	unsigned long plcr_last_eval;
  
  	struct {
  		u32 state;
-@@ -519,6 +543,11 @@
+@@ -519,6 +552,11 @@
  {
  	return __mt7915_mcu_add_sta(dev, vif, sta, NULL, conn_state, newly);
  }
@@ -3254,7 +3863,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  int mt7915_mcu_add_tx_ba(struct mt7915_dev *dev,
  			 struct ieee80211_ampdu_params *params,
-@@ -559,6 +588,8 @@
+@@ -559,6 +597,8 @@
  int mt7915_mcu_get_eeprom_free_block(struct mt7915_dev *dev, u8 *block_num);
  int mt7915_mcu_set_mac(struct mt7915_dev *dev, int band, bool enable,
  		       bool hdr_trans);
@@ -3263,7 +3872,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  int mt7915_mcu_set_test_param(struct mt7915_dev *dev, u8 param, bool test_mode,
  			      u8 en);
  int mt7915_mcu_set_ser(struct mt7915_dev *dev, u8 action, u8 set, u8 band);
-@@ -593,6 +624,7 @@
+@@ -593,6 +633,7 @@
  			   struct ieee80211_sta *sta, struct rate_info *rate);
  int mt7915_mcu_rdd_background_enable(struct mt7915_phy *phy,
  				     struct cfg80211_chan_def *chandef);
@@ -3482,7 +4091,35 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		mtk_wed_device_start(&dev->mt76.mmio.wed_hif2,
  				     MT_INT_TX_RX_DONE_EXT);
  	}
-@@ -2925,7 +2931,8 @@
+@@ -2892,6 +2898,27 @@
+ 
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
++	/* V2: Clear cached PLCR shadow after SER reset */
++	{
++		u16 i;
++
++		for (i = 1; i < MT7996_WTBL_RESERVED; i++) {
++			struct mt76_wcid *wcid;
++
++			rcu_read_lock();
++			wcid = rcu_dereference(dev->mt76.wcid[i]);
++			if (wcid && wcid->sta && !wcid->sta_disabled) {
++				struct mt7996_sta_link *slink =
++					container_of(wcid,
++						     struct mt7996_sta_link,
++						     wcid);
++
++				WRITE_ONCE(slink->plcr_last_kbps, 0U);
++			}
++			rcu_read_unlock();
++		}
++	}
++
+ 	ieee80211_wake_queues(mt76_hw(dev));
+ 
+ 	ieee80211_restart_hw(mt76_hw(dev));
+@@ -2925,7 +2952,8 @@
  		    mt76_queue_is_wed_rro(&dev->mt76.q_rx[i]))
  			continue;
  
@@ -3492,7 +4129,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  			continue;
  
  		napi_enable(&dev->mt76.napi[i]);
-@@ -3041,7 +3048,8 @@
+@@ -3041,7 +3069,8 @@
  		    mt76_queue_is_wed_rro(&dev->mt76.q_rx[i]))
  			continue;
  
@@ -3502,7 +4139,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  			continue;
  
  		napi_disable(&dev->mt76.napi[i]);
-@@ -3077,15 +3085,23 @@
+@@ -3077,15 +3106,23 @@
  		u32 wed_irq_mask = MT_INT_TX_DONE_BAND2 |
  				   dev->mt76.mmio.irqmask;
  
@@ -3530,12 +4167,435 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		mtk_wed_device_start(&dev->mt76.mmio.wed_hif2,
  				     MT_INT_TX_RX_DONE_EXT);
  	}
---- a/mt7996/main.c
-+++ b/mt7996/main.c
-@@ -2725,6 +2725,98 @@
- 	return err;
+@@ -3451,6 +3488,237 @@
+ 	mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TXRX_AIR_TIME);
  }
  
++static void mt7996_mac_woe_maint(struct mt7996_phy *phy)
++{
++	struct mt7996_dev *dev = phy->dev;
++	struct mt76_dev *mdev = &dev->mt76;
++	unsigned long now = jiffies;
++	u16 active_stas = 0;
++	u8 wpress, tok_press;
++	bool run_aql, high_pressure;
++	u16 i;
++
++	if (!mtk_wed_device_active(&mdev->mmio.wed) ||
++	    test_bit(MT76_RESET, &phy->mt76->state))
++		return;
++
++	if (time_after_eq(now, dev->wired_pressure_ts + msecs_to_jiffies(500))) {
++		struct mt76_wed_wired_pressure_msg wp = {};
++
++		dev->wired_pressure_ts = now;
++		if (mt76_wed_get_wired_pressure(mdev, &wp) == 0) {
++			WRITE_ONCE(dev->wired_pressure_lvl, wp.pressure_level);
++			WRITE_ONCE(dev->woe_tok_pressure, wp.tok_pressure);
++		}
++	}
++	wpress = READ_ONCE(dev->wired_pressure_lvl);
++	tok_press = READ_ONCE(dev->woe_tok_pressure);
++	high_pressure = (tok_press >= 16U ||
++			 READ_ONCE(mdev->token_count) >= 128 ||
++			 wpress >= 1);
++
++	for (i = 1; i < MT7996_WTBL_RESERVED; i++) {
++		struct mt76_wcid *wcid;
++		struct mt7996_sta_link *slink;
++		u64 cur_tx;
++
++		rcu_read_lock();
++		wcid = rcu_dereference(mdev->wcid[i]);
++		if (wcid && wcid->sta && !wcid->sta_disabled &&
++		    wcid->phy_idx == phy->mt76->band_idx) {
++			slink = container_of(wcid, struct mt7996_sta_link, wcid);
++			cur_tx = READ_ONCE(wcid->stats.tx_bytes) +
++				 (u64)READ_ONCE(wcid->stats.tx_packets) +
++				 slink->airtime_tx;
++			if (cur_tx != slink->woe_prev_tx_metric) {
++				slink->woe_prev_tx_metric = cur_tx;
++				slink->woe_active_ts = now;
++			}
++			if (!test_bit(MT_WCID_FLAG_PS, &wcid->flags) &&
++			    slink->woe_active_ts &&
++			    time_before(now, slink->woe_active_ts + 2 * HZ))
++				active_stas++;
++		}
++		rcu_read_unlock();
++	}
++
++	run_aql = time_after_eq(
++		now, phy->plcr_last_eval +
++		     msecs_to_jiffies((active_stas >= 2 && high_pressure) ?
++				      250 : 2000));
++	if (run_aql)
++		phy->plcr_last_eval = now;
++
++	for (i = 1; i < MT7996_WTBL_RESERVED; i++) {
++		struct mt76_wcid *wcid;
++		struct mt7996_sta_link *slink;
++		struct mt7996_sta *msta;
++		struct ieee80211_sta *sta;
++		struct ieee80211_vif *vif;
++		struct net_device *ndev = NULL;
++		u8 sta_addr[ETH_ALEN];
++		u32 cur_p, want_kbps = 0;
++		u64 rx_air;
++		u16 want_burst = 20;
++		bool in_ps, in_twt;
++		s8 rssi;
++		u8 link_flags;
++
++		rcu_read_lock();
++		wcid = rcu_dereference(mdev->wcid[i]);
++		if (!wcid || !wcid->sta || wcid->sta_disabled ||
++		    wcid->phy_idx != phy->mt76->band_idx) {
++			rcu_read_unlock();
++			continue;
++		}
++		slink = container_of(wcid, struct mt7996_sta_link, wcid);
++		msta = slink->sta;
++		if (!msta) {
++			rcu_read_unlock();
++			continue;
++		}
++		sta = container_of((void *)msta, struct ieee80211_sta, drv_priv);
++		ether_addr_copy(sta_addr, sta->addr);
++		vif = msta->vif ?
++			container_of((void *)msta->vif, struct ieee80211_vif,
++				     drv_priv) : NULL;
++		if (vif) {
++			struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
++
++			if (wdev)
++				ndev = wdev->netdev;
++		}
++		rx_air = slink->airtime_rx;
++		cur_p = READ_ONCE(wcid->stats.tx_packets);
++		in_ps = test_bit(MT_WCID_FLAG_PS, &wcid->flags);
++		in_twt = (slink->twt.flowid_mask != 0 ||
++			  slink->twt.btwt_mask != 0);
++		{
++			int avg_sig = (int)ewma_avg_signal_read(&slink->avg_ack_signal);
++
++			rssi = avg_sig ? -(s8)avg_sig : (s8)slink->ack_signal;
++		}
++		rcu_read_unlock();
++
++		/* 1) PS/TWT idle tracker: 300ms -> 512kbps PLCR, 1000ms -> CPU fallback */
++		{
++			bool ps_deep_sleep = false;
++			bool weak_link = false;
++
++			if (in_ps || in_twt) {
++				if (rx_air != slink->ps_prev_rx_airtime) {
++					slink->ps_prev_rx_airtime = rx_air;
++					slink->ps_since = now;
++				} else if (!slink->ps_since) {
++					slink->ps_since = now;
++				}
++				if (time_after_eq(now, slink->ps_since +
++						       msecs_to_jiffies(300))) {
++					want_kbps = 512U;
++					want_burst = 128U;
++				}
++				if (time_after_eq(now, slink->ps_since +
++						       msecs_to_jiffies(1000)))
++					ps_deep_sleep = true;
++			} else {
++				slink->ps_since = 0;
++				slink->ps_prev_rx_airtime = rx_air;
++			}
++
++			if (rssi < 0) {
++				bool prev_weak = !!(slink->woe_last_link_flags &
++						    MT76_WED_STA_FLAG_WEAK_LINK);
++
++				if (rssi < -75) {
++					if (!slink->weak_since)
++						slink->weak_since = now;
++					if (prev_weak ||
++					    time_after_eq(now, slink->weak_since +
++							       msecs_to_jiffies(2000)))
++						weak_link = true;
++				} else if (rssi >= -72) {
++					slink->weak_since = 0;
++					weak_link = false;
++				} else {
++					weak_link = prev_weak;
++				}
++			} else {
++				slink->weak_since = 0;
++			}
++
++			/* 0) V2-1: Debounced RSSI/PS/TWT LINK_UPDATE -> CPU fallback */
++			link_flags = ((ps_deep_sleep && in_ps) ?
++				      MT76_WED_STA_FLAG_PS : 0) |
++				     ((ps_deep_sleep && in_twt) ?
++				      MT76_WED_STA_FLAG_TWT : 0) |
++				     (weak_link ? MT76_WED_STA_FLAG_WEAK_LINK : 0);
++			if (link_flags != slink->woe_last_link_flags ||
++			    (abs((int)rssi - (int)slink->woe_last_rssi) >= 3 &&
++			     time_after_eq(now, slink->woe_meta_last_ts + HZ)) ||
++			    time_after_eq(now, slink->woe_meta_last_ts + 5 * HZ)) {
++				struct mt76_wed_sta_meta_msg meta = {};
++
++				meta.wcid = wcid->idx;
++				meta.band_idx = phy->mt76->band_idx;
++				meta.rssi = rssi;
++				meta.link_flags = link_flags |
++						  MT76_WED_STA_FLAG_LINK_UPDATE;
++				if (mt76_wed_sta_meta_update(&mdev->mmio.wed, &meta) == 0) {
++					slink->woe_last_rssi = rssi;
++					slink->woe_last_link_flags = link_flags;
++					slink->woe_meta_last_ts = now;
++				}
++			}
++		}
++
++		/* 2) Dual-side AQL/PLCR + WOE tok_pressure & wired pressure */
++		if (want_kbps == 512U) {
++			if (READ_ONCE(slink->plcr_last_kbps) != 512U &&
++			    mt76_wed_sta_set_plcr(mdev, wcid->idx, 512U,
++						  want_burst) == 0)
++				WRITE_ONCE(slink->plcr_last_kbps, 512U);
++		} else if (READ_ONCE(slink->plcr_last_kbps) == 512U) {
++			if (mt76_wed_sta_set_plcr(mdev, wcid->idx, 0U, 0U) == 0)
++				WRITE_ONCE(slink->plcr_last_kbps, 0U);
++		} else if (run_aql) {
++			if (active_stas >= 2 && high_pressure) {
++				u32 phy_100k = cfg80211_calculate_bitrate(&wcid->rate);
++				u32 base_kbps = phy_100k ? (phy_100k * 80U) : 400000U;
++				u32 cur_kbps = READ_ONCE(slink->plcr_last_kbps);
++
++				want_kbps = clamp_t(u32, base_kbps / active_stas,
++						    10000U, 1500000U);
++				if (wpress >= 2)
++					want_kbps = max_t(u32, want_kbps >> 1, 10000U);
++				if (!cur_kbps ||
++				    abs((int)want_kbps - (int)cur_kbps) >
++				    (int)(cur_kbps / 6U)) {
++					if (mt76_wed_sta_set_plcr(mdev, wcid->idx,
++								  want_kbps, 20U) == 0)
++						WRITE_ONCE(slink->plcr_last_kbps, want_kbps);
++				}
++			} else if (READ_ONCE(slink->plcr_last_kbps) != 0U) {
++				if (mt76_wed_sta_set_plcr(mdev, wcid->idx, 0U, 0U) == 0)
++					WRITE_ONCE(slink->plcr_last_kbps, 0U);
++			}
++		}
++
++		/* 3) 15s pure-L2 WOE TX/RX bridge FDB + NPU cache refresh */
++		if (time_after_eq(now, slink->fdb_last_touch + 15 * HZ)) {
++			bool tx_moved = (cur_p != slink->fdb_prev_tx_pkts);
++			bool rx_moved = (rx_air != slink->fdb_prev_rx_airtime);
++
++			slink->fdb_last_touch = now;
++			slink->fdb_prev_tx_pkts = cur_p;
++			slink->fdb_prev_rx_airtime = rx_air;
++
++			if (tx_moved || rx_moved)
++				(void)mt76_wed_sta_fdb_touch(mdev, wcid->idx,
++							     sta_addr, ndev);
++		}
++	}
++}
++
+ void mt7996_mac_work(struct work_struct *work)
+ {
+ 	struct mt7996_phy *phy;
+@@ -3463,6 +3731,7 @@
+ 	mutex_lock(&mphy->dev->mutex);
+ 
+ 	mt76_update_survey(mphy);
++	mt7996_mac_woe_maint(phy);
+ 	if (++mphy->mac_work_count == 5) {
+ 		mphy->mac_work_count = 0;
+ 
+--- a/mt7996/main.c
++++ b/mt7996/main.c
+@@ -1125,6 +1125,48 @@
+ 	return ret;
+ }
+ 
++static void
++mt7996_wed_sync_sta_mlo_locked(struct mt7996_dev *dev,
++			       struct ieee80211_vif *vif,
++			       struct ieee80211_sta *sta,
++			       bool authorize, bool remove);
++
++static void
++mt7996_mark_sw_crypto_locked(struct mt7996_dev *dev,
++			     struct ieee80211_vif *vif,
++			     struct ieee80211_sta *sta,
++			     unsigned long links)
++{
++	unsigned int link_id;
++
++	if (sta) {
++		struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
++		bool changed = !test_and_set_bit(MT_WCID_FLAG_SW_CRYPTO,
++						 &msta->wcid_flags);
++
++		for_each_set_bit(link_id, &links, IEEE80211_MLD_MAX_NUM_LINKS) {
++			struct mt7996_sta_link *slink =
++				mt7996_sta_link_protected(dev, msta, link_id);
++
++			if (slink && !test_and_set_bit(MT_WCID_FLAG_SW_CRYPTO,
++						       &slink->wcid.flags))
++				changed = true;
++		}
++		if (changed && msta->deflink.connected)
++			mt7996_wed_sync_sta_mlo_locked(dev, vif, sta, true,
++						       false);
++	} else {
++		for_each_set_bit(link_id, &links, IEEE80211_MLD_MAX_NUM_LINKS) {
++			struct mt7996_vif_link *link =
++				mt7996_vif_link(dev, vif, link_id);
++
++			if (link)
++				set_bit(MT_WCID_FLAG_SW_CRYPTO,
++					&link->msta_link.wcid.flags);
++		}
++	}
++}
++
+ static int mt7996_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 			  struct ieee80211_vif *vif, struct ieee80211_sta *sta,
+ 			  struct ieee80211_key_conf *key)
+@@ -1132,7 +1174,18 @@
+ 	struct mt7996_dev *dev = mt7996_hw_dev(hw);
+ 	unsigned int link_id;
+ 	unsigned long links;
++	bool is_mgmt_key = false;
++	bool sw_changed = false;
+ 	int err = 0;
++
++	if (key->link_id >= 0)
++		links = BIT(key->link_id);
++	else if (sta && sta->valid_links)
++		links = sta->valid_links;
++	else if (vif->valid_links)
++		links = vif->valid_links;
++	else
++		links = BIT(0);
+ 
+ 	/* The hardware does not support per-STA RX GTK, fallback
+ 	 * to software mode for these.
+@@ -1141,8 +1194,14 @@
+ 	     vif->type == NL80211_IFTYPE_MESH_POINT) &&
+ 	    (key->cipher == WLAN_CIPHER_SUITE_TKIP ||
+ 	     key->cipher == WLAN_CIPHER_SUITE_CCMP) &&
+-	    !(key->flags & IEEE80211_KEY_FLAG_PAIRWISE))
++	    !(key->flags & IEEE80211_KEY_FLAG_PAIRWISE)) {
++		if (cmd == SET_KEY) {
++			mutex_lock(&dev->mt76.mutex);
++			mt7996_mark_sw_crypto_locked(dev, vif, sta, links);
++			mutex_unlock(&dev->mt76.mutex);
++		}
+ 		return -EOPNOTSUPP;
++	}
+ 
+ 	/* fall back to sw encryption for unsupported ciphers */
+ 	switch (key->cipher) {
+@@ -1157,25 +1216,22 @@
+ 	case WLAN_CIPHER_SUITE_BIP_CMAC_256:
+ 	case WLAN_CIPHER_SUITE_BIP_GMAC_128:
+ 	case WLAN_CIPHER_SUITE_BIP_GMAC_256:
++		is_mgmt_key = true;
+ 		if (key->keyidx == 6 || key->keyidx == 7)
+ 			break;
+-		fallthrough;
++		return -EOPNOTSUPP;
+ 	case WLAN_CIPHER_SUITE_WEP40:
+ 	case WLAN_CIPHER_SUITE_WEP104:
+ 	default:
++		if (cmd == SET_KEY) {
++			mutex_lock(&dev->mt76.mutex);
++			mt7996_mark_sw_crypto_locked(dev, vif, sta, links);
++			mutex_unlock(&dev->mt76.mutex);
++		}
+ 		return -EOPNOTSUPP;
+ 	}
+ 
+ 	mutex_lock(&dev->mt76.mutex);
+-
+-	if (key->link_id >= 0)
+-		links = BIT(key->link_id);
+-	else if (sta && sta->valid_links)
+-		links = sta->valid_links;
+-	else if (vif->valid_links)
+-		links = vif->valid_links;
+-	else
+-		links = BIT(0);
+ 
+ 	/* the links of a station share one RX PN state, seeded before the
+ 	 * key reaches any of them
+@@ -1194,8 +1250,56 @@
+ 			mt76_wcid_key_setup(&dev->mt76, &link->msta_link.wcid, key);
+ 
+ 		err = mt7996_set_hw_key(hw, cmd, vif, sta, link_id, key);
+-		if (err)
++		if (err) {
++			if (cmd == SET_KEY && !is_mgmt_key &&
++			    err == -EOPNOTSUPP) {
++				if (sta) {
++					struct mt7996_sta *msta =
++						(struct mt7996_sta *)sta->drv_priv;
++					struct mt7996_sta_link *slink =
++						mt7996_sta_link_protected(dev, msta,
++									  link_id);
++
++					if (!test_and_set_bit(MT_WCID_FLAG_SW_CRYPTO,
++							      &msta->wcid_flags))
++						sw_changed = true;
++					if (slink &&
++					    !test_and_set_bit(MT_WCID_FLAG_SW_CRYPTO,
++							      &slink->wcid.flags))
++						sw_changed = true;
++				} else if (link) {
++					set_bit(MT_WCID_FLAG_SW_CRYPTO,
++						&link->msta_link.wcid.flags);
++				}
++			}
+ 			break;
++		} else if (cmd == SET_KEY && !is_mgmt_key) {
++			if (sta) {
++				struct mt7996_sta *msta =
++					(struct mt7996_sta *)sta->drv_priv;
++				struct mt7996_sta_link *slink =
++					mt7996_sta_link_protected(dev, msta,
++								  link_id);
++
++				if (test_and_clear_bit(MT_WCID_FLAG_SW_CRYPTO,
++						       &msta->wcid_flags))
++					sw_changed = true;
++				if (slink &&
++				    test_and_clear_bit(MT_WCID_FLAG_SW_CRYPTO,
++						       &slink->wcid.flags))
++					sw_changed = true;
++			} else if (link) {
++				clear_bit(MT_WCID_FLAG_SW_CRYPTO,
++					  &link->msta_link.wcid.flags);
++			}
++		}
++	}
++	if (sw_changed && sta) {
++		struct mt7996_sta *msta = (struct mt7996_sta *)sta->drv_priv;
++
++		if (msta->deflink.connected)
++			mt7996_wed_sync_sta_mlo_locked(dev, vif, sta, true,
++						       false);
+ 	}
+ 	mutex_unlock(&dev->mt76.mutex);
+ 
+@@ -2723,6 +2827,122 @@
+ 	}
+ 
+ 	return err;
++}
++
 +static void
 +mt7996_wed_sync_sta_mlo_locked(struct mt7996_dev *dev,
 +			       struct ieee80211_vif *vif,
@@ -3599,6 +4659,30 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		sinfo.link_wcids[0] = sinfo.wcid;
 +	}
 +
++	if (!remove && pri_slink) {
++		struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
++		struct mt76_wed_sta_meta_msg meta = {};
++
++		meta.wcid = sinfo.wcid;
++		meta.band_idx = sinfo.band_idx;
++		meta.bss_idx = sinfo.bss_idx;
++		meta.vap_ifindex = (wdev && wdev->netdev) ?
++				   wdev->netdev->ifindex : 0;
++		meta.is_4addr = (test_bit(MT_WCID_FLAG_4ADDR, &msta->wcid_flags) ||
++				 test_bit(MT_WCID_FLAG_4ADDR, &pri_slink->wcid.flags) ||
++				 vif->type == NL80211_IFTYPE_AP_VLAN ||
++				 (wdev && wdev->use_4addr)) ? 1 : 0;
++		meta.sw_crypto = (test_bit(MT_WCID_FLAG_SW_CRYPTO, &msta->wcid_flags) ||
++				  test_bit(MT_WCID_FLAG_SW_CRYPTO, &pri_slink->wcid.flags) ||
++				  (pri_vlink &&
++				   test_bit(MT_WCID_FLAG_SW_CRYPTO,
++					    &pri_vlink->msta_link.wcid.flags)) ||
++				  !(vif->offload_flags & IEEE80211_OFFLOAD_ENCAP_ENABLED)) ?
++				 1 : 0;
++		meta.bridge_punt_cpu = (meta.is_4addr || meta.sw_crypto) ? 1 : 0;
++		mt76_wed_sta_meta_update(wed, &meta);
++	}
++
 +	mtk_wed_device_sta_update(wed, &sinfo);
 +
 +	if (remove || !pri_slink)
@@ -3626,12 +4710,10 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +
 +	mtk_wed_device_mlo_links_update(wed, &minfo);
 +#endif
-+}
-+
+ }
+ 
  static int
- mt7996_mac_sta_event(struct mt7996_dev *dev, struct ieee80211_vif *vif,
- 		     struct ieee80211_sta *sta, enum mt76_sta_event ev)
-@@ -2775,6 +2867,10 @@
+@@ -2775,6 +2995,10 @@
  		break;
  	}
  
@@ -3642,7 +4724,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  out:
  	mutex_unlock(&dev->mt76.mutex);
  
-@@ -3095,8 +3191,11 @@
+@@ -3095,8 +3319,11 @@
  		mt7996_mac_sta_links_reset(dev, vif, sta, add);
  		mt7996_mac_sta_remove_links(dev, vif, sta, add, false);
  		mt7996_mac_sta_links_sync(dev, vif, sta, new_links & ~add, 0);
@@ -3656,7 +4738,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	}
  
  out:
-@@ -3116,6 +3215,7 @@
+@@ -3116,6 +3343,7 @@
  	int i;
  
  	mutex_lock(&dev->mt76.mutex);
@@ -3664,7 +4746,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  
  	/* the firmware can still hold an agreement whose delete failed, so
  	 * its table entry stays counted
-@@ -3373,7 +3473,38 @@
+@@ -3373,7 +3601,38 @@
  	links = mt7996_mac_sta_links(dev, vif, sta);
  
  	switch (params->action) {
@@ -3704,7 +4786,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		/* Since packets belonging to the same TID can be split over
  		 * multiple links, store the AMPDU state for reordering in the
  		 * primary link
-@@ -3384,18 +3515,64 @@
+@@ -3384,18 +3643,64 @@
  		mt7996_sta_ba_update(&msta->ba_rx_mask, msta->ba_rx, params,
  				     !ret);
  		break;
@@ -3770,7 +4852,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		break;
  	case IEEE80211_AMPDU_TX_STOP_FLUSH:
  	case IEEE80211_AMPDU_TX_STOP_FLUSH_CONT:
-@@ -3404,6 +3581,22 @@
+@@ -3404,6 +3709,22 @@
  		mt7996_sta_ba_update(&msta->ba_tx_mask, msta->ba_tx, params,
  				     false);
  		ret = mt7996_mcu_add_tx_ba(dev, params, vif, links, false);
@@ -3793,7 +4875,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		break;
  	case IEEE80211_AMPDU_TX_START:
  		set_bit(tid, &msta->deflink.wcid.ampdu_state);
-@@ -3415,6 +3608,22 @@
+@@ -3415,6 +3736,22 @@
  		mt7996_sta_ba_update(&msta->ba_tx_mask, msta->ba_tx, params,
  				     false);
  		ret = mt7996_mcu_add_tx_ba(dev, params, vif, links, false);
@@ -3816,7 +4898,39 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		ieee80211_stop_tx_ba_cb_irqsafe(vif, sta->addr, tid);
  		break;
  	}
-@@ -4406,7 +4615,7 @@
+@@ -3723,14 +4060,16 @@
+ 		sinfo->tx_bytes = tx_bytes;
+ 		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BYTES64);
+ 
+-		sinfo->rx_bytes = rx_bytes;
+-		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BYTES64);
+-
+ 		sinfo->tx_packets = tx_packets;
+ 		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_PACKETS);
+ 
+-		sinfo->rx_packets = rx_packets;
+-		sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_PACKETS);
++		if (rx_packets > 0) {
++			sinfo->rx_bytes = rx_bytes;
++			sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BYTES64);
++
++			sinfo->rx_packets = rx_packets;
++			sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_PACKETS);
++		}
+ 	}
+ 
+ out:
+@@ -3928,6 +4267,9 @@
+ 		mt7996_mcu_wtbl_update_hdr_trans(dev, vif, link, msta_link);
+ 		mt7996_mac_sta_link_ps_leave(dev, link, msta_link);
+ 	}
++
++	if (msta->deflink.connected)
++		mt7996_wed_sync_sta_mlo_locked(dev, vif, sta, true, false);
+ 
+ 	mutex_unlock(&dev->mt76.mutex);
+ }
+@@ -4406,7 +4748,7 @@
  {
  	if (dev->hif2 &&
  	    ((is_mt7996(&dev->mt76) && msta_link->wcid.phy_idx == MT_BAND2) ||
@@ -3825,7 +4939,30 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		return &dev->mt76.mmio.wed_hif2;
  
  	return &dev->mt76.mmio.wed;
-@@ -4581,7 +4790,7 @@
+@@ -4572,6 +4914,22 @@
+ 	    msta_link->wcid.idx >= mt7996_wtbl_sta_limit(dev))
+ 		return -EIO;
+ 
++	/*
++	 * V1-5 security & topology admission gate: refuse HW flow offload for
++	 * disabled STAs, software-encrypted STAs/VIFs, 4-Addr WDS, and AP_VLAN.
++	 */
++	if (msta_link->wcid.sta_disabled ||
++	    test_bit(MT_WCID_FLAG_SW_CRYPTO, &msta->wcid_flags) ||
++	    test_bit(MT_WCID_FLAG_SW_CRYPTO, &msta_link->wcid.flags) ||
++	    test_bit(MT_WCID_FLAG_SW_CRYPTO, &link->msta_link.wcid.flags) ||
++	    !(vif->offload_flags & IEEE80211_OFFLOAD_ENCAP_ENABLED) ||
++	    test_bit(MT_WCID_FLAG_4ADDR, &msta->wcid_flags) ||
++	    test_bit(MT_WCID_FLAG_4ADDR, &msta_link->wcid.flags) ||
++	    vif->type == NL80211_IFTYPE_AP_VLAN ||
++	    (ctx->dev && ctx->dev->ieee80211_ptr &&
++	     ctx->dev->ieee80211_ptr->iftype == NL80211_IFTYPE_AP_VLAN))
++		return -EOPNOTSUPP;
++
+ 	wed = mt7996_sta_wed(dev, msta_link);
+ 
+ 	if (!mtk_wed_device_active(wed) &&
+@@ -4581,7 +4939,7 @@
  	path->type = DEV_PATH_MTK_WDMA;
  	path->dev = ctx->dev;
  #ifdef CONFIG_NET_MEDIATEK_SOC_WED
@@ -3834,7 +4971,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		path->mtk_wdma.wdma_idx = wed->wdma_idx;
  	else
  #endif
-@@ -4591,7 +4800,8 @@
+@@ -4591,7 +4949,8 @@
  	else
  		path->mtk_wdma.wdma_idx = link->mt76.band_idx;
  	path->mtk_wdma.bss = link->mt76.idx;
@@ -3910,7 +5047,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		} else {
  			wed->wlan.txfree_tbit = ffs(MT_INT_RX_DONE_WA_MAIN) - 1;
  			wed->wlan.wpdma_txfree = wed->wlan.phy_base + MT_RXQ_RING_BASE(0) +
-@@ -639,12 +655,18 @@
+@@ -639,11 +655,17 @@
  		return 0;
  
  	if (!hif2) {
@@ -3924,13 +5061,12 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		dev->mt76.rx_token_size = MT7996_TOKEN_SIZE +
  					  wed->wlan.rx_npkt;
  	}
- 
++
 +	if (mt76_wed_is_direct_wfdma(wed))
 +		return 0;
-+
+ 
  	*irq = wed->irq;
  	dev->mt76.dma_dev = wed->dev;
- 
 @@ -718,7 +740,8 @@
  	mdev->mmio.irqmask |= set;
  
@@ -3978,3 +5114,44 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  			mtk_wed_device_irq_set_mask(&dev->mt76.mmio.wed_hif2, 0);
  		else
  			mt76_wr(dev, MT_INT1_MASK_CSR, 0);
+--- a/mt7996/mt7996.h
++++ b/mt7996/mt7996.h
+@@ -311,6 +311,20 @@
+ 
+ 	bool epcs;
+ 	u8 epcs_slot;
++
++	/* V2: WOE PLCR fairness, PS/TWT clamp, RSSI fallback, 15s FDB touch */
++	u32 plcr_last_kbps;
++	unsigned long ps_since;
++	unsigned long fdb_last_touch;
++	u32 fdb_prev_tx_pkts;
++	u64 fdb_prev_rx_airtime;
++	u64 ps_prev_rx_airtime;
++	unsigned long weak_since;
++	u64 woe_prev_tx_metric;
++	unsigned long woe_active_ts;
++	unsigned long woe_meta_last_ts;
++	s8 woe_last_rssi;
++	u8 woe_last_link_flags;
+ 
+ 	struct rcu_head rcu_head;
+ };
+@@ -673,6 +687,7 @@
+ 	bool radar_required;
+ 	bool offchan_bcn_stopped;
+ 	bool fw_offchannel;
++	unsigned long plcr_last_eval;
+ };
+ 
+ struct mt7996_dev {
+@@ -693,6 +708,9 @@
+ 	u32 q_wfdma_mask;
+ 
+ 	u64 mld_idx_mask;
++	u8 wired_pressure_lvl;
++	u8 woe_tok_pressure;
++	unsigned long wired_pressure_ts;
+ 	u64 mld_remap_idx_mask;
+ 
+ 	const struct mt76_bus_ops *bus_ops;

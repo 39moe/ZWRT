@@ -61,9 +61,11 @@
 #define NNP_SDT0_W1_FLAG_WOE_WCID_VFY	(1U << 1)  /* w1[17]: Stage-1 RX parse */
 #define NNP_SDT0_W1_FLAG_WOE_HW_TXD	(1U << 15) /* w1[31]: Stage-5 NP_SECTION */
 
-/* `ZX279133` NPPT global WOE descriptor mode (`HAL-18`) */
+/* `ZX279133` NPPT global WOE descriptor mode (`HAL-18`) & SER drop/reset */
 #define NNP_NPPT_GLB_EXTEND_MODE_REG	0x00018cU
 #define NNP_NPPT_GLB_WOE_DESC_MODE_REG	0x000190U
+#define NNP_NPPT_GLB_WOE_TX_BAND_DROP	0x000198U
+#define NNP_CRM_IDM_WOE_RST_REG		0x2c0010U /* active-low BIT(25+b)|BIT(28+b) */
 
 /* === `NPPT + 0x18000` Hardware 802.11 RX BA Reorder Engine (`HAL-10..12`) === */
 #define NNP_REORDER_BASE		0x018000U
@@ -135,7 +137,9 @@ struct nnp_wifi_vap_entry {
 	u8  active;
 	u8  band_idx;
 	u8  hw_port;
-	u8  pad0;
+	u8  bss_idx;
+	u8  has_bss;
+	u8  pad[3];
 	int ifindex;
 };
 
@@ -168,6 +172,7 @@ struct nnp_wifi_peer_entry {
 	u8  mld_mac[ETH_ALEN];
 	u32 mlo_ext32;
 	u8  sdt12_key_rw8[8];
+	int vap_ifindex;
 };
 
 struct nnp_wifi_ba_slot {
@@ -180,6 +185,7 @@ struct nnp_wifi_ba_slot {
 	u16 primary_wcid12;
 	u16 ssn12;
 	u16 win_size;
+	unsigned long last_used_jiffies;
 	u16 link_wcids12[NNP_WIFI_MAX_MLO_LINKS];
 };
 
@@ -249,6 +255,41 @@ static bool nnp_wifi_sdt_is_bound(const struct nnp_driver *drv, u8 hw_sdt_no)
 	return false;
 }
 
+/* Caller holds `vpriv->base.datapath_lock` (and NOT `np_ind_lock`) */
+static void nnp_wifi_ensure_rx_sdts_bound_locked(struct nnp_kmod_priv *vpriv)
+{
+	struct nnp_driver *drv;
+	int rc;
+
+	if (!vpriv || !vpriv->v2_drv || !vpriv->v2_drv->fw_loaded ||
+	    vpriv->v2_drv->is_probe_mode)
+		return;
+	drv = vpriv->v2_drv;
+	if (!drv->hw_ops.sdt_bind_eram)
+		return;
+
+	if (!nnp_wifi_sdt_is_bound(drv, NNP_WIFI_SDT17_NO)) {
+		rc = drv->hw_ops.sdt_bind_eram(drv->hw_ctx, NNP_WIFI_SDT17_NO,
+					       NNP_WIFI_SDT17_BASE_BLK,
+					       NNP_WIFI_SDT17_DEPTH, 16U);
+		if (rc == 0)
+			drv->sdts_bound_lo |= BIT_ULL(NNP_WIFI_SDT17_NO);
+		else
+			pr_warn("nnp-wifi: dynamic SDT17 bind failed rc=%d\n",
+				rc);
+	}
+	if (!nnp_wifi_sdt_is_bound(drv, NNP_WIFI_SDT18_NO)) {
+		rc = drv->hw_ops.sdt_bind_eram(drv->hw_ctx, NNP_WIFI_SDT18_NO,
+					       NNP_WIFI_SDT18_BASE_BLK,
+					       NNP_WIFI_SDT18_DEPTH, 16U);
+		if (rc == 0)
+			drv->sdts_bound_lo |= BIT_ULL(NNP_WIFI_SDT18_NO);
+		else
+			pr_warn("nnp-wifi: dynamic SDT18 bind failed rc=%d\n",
+				rc);
+	}
+}
+
 /* Caller holds `vpriv->base.datapath_lock` */
 static int nnp_wifi_write_sdt17_row_locked(struct nnp_kmod_priv *vpriv,
 					   u16 wcid12,
@@ -270,14 +311,21 @@ static int nnp_wifi_write_sdt17_row_locked(struct nnp_kmod_priv *vpriv,
 	if (pe && pe->occupied) {
 		mac = pe->is_mlo ? pe->mld_mac : pe->sta_mac;
 		/*
-		 * On ZX279132, Pass 1 submits frames into NPPT HW BA Reorder
-		 * with `r17[31:26] = vport6` in `16..47` so Pass 2 enters
-		 * `SPA[16..47] -> ad80[68]` without re-entering Pass 1 (`SPA[49..50]`).
-		 * DL TX egress keeps `49 + link_band2` via `nnp_wifi_lookup_peer_mlo_ext`.
+		 * Logical ingress vport6 written into `V2_CTX0_SPR[5:0]` by `SDT 17`:
+		 * - When Pass 2 `SPA[16..18]` is active (ZX279132 & ZX279133 modular
+		 *   Pass 1 WOE RX -> NPPT Reorder), write `vport6 = 16 + band` so
+		 *   Pass 2 enters `SPA[16..18]` cleanly without re-entering Pass 1.
+		 * - Fallback (no Pass 2 SPA_PROG): canonical `49 + band` (`49/50/51`).
 		 */
-		hw_vport6 = vpriv->base.is_zx279132 ?
-			    (u8)(NNP_WIFI_132_RX_VPORT_BASE + (link_band2 & 1U)) :
-			    (u8)(NNP_WIFI_VPORT_BAND0 + (link_band2 & 0x3U));
+		if (vpriv->base.is_zx279132 ||
+		    nnp_wifi_132_rx_pass2_active(vpriv))
+			hw_vport6 = (u8)(NNP_WIFI_132_RX_VPORT_BASE +
+					 (vpriv->base.is_zx279132 ?
+					  (link_band2 & 1U) :
+					  (link_band2 & 0x3U)));
+		else
+			hw_vport6 = (u8)(NNP_WIFI_VPORT_BAND0 +
+					 (link_band2 & 0x3U));
 		/* ABI 2.3 `SDT 17` (`m11_nnp_sync.rs:2890..2898`): w0[5:0]=vport6, w0[17:6]=vid12 */
 		w0 = 0x80000000U |
 		     (pe->authorized ? BIT(30) : 0U) |
@@ -480,7 +528,8 @@ static void nnp_wifi_sync_sdt4_nhs_for_peer_locked(struct nnp_kmod_priv *vpriv,
 		put_unaligned_le32(pe->mlo_ext32 & 0x7fffffffU, &v.refcnt_shadow);
 		w7 = (s->spec.qinq_push ? (u32)s->spec.inner_tci :
 		      ((u32)pe->pri_bss6 & 0x3fU)) |
-		     (((u32)s->spec.woe_wcid12 & 0x0fffU) << 16);
+		     (((u32)s->spec.woe_wcid12 & 0x0fffU) << 16) |
+		     (((u32)pe->pri_bss6 & 0x0fU) << 28);
 		put_unaligned_le32(w7, &v.inner_tci16_and_gem_or_wcid16);
 
 		(void)nnp_zcam5120_upsert(ledger, NNP_SDT4_NH_ENCAP_SDT_NO,
@@ -636,17 +685,28 @@ static void nnp_wifi_enable_sdt0_features_locked(struct nnp_kmod_priv *vpriv)
 
 	if (woe_ports_bmap) {
 		int rc_f, rc_t, rc_v, rc_m;
-		u64 rx132_bmap = 0ULL;
+		u64 rx_extra_bmap = 0ULL;
 
 		woe_feats = sup & (GENMASK(5, 0) | BIT(7) | NNP_FEAT_WOE);
 		if (vpriv->base.is_zx279132) {
 			for (b = 0U; b < 2U; ++b) {
 				if (st->vports[b].registered)
-					rx132_bmap |= BIT_ULL(NNP_WIFI_132_RX_VPORT_BASE + b);
+					rx_extra_bmap |= BIT_ULL(NNP_WIFI_132_RX_VPORT_BASE + b);
+			}
+		} else {
+			/*
+			 * ZX279133: WOE RX Pass 1 enters SPA on ports 49/51/53,
+			 * and NPPT HW BA Reorder Pass 2 re-enters on ports 16/17/18.
+			 */
+			for (b = 0U; b < NNP_WIFI_MAX_BANDS; ++b) {
+				if (st->vports[b].registered) {
+					rx_extra_bmap |= BIT_ULL(NNP_WIFI_VPORT_BAND0 + 2U * b);
+					rx_extra_bmap |= BIT_ULL(NNP_WIFI_132_RX_VPORT_BASE + b);
+				}
 			}
 		}
 		rc_f = nnp_drv_set_feature_ports(
-			drv, woe_ports_bmap | rx132_bmap, woe_feats, true);
+			drv, woe_ports_bmap | rx_extra_bmap, woe_feats, true);
 		for (b = 0U; b < NNP_WIFI_MAX_BANDS; ++b) {
 			u8 hp = st->vports[b].hw_port;
 			u8 mode2 = 0U;
@@ -670,7 +730,23 @@ static void nnp_wifi_enable_sdt0_features_locked(struct nnp_kmod_priv *vpriv)
 			if (rc_f || rc_t || rc_v || rc_m)
 				pr_warn("nnp-wifi: sdt0 sync port=%u mode=%u rc=%d/%d/%d/%d\n",
 					hp, mode2, rc_f, rc_t, rc_v, rc_m);
-			if (vpriv->base.is_zx279132 && b < 2U) {
+			if (!vpriv->base.is_zx279132) {
+				u8 rx_hp = (u8)(NNP_WIFI_VPORT_BAND0 + 2U * b);
+
+				if (rx_hp != hp) {
+					(void)nnp_drv_set_port_w1_flag(
+						drv, rx_hp,
+						NNP_SDT0_W1_FLAG_WOE_HW_TXD,
+						true);
+					(void)nnp_drv_set_port_w1_flag(
+						drv, rx_hp,
+						NNP_SDT0_W1_FLAG_WOE_WCID_VFY,
+						mode2 != 0U);
+					(void)nnp_drv_set_port_woe_chip_mode(
+						drv, rx_hp, mode2);
+				}
+			}
+			if (b < (vpriv->base.is_zx279132 ? 2U : NNP_WIFI_MAX_BANDS)) {
 				u8 rp = (u8)(NNP_WIFI_132_RX_VPORT_BASE + b);
 
 				/* Pass 2 receives pure 802.3 from NPPT Reorder: WCID_VFY=0, mode=0 */
@@ -721,27 +797,176 @@ static void nnp_wifi_flush_peer_flows_locked(struct nnp_kmod_priv *vpriv,
 }
 
 static void nnp_wifi_bind_vap_locked(struct nnp_wifi_accel_state *st,
-				     u8 band_idx, u8 hw_port, int ifindex)
+				     u8 band_idx, u8 hw_port, int ifindex,
+				     u8 bss_idx, bool has_bss)
 {
 	unsigned int i, free_idx = NNP_WIFI_MAX_VAPS;
+	unsigned int stale_idx = NNP_WIFI_MAX_VAPS;
+	unsigned int matched_idx = NNP_WIFI_MAX_VAPS;
+	u8 bss = bss_idx & 0x3fU;
 
 	if (ifindex <= 0)
 		return;
 	for (i = 0U; i < NNP_WIFI_MAX_VAPS; ++i) {
-		if (st->vaps[i].active && st->vaps[i].ifindex == ifindex) {
-			st->vaps[i].band_idx = band_idx;
-			st->vaps[i].hw_port = hw_port;
-			return;
+		if (!st->vaps[i].active) {
+			if (free_idx == NNP_WIFI_MAX_VAPS)
+				free_idx = i;
+			continue;
 		}
-		if (!st->vaps[i].active && free_idx == NNP_WIFI_MAX_VAPS)
-			free_idx = i;
+		if (st->vaps[i].ifindex == ifindex) {
+			if (matched_idx == NNP_WIFI_MAX_VAPS) {
+				matched_idx = i;
+				st->vaps[i].band_idx = band_idx;
+				st->vaps[i].hw_port = hw_port;
+				if (has_bss) {
+					st->vaps[i].bss_idx = bss;
+					st->vaps[i].has_bss = 1U;
+				}
+			} else {
+				WRITE_ONCE(st->vaps[i].active, 0U);
+			}
+			continue;
+		}
+		if (has_bss && st->vaps[i].band_idx == band_idx &&
+		    st->vaps[i].has_bss && st->vaps[i].bss_idx == bss) {
+			/*
+			 * Reassigning `(band_idx, bss)` to a newly recreated
+			 * VAP netdev: update in place (or drop duplicates) so
+			 * dead ifindexes never shadow live VAPs.
+			 */
+			if (matched_idx == NNP_WIFI_MAX_VAPS) {
+				matched_idx = i;
+				st->vaps[i].hw_port = hw_port;
+				WRITE_ONCE(st->vaps[i].ifindex, ifindex);
+			} else {
+				WRITE_ONCE(st->vaps[i].active, 0U);
+			}
+			continue;
+		}
+		if (stale_idx == NNP_WIFI_MAX_VAPS) {
+			rcu_read_lock();
+			if (!dev_get_by_index_rcu(&init_net,
+						  st->vaps[i].ifindex))
+				stale_idx = i;
+			rcu_read_unlock();
+		}
 	}
+	if (matched_idx < NNP_WIFI_MAX_VAPS)
+		return;
+	if (free_idx == NNP_WIFI_MAX_VAPS)
+		free_idx = stale_idx;
 	if (free_idx < NNP_WIFI_MAX_VAPS) {
-		st->vaps[free_idx].active = 1U;
 		st->vaps[free_idx].band_idx = band_idx;
 		st->vaps[free_idx].hw_port = hw_port;
-		st->vaps[free_idx].ifindex = ifindex;
+		st->vaps[free_idx].bss_idx = has_bss ? bss : 0U;
+		st->vaps[free_idx].has_bss = has_bss ? 1U : 0U;
+		WRITE_ONCE(st->vaps[free_idx].ifindex, ifindex);
+		smp_wmb();
+		WRITE_ONCE(st->vaps[free_idx].active, 1U);
 	}
+}
+
+static int nnp_wifi_lookup_vap_ifindex_rcu(const struct nnp_wifi_accel_state *st,
+					   u8 band_idx, u8 bss_idx)
+{
+	unsigned int i;
+
+	for (i = 0U; i < NNP_WIFI_MAX_VAPS; ++i) {
+		if (!READ_ONCE(st->vaps[i].active))
+			continue;
+		if (READ_ONCE(st->vaps[i].band_idx) == band_idx &&
+		    READ_ONCE(st->vaps[i].has_bss) &&
+		    READ_ONCE(st->vaps[i].bss_idx) == (bss_idx & 0x3fU)) {
+			int ifidx = READ_ONCE(st->vaps[i].ifindex);
+
+			if (ifidx > 0 && dev_get_by_index_rcu(&init_net, ifidx))
+				return ifidx;
+		}
+	}
+	return 0;
+}
+
+static void nnp_wifi_teardown_peer_locked(struct nnp_kmod_priv *vpriv,
+					  struct nnp_wifi_accel_state *st,
+					  u16 slot, u16 *out_clear_plcr_meter)
+{
+	struct nnp_wifi_peer_entry *pe = &st->peers[slot];
+	unsigned int i;
+
+	if (pe->sdt12_installed && vpriv->v2_drv && vpriv->v2_drv->fw_loaded) {
+		(void)nnp_zcam5120_delete(
+			&vpriv->v2_drv->zcam_ledger,
+			NNP_SDT12_WOE_STA_SDT_NO,
+			pe->sdt12_key_rw8, 8U,
+			vpriv->v2_drv->hw_ops.zcam_write_entry,
+			vpriv->v2_drv->hw_ctx);
+	}
+	(void)nnp_wifi_write_sdt17_row_locked(vpriv, pe->pri_wcid12, NULL, 0U);
+	if (pe->sec_valid && pe->sec_wcid12 > 0U &&
+	    pe->sec_wcid12 < NNP_WIFI_MAX_WCID &&
+	    pe->sec_wcid12 != pe->pri_wcid12)
+		(void)nnp_wifi_write_sdt17_row_locked(vpriv, pe->sec_wcid12,
+						      NULL, 0U);
+	for (i = 0U; i < NNP_WIFI_MAX_MLO_LINKS; ++i) {
+		u16 lw = pe->link_wcids12[i];
+
+		if (lw > 0U && lw < NNP_WIFI_MAX_WCID)
+			(void)nnp_wifi_write_sdt17_row_locked(
+				vpriv, lw, NULL, 0U);
+	}
+	nnp_wifi_flush_peer_flows_locked(vpriv, pe);
+	if (out_clear_plcr_meter && pe->enable_plcr &&
+	    pe->plcr_meter12 >= NNP_WIFI_PLCR_METER_BASE &&
+	    pe->plcr_meter12 < NNP_WIFI_PLCR_METER_BASE +
+			       NNP_WIFI_PLCR_METER_COUNT)
+		*out_clear_plcr_meter = pe->plcr_meter12;
+	st->wcid_ba_tx_mask[pe->pri_wcid12] = 0U;
+	if (pe->sec_valid && pe->sec_wcid12 > 0U &&
+	    pe->sec_wcid12 < NNP_WIFI_MAX_WCID)
+		st->wcid_ba_tx_mask[pe->sec_wcid12] = 0U;
+	for (i = 0U; i < NNP_WIFI_MAX_MLO_LINKS; ++i) {
+		u16 lw = pe->link_wcids12[i];
+
+		if (lw > 0U && lw < NNP_WIFI_MAX_WCID)
+			st->wcid_ba_tx_mask[lw] = 0U;
+	}
+	nnp_wifi_unbind_peer_wcids(st, slot);
+	WRITE_ONCE(pe->occupied, 0U);
+	smp_wmb();
+	memset(pe, 0, sizeof(*pe));
+}
+
+static bool nnp_wifi_peer_matches_cfg_mac(const struct nnp_wifi_peer_entry *pe,
+					  const struct nnp_wifi_sta_cfg *cfg)
+{
+	if (!pe->occupied || !cfg)
+		return false;
+	if (cfg->is_mlo && pe->is_mlo &&
+	    is_valid_ether_addr(cfg->mld_mac) &&
+	    ether_addr_equal(pe->mld_mac, cfg->mld_mac))
+		return true;
+	if (is_valid_ether_addr(cfg->sta_mac) &&
+	    ether_addr_equal(pe->sta_mac, cfg->sta_mac))
+		return true;
+	return false;
+}
+
+static bool nnp_wifi_peer_owns_wcid(const struct nnp_wifi_peer_entry *pe,
+				    u16 wcid12)
+{
+	unsigned int i;
+
+	if (!pe->occupied || wcid12 == 0U)
+		return false;
+	if (pe->pri_wcid12 == wcid12 ||
+	    (pe->sec_valid && pe->sec_wcid12 == wcid12))
+		return true;
+	for (i = 0U; i < NNP_WIFI_MAX_MLO_LINKS; ++i) {
+		if ((pe->valid_links_mask & BIT(i)) &&
+		    pe->link_wcids12[i] == wcid12)
+			return true;
+	}
+	return false;
 }
 
 /* =========================================================================
@@ -779,8 +1004,20 @@ int nnp_wifi_register_vport(u8 band_idx, u8 chip_gen,
 		st->vports[band_idx].rx_offload_en = rx_offload_en ? 1U : 0U;
 		st->vports[band_idx].chip_gen = chip_gen;
 		st->vports[band_idx].hw_port = hw_port;
-		st->vports[band_idx].ifindex = netdev->ifindex;
-		nnp_wifi_bind_vap_locked(st, band_idx, hw_port, netdev->ifindex);
+		if (st->vports[band_idx].ifindex <= 0) {
+			st->vports[band_idx].ifindex = netdev->ifindex;
+		} else {
+			bool live;
+
+			rcu_read_lock();
+			live = dev_get_by_index_rcu(&init_net,
+						    st->vports[band_idx].ifindex) != NULL;
+			rcu_read_unlock();
+			if (!live)
+				st->vports[band_idx].ifindex = netdev->ifindex;
+		}
+		nnp_wifi_bind_vap_locked(st, band_idx, hw_port,
+					 netdev->ifindex, 0U, false);
 		nnp_wifi_enable_sdt0_features_locked(vpriv);
 	} else {
 		unsigned int vi;
@@ -811,8 +1048,9 @@ int nnp_wifi_sta_upsert(const struct nnp_wifi_sta_cfg *cfg)
 	struct nnp_wifi_accel_state *st;
 	struct nnp_wifi_peer_entry *pe = NULL;
 	const u8 *match_mac;
-	u16 slot = NNP_WIFI_PEER_NONE, free_slot = NNP_WIFI_PEER_NONE, i;
-	u16 clear_plcr_meter = 0U;
+	u16 slot = NNP_WIFI_PEER_NONE, wcid_slot = NNP_WIFI_PEER_NONE;
+	u16 free_slot = NNP_WIFI_PEER_NONE, i;
+	u16 clear_plcr_meter = 0U, clear_plcr_meter2 = 0U;
 	int ret = 0;
 
 	if (!cfg || cfg->band_idx >= NNP_WIFI_MAX_BANDS ||
@@ -835,58 +1073,103 @@ int nnp_wifi_sta_upsert(const struct nnp_wifi_sta_cfg *cfg)
 
 	mutex_lock(&vpriv->base.datapath_lock);
 	st = vpriv->wifi_accel;
+
+	/*
+	 * V1-2 MBB roam protection:
+	 *  - On `remove`, match STRICTLY by owned WCID (`pri_wcid12` /
+	 *    `sec_wcid12` / `link_wcids12`), never by `sta_mac` alone, so a
+	 *    delayed teardown for `wcid_old` never deletes a newly roamed
+	 *    active STA holding `wcid_new`.
+	 *  - On `upsert`, locate both any MAC-matched slot and any separate
+	 *    stale slot reusing `cfg->wcid12`.
+	 */
+	if (cfg->remove) {
+		u16 by_wcid = st->wcid_to_peer[cfg->wcid12];
+		bool wcid_owned_by_other = false;
+
+		if (by_wcid < NNP_WIFI_MAX_PEERS &&
+		    nnp_wifi_peer_owns_wcid(&st->peers[by_wcid], cfg->wcid12)) {
+			if (nnp_wifi_peer_matches_cfg_mac(&st->peers[by_wcid],
+							  cfg))
+				slot = by_wcid;
+			else
+				wcid_owned_by_other = true;
+		}
+		if (slot == NNP_WIFI_PEER_NONE && !wcid_owned_by_other) {
+			for (i = 0U; i < NNP_WIFI_MAX_PEERS; ++i) {
+				if (!nnp_wifi_peer_owns_wcid(&st->peers[i],
+							     cfg->wcid12))
+					continue;
+				if (nnp_wifi_peer_matches_cfg_mac(&st->peers[i],
+								  cfg)) {
+					slot = i;
+					break;
+				}
+				wcid_owned_by_other = true;
+			}
+		}
+
+		if (slot != NNP_WIFI_PEER_NONE) {
+			pe = &st->peers[slot];
+			if (pe->pri_wcid12 == cfg->wcid12) {
+				nnp_wifi_teardown_peer_locked(
+					vpriv, st, slot, &clear_plcr_meter);
+			} else {
+				/* Secondary/link WCID removal only; keep primary */
+				(void)nnp_wifi_write_sdt17_row_locked(
+					vpriv, cfg->wcid12, NULL, 0U);
+				st->wcid_ba_tx_mask[cfg->wcid12] = 0U;
+				if (st->wcid_to_peer[cfg->wcid12] == slot)
+					st->wcid_to_peer[cfg->wcid12] =
+						NNP_WIFI_PEER_NONE;
+				if (pe->sec_valid &&
+				    pe->sec_wcid12 == cfg->wcid12) {
+					pe->sec_valid = 0U;
+					pe->sec_wcid12 = 0U;
+					pe->mlo_ext32 = nnp_woe_pack_mlo_ext32(
+						false, pe->chip_gen, 0U, 0U,
+						0U, 0U);
+					(void)nnp_wifi_upsert_sdt12_peer_locked(
+						vpriv, pe);
+				}
+				for (i = 0U; i < NNP_WIFI_MAX_MLO_LINKS; ++i) {
+					if (pe->link_wcids12[i] == cfg->wcid12) {
+						pe->link_wcids12[i] = 0U;
+						pe->valid_links_mask &=
+							(u8)~BIT(i);
+					}
+				}
+			}
+		} else if (!wcid_owned_by_other) {
+			(void)nnp_wifi_write_sdt17_row_locked(vpriv, cfg->wcid12,
+							      NULL, 0U);
+			st->wcid_ba_tx_mask[cfg->wcid12] = 0U;
+		}
+		goto out_unlock;
+	}
+
 	for (i = 0U; i < NNP_WIFI_MAX_PEERS; ++i) {
 		if (!st->peers[i].occupied) {
 			if (free_slot == NNP_WIFI_PEER_NONE)
 				free_slot = i;
 			continue;
 		}
-		if ((cfg->is_mlo && st->peers[i].is_mlo &&
-		     ether_addr_equal(st->peers[i].mld_mac, cfg->mld_mac)) ||
-		    ether_addr_equal(st->peers[i].sta_mac, cfg->sta_mac) ||
-		    st->peers[i].pri_wcid12 == cfg->wcid12) {
+		if (slot == NNP_WIFI_PEER_NONE &&
+		    ((cfg->is_mlo && st->peers[i].is_mlo &&
+		      ether_addr_equal(st->peers[i].mld_mac, cfg->mld_mac)) ||
+		     ether_addr_equal(st->peers[i].sta_mac, cfg->sta_mac)))
 			slot = i;
-			break;
-		}
+		if (wcid_slot == NNP_WIFI_PEER_NONE &&
+		    nnp_wifi_peer_owns_wcid(&st->peers[i], cfg->wcid12))
+			wcid_slot = i;
 	}
 
-	if (cfg->remove) {
-		if (slot != NNP_WIFI_PEER_NONE) {
-			pe = &st->peers[slot];
-			if (pe->sdt12_installed && vpriv->v2_drv &&
-			    vpriv->v2_drv->fw_loaded) {
-				(void)nnp_zcam5120_delete(
-					&vpriv->v2_drv->zcam_ledger,
-					NNP_SDT12_WOE_STA_SDT_NO,
-					pe->sdt12_key_rw8, 8U,
-					vpriv->v2_drv->hw_ops.zcam_write_entry,
-					vpriv->v2_drv->hw_ctx);
-			}
-			(void)nnp_wifi_write_sdt17_row_locked(vpriv,
-							      pe->pri_wcid12,
-							      NULL, 0U);
-			for (i = 0U; i < NNP_WIFI_MAX_MLO_LINKS; ++i) {
-				u16 lw = pe->link_wcids12[i];
-
-				if (lw > 0U && lw < NNP_WIFI_MAX_WCID)
-					(void)nnp_wifi_write_sdt17_row_locked(
-						vpriv, lw, NULL, 0U);
-			}
-			nnp_wifi_flush_peer_flows_locked(vpriv, pe);
-			if (pe->enable_plcr &&
-			    pe->plcr_meter12 >= NNP_WIFI_PLCR_METER_BASE &&
-			    pe->plcr_meter12 < NNP_WIFI_PLCR_METER_BASE +
-					       NNP_WIFI_PLCR_METER_COUNT)
-				clear_plcr_meter = pe->plcr_meter12;
-			st->wcid_ba_tx_mask[pe->pri_wcid12] = 0U;
-			nnp_wifi_unbind_peer_wcids(st, slot);
-			memset(pe, 0, sizeof(*pe));
-		} else {
-			(void)nnp_wifi_write_sdt17_row_locked(vpriv, cfg->wcid12,
-							      NULL, 0U);
-			st->wcid_ba_tx_mask[cfg->wcid12] = 0U;
-		}
-		goto out_unlock;
+	/* Evict unrelated stale peer still holding cfg->wcid12 */
+	if (wcid_slot != NNP_WIFI_PEER_NONE && wcid_slot != slot) {
+		nnp_wifi_teardown_peer_locked(vpriv, st, wcid_slot,
+					      &clear_plcr_meter2);
+		if (free_slot == NNP_WIFI_PEER_NONE)
+			free_slot = wcid_slot;
 	}
 
 	if (slot == NNP_WIFI_PEER_NONE) {
@@ -897,11 +1180,72 @@ int nnp_wifi_sta_upsert(const struct nnp_wifi_sta_cfg *cfg)
 		slot = free_slot;
 		memset(&st->peers[slot], 0, sizeof(st->peers[slot]));
 	} else {
+		struct nnp_wifi_peer_entry *old = &st->peers[slot];
+		bool wcid_changed = (old->pri_wcid12 != cfg->wcid12);
+		bool link_changed = wcid_changed ||
+				    (old->pri_band2 != cfg->band_idx) ||
+				    (old->pri_bss6 != (cfg->bss_idx & 0x3fU)) ||
+				    (old->bss_vid12 != (cfg->bss_vid12 & 0x0fffU));
+
+		if (wcid_changed) {
+			/*
+			 * V1-2 MBB roam (`wcid_old -> wcid_new`): synchronously
+			 * clear `SDT 17[wcid_old]`, flush flows bound to old
+			 * WCID, and clear old PLCR meter state.
+			 */
+			(void)nnp_wifi_write_sdt17_row_locked(
+				vpriv, old->pri_wcid12, NULL, 0U);
+			st->wcid_ba_tx_mask[old->pri_wcid12] = 0U;
+			if (old->sec_valid && old->sec_wcid12 > 0U &&
+			    old->sec_wcid12 < NNP_WIFI_MAX_WCID &&
+			    old->sec_wcid12 != cfg->wcid12) {
+				(void)nnp_wifi_write_sdt17_row_locked(
+					vpriv, old->sec_wcid12, NULL, 0U);
+				st->wcid_ba_tx_mask[old->sec_wcid12] = 0U;
+			}
+			for (i = 0U; i < NNP_WIFI_MAX_MLO_LINKS; ++i) {
+				u16 lw = old->link_wcids12[i];
+
+				if (lw > 0U && lw < NNP_WIFI_MAX_WCID &&
+				    lw != cfg->wcid12) {
+					(void)nnp_wifi_write_sdt17_row_locked(
+						vpriv, lw, NULL, 0U);
+					st->wcid_ba_tx_mask[lw] = 0U;
+				}
+			}
+			nnp_wifi_flush_peer_flows_locked(vpriv, old);
+			if (old->enable_plcr &&
+			    old->plcr_meter12 >= NNP_WIFI_PLCR_METER_BASE &&
+			    old->plcr_meter12 < NNP_WIFI_PLCR_METER_BASE +
+						NNP_WIFI_PLCR_METER_COUNT &&
+			    !(cfg->enable_plcr &&
+			      (cfg->plcr_meter12 & 0x0fffU) == old->plcr_meter12))
+				clear_plcr_meter = old->plcr_meter12;
+		} else if (link_changed) {
+			nnp_wifi_flush_peer_flows_locked(vpriv, old);
+		}
+		if (link_changed && cfg->vap_ifindex <= 0)
+			WRITE_ONCE(old->vap_ifindex, 0);
 		nnp_wifi_unbind_peer_wcids(st, slot);
 	}
 
 	pe = &st->peers[slot];
-	pe->occupied = 1U;
+	if (cfg->vap_ifindex > 0) {
+		nnp_wifi_bind_vap_locked(
+			st, cfg->band_idx,
+			(u8)(NNP_WIFI_VPORT_BAND0 + cfg->band_idx),
+			cfg->vap_ifindex, cfg->bss_idx, true);
+		WRITE_ONCE(pe->vap_ifindex, cfg->vap_ifindex);
+	} else if (pe->vap_ifindex <= 0) {
+		int resolved;
+
+		rcu_read_lock();
+		resolved = nnp_wifi_lookup_vap_ifindex_rcu(
+			st, cfg->band_idx, cfg->bss_idx);
+		rcu_read_unlock();
+		if (resolved > 0)
+			WRITE_ONCE(pe->vap_ifindex, resolved);
+	}
 	memcpy(pe->sta_mac, cfg->sta_mac, ETH_ALEN);
 	memcpy(pe->mld_mac, cfg->is_mlo ? cfg->mld_mac : cfg->sta_mac, ETH_ALEN);
 	pe->pri_wcid12 = cfg->wcid12;
@@ -937,6 +1281,8 @@ int nnp_wifi_sta_upsert(const struct nnp_wifi_sta_cfg *cfg)
 					       pe->sec_bss6,
 					       pe->sec_band2,
 					       pe->sec_wcid12);
+	smp_wmb();
+	WRITE_ONCE(pe->occupied, 1U);
 
 	st->wcid_to_peer[pe->pri_wcid12] = slot;
 	if (pe->sec_valid)
@@ -969,6 +1315,9 @@ out_unlock:
 	mutex_unlock(&vpriv->base.datapath_lock);
 	if (clear_plcr_meter)
 		(void)nnp_plcr_configure_meter(&vpriv->base, clear_plcr_meter,
+						0U, 0U, 0U);
+	if (clear_plcr_meter2 && clear_plcr_meter2 != clear_plcr_meter)
+		(void)nnp_plcr_configure_meter(&vpriv->base, clear_plcr_meter2,
 						0U, 0U, 0U);
 	mutex_unlock(&g_wifi_bind_lock);
 	return ret;
@@ -1012,8 +1361,13 @@ int nnp_wifi_sta_set_plcr(u16 wcid12, u32 kbps, u32 burst_ms)
 			ret = nnp_wifi_upsert_sdt12_peer_locked(vpriv, pe);
 		}
 		mutex_unlock(&vpriv->base.datapath_lock);
+		/*
+		 * V2-2 safety: never program (0,0,0) (100% HW dropper) into a
+		 * peer's meter slot; leave a 10 Gbps pass-through ceiling so
+		 * any in-flight packet racing SDT12 clear is never blackholed.
+		 */
 		(void)nnp_plcr_configure_meter(&vpriv->base, meter_id,
-						0U, 0U, 0U);
+						10000000U, 10000000U, 20U);
 		mutex_unlock(&g_wifi_bind_lock);
 		return ret;
 	}
@@ -1331,6 +1685,9 @@ int nnp_wifi_rx_ba_cmd(struct nnp_wifi_rx_ba_req *req)
 
 	mutex_lock(&vpriv->base.datapath_lock);
 	st = vpriv->wifi_accel;
+	req->evicted = 0U;
+	req->evicted_tid3 = 0U;
+	req->evicted_wcid12 = 0U;
 	baid = nnp_find_ba_slot_locked(st, req);
 
 	if (req->op == NNP_WIFI_RX_BA_SETUP) {
@@ -1349,6 +1706,36 @@ int nnp_wifi_rx_ba_cmd(struct nnp_wifi_rx_ba_req *req)
 				if (!st->ba_slots[i].in_use) {
 					baid = (int)i;
 					break;
+				}
+			}
+			/* V2-4: 32 HW BAID 30s LRU eviction (downgrade oldest idle) */
+			if (baid < 0 && max_baids > 0U) {
+				int lru_stale = -1, lru_any = -1;
+				unsigned long stale_ts = 0UL, any_ts = 0UL;
+				unsigned long now = jiffies;
+
+				for (i = 0U; i < max_baids; ++i) {
+					unsigned long ts =
+						st->ba_slots[i].last_used_jiffies;
+
+					if (lru_any < 0 || time_before(ts, any_ts)) {
+						lru_any = (int)i;
+						any_ts = ts;
+					}
+					if (time_after_eq(now, ts + 30UL * HZ) &&
+					    (lru_stale < 0 ||
+					     time_before(ts, stale_ts))) {
+						lru_stale = (int)i;
+						stale_ts = ts;
+					}
+				}
+				baid = (lru_stale >= 0) ? lru_stale : lru_any;
+				if (baid >= 0) {
+					req->evicted = 1U;
+					req->evicted_wcid12 =
+						st->ba_slots[baid].primary_wcid12;
+					req->evicted_tid3 =
+						st->ba_slots[baid].tid3;
 				}
 			}
 		}
@@ -1385,6 +1772,7 @@ int nnp_wifi_rx_ba_cmd(struct nnp_wifi_rx_ba_req *req)
 		bs->ssn12 = req->ssn12 & 0x0fffU;
 		bs->win_size = clamped_win;
 		bs->win_code3 = win_code;
+		bs->last_used_jiffies = jiffies;
 		if (req->num_links > 0U) {
 			bs->num_links = min_t(u8, req->num_links,
 					      NNP_WIFI_MAX_MLO_LINKS);
@@ -1426,6 +1814,7 @@ int nnp_wifi_rx_ba_cmd(struct nnp_wifi_rx_ba_req *req)
 		}
 		bs = &st->ba_slots[baid];
 		bs->ssn12 = req->ssn12 & 0x0fffU;
+		bs->last_used_jiffies = jiffies;
 		mutex_lock(&vpriv->base.np_ind_lock);
 		ret = nnp_reorder_exec_ba_cmd_locked(
 			&vpriv->base, (u8)baid, NNP_REORDER_CMD_BAR_SSN,
@@ -1617,17 +2006,37 @@ int nnp_wifi_hw_datapath_config(const struct nnp_wifi_hw_cfg *cfg, bool enable)
 			st->vports[b].hw_port = (u8)(NNP_WIFI_VPORT_BAND0 + b);
 		}
 
-		/* `ZX279133` NPPT global WOE descriptor mode (`HAL-18`) */
+		/* `ZX279133` NPPT global WOE descriptor mode & ring-to-band maps (`HAL-18`) */
 		if (!priv->is_zx279132) {
 			u32 ext_m = readl(priv->nppt_base +
 					  NNP_NPPT_GLB_EXTEND_MODE_REG);
 			u32 dsc_m = readl(priv->nppt_base +
 					  NNP_NPPT_GLB_WOE_DESC_MODE_REG);
+			u32 tx_rmap = readl(priv->nppt_base + 0x000194U);
+			u32 rx_bmap = readl(priv->nppt_base + 0x008decU);
 
 			writel(ext_m | BIT(0),
 			       priv->nppt_base + NNP_NPPT_GLB_EXTEND_MODE_REG);
 			writel((dsc_m & ~0x7U) | (cfg->desc_mode & 0x1U),
 			       priv->nppt_base + NNP_NPPT_GLB_WOE_DESC_MODE_REG);
+			/* Ring 0->Band 0, Ring 2->Band 1, Ring 4->Band 2 */
+			for (b = 0U; b < cfg->num_bands && b < 3U; ++b) {
+				u32 r = b * 2U;
+
+				tx_rmap = (tx_rmap & ~(0x3U << (4U * r))) |
+					  ((b & 0x3U) << (4U * r));
+				rx_bmap = (rx_bmap & ~(0x3U << (2U * r))) |
+					  ((b & 0x3U) << (2U * r));
+			}
+			writel(tx_rmap, priv->nppt_base + 0x000194U);
+			writel(rx_bmap, priv->nppt_base + 0x008decU);
+			/*
+			 * Clear WSCH_SPEND_BYTE[15:8] (woe_spend_byte = 0 for
+			 * ZX279133 EXT/TCF queues Q391..Q396, matching OEM/Slot-A).
+			 */
+			writel(readl(priv->nppt_base + 0x02c440U) &
+			       ~GENMASK(15, 8),
+			       priv->nppt_base + 0x02c440U);
 		}
 
 		/* Program `IDM + 0x0440..0x04c4` WOE Backpressure rings (`ZX279133`-only!) */
@@ -1637,16 +2046,20 @@ int nnp_wifi_hw_datapath_config(const struct nnp_wifi_hw_cfg *cfg, bool enable)
 			       idm + NNP_IDM_WOE_BP_FILL_MAX_LEN);
 			for (b = 0U; b < cfg->num_bands; ++b) {
 				u32 depth = cfg->tx_buf_ring_depth[b];
+				u32 old_d, d_field;
 
 				if (!cfg->tx_buf_ring_phys[b] || !depth)
 					continue;
+				old_d = readl(idm + NNP_IDM_WOE_BP_DEPTH(b));
+				d_field = (depth >= 4096U ?
+					   ((depth >> 12) - 1U) : 0U) << 21;
+				writel((old_d & ~GENMASK(31, 21)) | d_field,
+				       idm + NNP_IDM_WOE_BP_DEPTH(b));
 				writel(cfg->tx_buf_ring_phys[b],
 				       idm + NNP_IDM_WOE_BP_BASE(b));
 				writel((u32)(cfg->tx_buf_max_len ?
 					     cfg->tx_buf_max_len : 2048U),
 				       idm + NNP_IDM_WOE_BP_MAX_LEN(b));
-				writel((depth & 0x7ffU) << 21,
-				       idm + NNP_IDM_WOE_BP_DEPTH(b));
 			}
 		}
 
@@ -1698,6 +2111,8 @@ int nnp_wifi_hw_datapath_config(const struct nnp_wifi_hw_cfg *cfg, bool enable)
 		}
 		nnp_pps_agclk_put(priv, agclk);
 		mutex_unlock(&priv->np_ind_lock);
+		if (cfg->rx_offload_en)
+			nnp_wifi_ensure_rx_sdts_bound_locked(vpriv);
 		nnp_wifi_enable_sdt0_features_locked(vpriv);
 	} else {
 		agclk = nnp_pps_agclk_get(priv, NNP_PPS_AGCLK_PPU_REORDER);
@@ -1739,9 +2154,27 @@ int nnp_wifi_hw_bp_reset_band(u8 band_idx, u16 rptr_target, u32 refill_count)
 	idm = priv->nppt_base + NNP_IDM_BASE;
 
 	mutex_lock(&priv->np_ind_lock);
-	/* Catch #2: Assert `BP_SER`, synchronize `RPTR_RST BIT(16)|target`, release `BP_SER` */
+	/* Catch #2 + Slot A parity: CRM active-low pulse + FIFO_LEFT drain + RPTR_RST */
 	writel(readl(idm + NNP_IDM_WOE_BP_SER) | BIT(band_idx),
 	       idm + NNP_IDM_WOE_BP_SER);
+	{
+		u32 rst_mask = BIT(25U + band_idx) | BIT(28U + band_idx);
+		u32 crm = readl(priv->nppt_base + NNP_CRM_IDM_WOE_RST_REG);
+		unsigned int poll;
+
+		writel(crm & ~rst_mask,
+		       priv->nppt_base + NNP_CRM_IDM_WOE_RST_REG);
+		udelay(5);
+		writel(crm | rst_mask,
+		       priv->nppt_base + NNP_CRM_IDM_WOE_RST_REG);
+		udelay(5);
+		for (poll = 0U; poll < 50U; ++poll) {
+			if ((readl(idm + NNP_IDM_WOE_BP_FIFO_LEFT(band_idx)) &
+			     0x1ffU) == 0U)
+				break;
+			udelay(10);
+		}
+	}
 	writel(BIT(16) | ((u32)rptr_target & 0xffffU),
 	       idm + NNP_IDM_WOE_BP_RPTR_RST(band_idx));
 	udelay(2);
@@ -1757,15 +2190,125 @@ int nnp_wifi_hw_bp_reset_band(u8 band_idx, u16 rptr_target, u32 refill_count)
 }
 EXPORT_SYMBOL_GPL(nnp_wifi_hw_bp_reset_band);
 
-int nnp_wifi_hw_bp_push_doorbell(u8 band_idx, u32 pushed_count)
+int nnp_wifi_hw_tx_band_drop(u8 band_idx, bool drop)
+{
+	struct nnp_kmod_priv *vpriv;
+	struct nnp_priv *priv;
+	u32 val;
+
+	if (band_idx >= NNP_WIFI_MAX_BANDS)
+		return -EINVAL;
+
+	mutex_lock(&g_wifi_bind_lock);
+	vpriv = g_active_vpriv;
+	if (!vpriv || !vpriv->wifi_accel) {
+		mutex_unlock(&g_wifi_bind_lock);
+		return -ENODEV;
+	}
+	priv = &vpriv->base;
+	if (priv->is_zx279132 || !priv->nppt_base) {
+		mutex_unlock(&g_wifi_bind_lock);
+		return 0;
+	}
+	mutex_lock(&priv->np_ind_lock);
+	val = readl(priv->nppt_base + NNP_NPPT_GLB_WOE_TX_BAND_DROP);
+	if (drop)
+		val |= BIT(band_idx);
+	else
+		val &= ~BIT(band_idx);
+	writel(val, priv->nppt_base + NNP_NPPT_GLB_WOE_TX_BAND_DROP);
+	mutex_unlock(&priv->np_ind_lock);
+	mutex_unlock(&g_wifi_bind_lock);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(nnp_wifi_hw_tx_band_drop);
+
+#define NNP_WIFI_DEFER_SLOTS 64U
+struct nnp_wifi_defer_slot {
+	unsigned long cookie;
+	unsigned long ts;
+	int err;
+	bool valid;
+};
+
+static DEFINE_SPINLOCK(g_wifi_defer_lock);
+static atomic_t g_wifi_defer_cnt = ATOMIC_INIT(0);
+static struct nnp_wifi_defer_slot g_wifi_defer_slots[NNP_WIFI_DEFER_SLOTS];
+
+void nnp_wifi_flow_defer_cookie(unsigned long cookie, int err)
+{
+	unsigned long flags, now = jiffies, oldest_ts = 0UL;
+	unsigned int i, dst = 0U;
+	bool found_free = false;
+
+	if (!cookie || err >= 0)
+		return;
+	spin_lock_irqsave(&g_wifi_defer_lock, flags);
+	for (i = 0U; i < NNP_WIFI_DEFER_SLOTS; ++i) {
+		if (g_wifi_defer_slots[i].valid) {
+			if (g_wifi_defer_slots[i].cookie == cookie) {
+				g_wifi_defer_slots[i].err = err;
+				g_wifi_defer_slots[i].ts = now;
+				spin_unlock_irqrestore(&g_wifi_defer_lock, flags);
+				return;
+			}
+			if (time_after(now, g_wifi_defer_slots[i].ts + 5UL * HZ)) {
+				g_wifi_defer_slots[i].valid = false;
+				g_wifi_defer_slots[i].cookie = 0UL;
+				atomic_dec(&g_wifi_defer_cnt);
+			} else if (!found_free &&
+				   (oldest_ts == 0UL ||
+				    time_before(g_wifi_defer_slots[i].ts, oldest_ts))) {
+				oldest_ts = g_wifi_defer_slots[i].ts;
+				dst = i;
+			}
+		}
+		if (!g_wifi_defer_slots[i].valid && !found_free) {
+			dst = i;
+			found_free = true;
+		}
+	}
+	if (!g_wifi_defer_slots[dst].valid)
+		atomic_inc(&g_wifi_defer_cnt);
+	g_wifi_defer_slots[dst].cookie = cookie;
+	g_wifi_defer_slots[dst].ts = now;
+	g_wifi_defer_slots[dst].err = err;
+	g_wifi_defer_slots[dst].valid = true;
+	spin_unlock_irqrestore(&g_wifi_defer_lock, flags);
+}
+EXPORT_SYMBOL_GPL(nnp_wifi_flow_defer_cookie);
+
+bool nnp_wifi_flow_consume_deferred(unsigned long cookie, int *out_err)
+{
+	unsigned long flags;
+	unsigned int i;
+
+	if (likely(atomic_read(&g_wifi_defer_cnt) == 0))
+		return false;
+	spin_lock_irqsave(&g_wifi_defer_lock, flags);
+	for (i = 0U; i < NNP_WIFI_DEFER_SLOTS; ++i) {
+		if (g_wifi_defer_slots[i].valid &&
+		    g_wifi_defer_slots[i].cookie == cookie) {
+			if (out_err)
+				*out_err = g_wifi_defer_slots[i].err;
+			g_wifi_defer_slots[i].valid = false;
+			g_wifi_defer_slots[i].cookie = 0UL;
+			atomic_dec(&g_wifi_defer_cnt);
+			spin_unlock_irqrestore(&g_wifi_defer_lock, flags);
+			return true;
+		}
+	}
+	spin_unlock_irqrestore(&g_wifi_defer_lock, flags);
+	return false;
+}
+
+int nnp_wifi_hw_bp_push_doorbell(u8 band_idx, u32 wr_ptr)
 {
 	struct nnp_kmod_priv *vpriv;
 	struct nnp_priv *priv;
 
 	if (band_idx >= NNP_WIFI_MAX_BANDS)
 		return -EINVAL;
-	if (pushed_count == 0U)
-		return 0;
 
 	vpriv = READ_ONCE(g_active_vpriv);
 	if (!vpriv || !vpriv->wifi_accel)
@@ -1776,7 +2319,8 @@ int nnp_wifi_hw_bp_push_doorbell(u8 band_idx, u32 pushed_count)
 	if (!priv->hw_ready)
 		return -ERANGE;
 
-	writel(pushed_count & 0xffffU,
+	/* ZX279133 IDM_WOE_BP_WR_PTR takes the absolute ring index (0..4095) */
+	writel(wr_ptr & 0xffffU,
 	       priv->nppt_base + NNP_IDM_BASE + NNP_IDM_WOE_BP_WR_PTR(band_idx));
 	return 0;
 }
@@ -2002,14 +2546,17 @@ EXPORT_SYMBOL_GPL(nnp_wifi_flow_setup_tc);
 int nnp_wifi_lookup_peer_mlo_ext(const struct nnp_kmod_priv *vpriv,
 				 const u8 dmac[6], u16 fallback_wcid12,
 				 u8 fallback_band, u8 fallback_bss,
+				 u16 req_vid12,
 				 u8 *out_pri_vport6, u16 *out_pri_wcid12,
 				 u8 *out_pri_bss6, u8 *out_ba_mask8,
 				 u32 *out_mlo_ext32)
 {
 	const struct nnp_wifi_accel_state *st;
 	const struct nnp_wifi_peer_entry *pe = NULL;
+	const struct nnp_wifi_peer_entry *pe_mac_fallback = NULL;
 	u8 band = (fallback_band < NNP_WIFI_MAX_BANDS) ? fallback_band : 0U;
 	u8 chip_gen = NNP_WOE_CHIP_CONNAC2;
+	u16 vid12 = req_vid12 & 0x0fffU;
 	unsigned int i;
 
 	if (!vpriv || !vpriv->wifi_accel)
@@ -2024,10 +2571,17 @@ int nnp_wifi_lookup_peer_mlo_ext(const struct nnp_kmod_priv *vpriv,
 				continue;
 			if (ether_addr_equal(st->peers[i].mld_mac, dmac) ||
 			    ether_addr_equal(st->peers[i].sta_mac, dmac)) {
-				pe = &st->peers[i];
-				break;
+				if (st->peers[i].bss_vid12 == vid12) {
+					pe = &st->peers[i];
+					break;
+				}
+				if (!pe_mac_fallback &&
+				    (vid12 == 0U || st->peers[i].bss_vid12 == 0U))
+					pe_mac_fallback = &st->peers[i];
 			}
 		}
+		if (!pe)
+			pe = pe_mac_fallback;
 	}
 	if (!pe && fallback_wcid12 < NNP_WIFI_MAX_WCID) {
 		u16 idx = st->wcid_to_peer[fallback_wcid12];
@@ -2039,6 +2593,11 @@ int nnp_wifi_lookup_peer_mlo_ext(const struct nnp_kmod_priv *vpriv,
 	if (pe) {
 		if (!pe->authorized)
 			return -EACCES;
+		if (pe->ap_isolation)
+			return -EOPNOTSUPP;
+		if (vid12 != 0U && pe->bss_vid12 != 0U &&
+		    pe->bss_vid12 != vid12)
+			return -ENOENT;
 		if (out_pri_vport6)
 			*out_pri_vport6 = pe->pri_vport6;
 		if (out_pri_wcid12)
@@ -2079,6 +2638,8 @@ void nnp_wifi_accel_on_fw_reload(struct nnp_kmod_priv *vpriv)
 		return;
 	st = vpriv->wifi_accel;
 
+	if (st->hw_datapath_active)
+		nnp_wifi_ensure_rx_sdts_bound_locked(vpriv);
 	nnp_wifi_enable_sdt0_features_locked(vpriv);
 
 	for (i = 0U; i < NNP_WIFI_MAX_PEERS; ++i) {
@@ -2164,8 +2725,22 @@ nnp_wifi_ndev_for_vport_rcu(const struct nnp_kmod_priv *vpriv, u8 hw_port)
 
 	if (!vpriv || !vpriv->wifi_accel)
 		return NULL;
-	if (hw_port >= NNP_WIFI_VPORT_BAND0 &&
-	    hw_port < NNP_WIFI_VPORT_BAND0 + NNP_WIFI_MAX_BANDS) {
+	if (!vpriv->base.is_zx279132 &&
+	    hw_port >= NNP_WIFI_VPORT_BAND0 &&
+	    hw_port <= NNP_WIFI_VPORT_BAND0 + 4U) {
+		/* ZX279133 WOE RX rings 0/2/4 map to SPA ports 49/51/53 */
+		if (hw_port == NNP_WIFI_VPORT_BAND0)
+			band_idx = 0U;
+		else if (hw_port == NNP_WIFI_VPORT_BAND0 + 2U)
+			band_idx = 1U;
+		else if (hw_port == NNP_WIFI_VPORT_BAND0 + 4U)
+			band_idx = 2U;
+		else if (hw_port < NNP_WIFI_VPORT_BAND0 + NNP_WIFI_MAX_BANDS)
+			band_idx = (u8)(hw_port - NNP_WIFI_VPORT_BAND0);
+		else
+			return NULL;
+	} else if (hw_port >= NNP_WIFI_VPORT_BAND0 &&
+		   hw_port < NNP_WIFI_VPORT_BAND0 + NNP_WIFI_MAX_BANDS) {
 		band_idx = (u8)(hw_port - NNP_WIFI_VPORT_BAND0);
 	} else if (hw_port >= NNP_WIFI_132_RX_VPORT_BASE &&
 		   hw_port < NNP_WIFI_132_RX_VPORT_BASE + 2U) {
@@ -2183,8 +2758,63 @@ nnp_wifi_ndev_for_vport_rcu(const struct nnp_kmod_priv *vpriv, u8 hw_port)
 }
 
 /*
+ * Resolve exact per-BSSID VAP `net_device *` for Pass 2 Wi-Fi RX `CPU Q0`
+ * punts by matching source MAC -> `peer->vap_ifindex` (or `(band, bss)` in
+ * `vaps[]`), preventing secondary/guest VAP frames from leaking into `br-lan`.
+ * Caller holds RCU read lock.
+ */
+struct net_device *
+nnp_wifi_ndev_for_rx_rcu(const struct nnp_kmod_priv *vpriv,
+			 u8 hw_port, const u8 *src_mac)
+{
+	const struct nnp_wifi_accel_state *st;
+	unsigned int i;
+
+	if (!vpriv || !vpriv->wifi_accel)
+		return NULL;
+	if (!((hw_port >= NNP_WIFI_VPORT_BAND0 &&
+	       hw_port <= NNP_WIFI_VPORT_BAND0 + 4U) ||
+	      (hw_port >= NNP_WIFI_132_RX_VPORT_BASE &&
+	       hw_port < NNP_WIFI_132_RX_VPORT_BASE + NNP_WIFI_MAX_BANDS)))
+		return NULL;
+
+	st = vpriv->wifi_accel;
+	if (src_mac && is_valid_ether_addr(src_mac)) {
+		for (i = 0U; i < NNP_WIFI_MAX_PEERS; ++i) {
+			const struct nnp_wifi_peer_entry *pe = &st->peers[i];
+			int ifidx;
+			u8 pband, pbss;
+
+			if (!READ_ONCE(pe->occupied))
+				continue;
+			smp_rmb();
+			if (!ether_addr_equal(pe->sta_mac, src_mac) &&
+			    !(READ_ONCE(pe->is_mlo) &&
+			      ether_addr_equal(pe->mld_mac, src_mac)))
+				continue;
+			ifidx = READ_ONCE(pe->vap_ifindex);
+			if (ifidx <= 0) {
+				pband = READ_ONCE(pe->pri_band2);
+				pbss = READ_ONCE(pe->pri_bss6);
+				ifidx = nnp_wifi_lookup_vap_ifindex_rcu(
+					st, pband, pbss);
+			}
+			if (ifidx > 0) {
+				struct net_device *ndev =
+					dev_get_by_index_rcu(&init_net, ifidx);
+
+				if (ndev)
+					return ndev;
+			}
+			break;
+		}
+	}
+	return nnp_wifi_ndev_for_vport_rcu(vpriv, hw_port);
+}
+
+/*
  * Resolve Wi-Fi AP `net_device *` for `CPU Q4` ADDBA warm-up punts
- * (`idm_meta3 = 0x574f0000 | (tid3 << 12) | wcid12`).
+ * (`idm_meta3 = 0x574f0000 | (tid3 << 12) | wcid12`) by peer VAP / `(band, bss)`.
  * Caller holds RCU read lock.
  */
 struct net_device *
@@ -2193,8 +2823,9 @@ nnp_wifi_ndev_for_tx_warmup_rcu(const struct nnp_kmod_priv *vpriv,
 {
 	const struct nnp_wifi_accel_state *st;
 	u16 wcid12, peer_idx;
-	u8 band_idx = 0U;
-	int ifidx;
+	u8 band_idx = 0U, bss_idx = 0U;
+	bool have_peer = false;
+	int ifidx = 0;
 
 	if (!vpriv || !vpriv->wifi_accel || (idm_meta3 >> 16) != 0x574fU)
 		return NULL;
@@ -2204,12 +2835,20 @@ nnp_wifi_ndev_for_tx_warmup_rcu(const struct nnp_kmod_priv *vpriv,
 		return NULL;
 	peer_idx = READ_ONCE(st->wcid_to_peer[wcid12]);
 	if (peer_idx < NNP_WIFI_MAX_PEERS &&
-	    READ_ONCE(st->peers[peer_idx].occupied))
+	    READ_ONCE(st->peers[peer_idx].occupied)) {
+		smp_rmb();
 		band_idx = READ_ONCE(st->peers[peer_idx].pri_band2);
+		bss_idx = READ_ONCE(st->peers[peer_idx].pri_bss6);
+		ifidx = READ_ONCE(st->peers[peer_idx].vap_ifindex);
+		have_peer = true;
+	}
 	if (band_idx >= NNP_WIFI_MAX_BANDS ||
 	    !READ_ONCE(st->vports[band_idx].registered))
 		return NULL;
-	ifidx = READ_ONCE(st->vports[band_idx].ifindex);
+	if (ifidx <= 0 && have_peer)
+		ifidx = nnp_wifi_lookup_vap_ifindex_rcu(st, band_idx, bss_idx);
+	if (ifidx <= 0)
+		ifidx = READ_ONCE(st->vports[band_idx].ifindex);
 	if (ifidx <= 0)
 		ifidx = nnp_wifi_fallback_vap_ifindex_rcu(st);
 	return (ifidx > 0) ? dev_get_by_index_rcu(&init_net, ifidx) : NULL;
@@ -2279,8 +2918,9 @@ void nnp_wifi_set_132_rx_pass2_active(struct nnp_kmod_priv *vpriv,
 u8 nnp_wifi_132_rx_vport_for_band(const struct nnp_kmod_priv *vpriv,
 				  u8 band_idx)
 {
-	(void)vpriv;
-	return (u8)(NNP_WIFI_132_RX_VPORT_BASE + (band_idx & 1U));
+	u8 mask = (vpriv && vpriv->base.is_zx279132) ? 1U : 3U;
+
+	return (u8)(NNP_WIFI_132_RX_VPORT_BASE + (band_idx & mask));
 }
 
 int nnp_wifi_rx_punt_deliver(struct nnp_kmod_priv *vpriv, u8 hw_port,
@@ -2370,5 +3010,31 @@ void nnp_wifi_dbg_dump(const struct nnp_kmod_priv *vpriv, struct seq_file *m)
 			   i, st->vports[i].hw_port, st->vports[i].chip_gen,
 			   st->vports[i].rx_offload_en, st->vports[i].ifindex,
 			   st->vports[i].free_ring_cons);
+	}
+	if (!vpriv->base.is_zx279132 && vpriv->base.nppt_base) {
+		void __iomem *nppt = vpriv->base.nppt_base;
+		void __iomem *idm = nppt + NNP_IDM_BASE;
+
+		seq_printf(m,
+			   "  hw133: ext=0x%08x dsc=0x%08x tmap=0x%08x rmap=0x%08x wspend=0x%08x red84=0x%08x red88=0x%08x bp_fmax=%u\n",
+			   readl(nppt + NNP_NPPT_GLB_EXTEND_MODE_REG),
+			   readl(nppt + NNP_NPPT_GLB_WOE_DESC_MODE_REG),
+			   readl(nppt + 0x000194U),
+			   readl(nppt + 0x008decU),
+			   readl(nppt + 0x02c440U),
+			   readl(nppt + NNP_RED_DESC_WATERMARK),
+			   readl(nppt + NNP_QMG_WOE_RED_WATERMARK),
+			   readl(idm + NNP_IDM_WOE_BP_FILL_MAX_LEN));
+		for (i = 0U; i < 2U; ++i) {
+			seq_printf(m,
+				   "  idm_bp[%u]: depth=0x%08x base=0x%08x max=%u wr=%u rd=%u fifo=%u\n",
+				   i,
+				   readl(idm + NNP_IDM_WOE_BP_DEPTH(i)),
+				   readl(idm + NNP_IDM_WOE_BP_BASE(i)),
+				   readl(idm + NNP_IDM_WOE_BP_MAX_LEN(i)),
+				   readl(idm + NNP_IDM_WOE_BP_WR_PTR(i)),
+				   readl(idm + NNP_IDM_WOE_BP_RD_PTR(i)),
+				   readl(idm + NNP_IDM_WOE_BP_FIFO_LEFT(i)));
+		}
 	}
 }

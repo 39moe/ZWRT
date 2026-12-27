@@ -137,15 +137,18 @@ static void w132_emit_cbr(struct w132_emit *e, u8 src, u8 lsb, u8 w,
 	w132_put(e, W132_CBR13_REL(0U, src, lsb, w, imm, op));
 }
 
-static int w132_build_pass1(struct w132_emit *e, bool force_punt)
+static int w132_build_pass1(struct w132_emit *e, bool is_zx279132,
+			    bool force_punt)
 {
 	unsigned int k;
 
 	memset(e, 0, sizeof(*e));
 
-	/* Block 0 (15 slots): Mandatory ZX279132 15x clr.hi (r3..r31) */
-	for (k = 0U; k < 15U; ++k)
-		w132_put(e, 0x0010c0000001001fULL + ((u64)k << 47));
+	/* Block 0 (15 slots, ZX279132 only): Mandatory 15x clr.hi (r3..r31) */
+	if (is_zx279132) {
+		for (k = 0U; k < 15U; ++k)
+			w132_put(e, 0x0010c0000001001fULL + ((u64)k << 47));
+	}
 
 	/* Block 1 (1 slot): Diagnostic M1 force-punt gate */
 	if (force_punt)
@@ -180,19 +183,22 @@ static int w132_build_pass1(struct w132_emit *e, bool force_punt)
 	w132_emit_br(e, 0x2140U, LBL_PUNT_17); /* r9[10]==1 (non-fastpath flag) */
 	w132_emit_br(e, 0x24e0U, LBL_PUNT_17); /* r9[7]==0  (non-fastpath flag) */
 
-	/* Block 3: V2 ERAM SDT 17 lookup (`wcid = r11[9:0]`) -> r32..r35 (0 bank2) */
+	/* Block 3: V2 ERAM SDT 17 lookup (`wcid = r11[9:0]` on 132 / `r11[10:0]` on 133) -> r32..r35 (0 bank2) */
 	w132_emit_cbr(e, 12U, 19U, 1U, 0U, 1U, LBL_PUNT_12); /* TID >= 8 -> punt */
-	w132_put(e, W132_COPY(19U, 0U, 11U, 0U, 10U, true)); /* r19 = wcid10 */
+	w132_put(e, W132_COPY(19U, 0U, 11U, 0U, is_zx279132 ? 10U : 11U, true));
 	w132_put(e, 0ULL);                                   /* >=1-NOP RAW guard */
-	w132_emit_cbr(e, 19U, 0U, 10U, 0U, 0U, LBL_PUNT_12); /* wcid == 0 -> punt */
+	w132_emit_cbr(e, 19U, 0U, is_zx279132 ? 10U : 11U, 0U, 0U, LBL_PUNT_12); /* wcid == 0 -> punt */
 	w132_put(e, 0x0540009800000523ULL); /* key_load_540(r19) */
 	w132_put(e, 0x0018000220000002ULL); /* se_lookup_002(SDT 17 -> r32..r35) */
 	w132_emit_cbr(e, 32U, 30U, 2U, 3U, 1U, LBL_PUNT_12); /* !(valid & auth) */
 	w132_emit_cbr(e, 32U, 28U, 1U, 1U, 0U, LBL_PUNT_12); /* bridge_punt_cpu */
 	w132_emit_cbr(e, 32U, 0U, 6U, 0U, 0U, LBL_PUNT_12);  /* vport6 == 0 */
-	w132_put(e, 0x0700c00018580523ULL); /* LD r3 <- [0x1858] (ingress hw_port in r3[31:26]) */
-	w132_put(e, W132_COPY(17U, 26U, 32U, 0U, 6U, true)); /* r17[31:26] = vport6 (16..47), clr=1 */
-	w132_put(e, 0x028c5c1e800c8005ULL); /* OEM d16b_low_132[50]: r17[19:14] = free_ring band from r3[31:26] */
+	w132_put(e, 0x0700c00018580523ULL); /* LD r3 <- [0x1858] (ingress hw_port/band) */
+	w132_put(e, W132_COPY(17U, 26U, 32U, 0U, 6U, true)); /* r17[31:26] = vport6 (16..18), clr=1 */
+	if (is_zx279132)
+		w132_put(e, 0x028c5c1e800c8005ULL); /* OEM d16b_132[50]: r17[19:14] = free_ring band from r3[31:26] */
+	else
+		w132_put(e, 0x05045a1e00000521ULL); /* OEM d16b_133[50]: copy r17[14:13] <- r3[25:24] (ring2band) */
 
 	/* Block 4: V2 ERAM SDT 18 lookup (`wcid = r19`) -> r32..r35 (8x16b TID BA) */
 	w132_put(e, 0x0540009800000523ULL); /* key_load_540(r19) */
@@ -236,18 +242,26 @@ static int w132_build_pass1(struct w132_emit *e, bool force_punt)
 	w132_put(e, 0x0700c00018400523ULL); /* LD r3 <- [0x1840] (meta+0x20) */
 	w132_put(e, 0ULL);                  /* >=1-NOP */
 	w132_put(e, 0x0100e4004000052dULL); /* r3[31:18] = 0x20 (32B reorder hdr) */
+	if (!is_zx279132)
+		w132_put(e, 0x0500c09a8000052dULL); /* OEM d16b_133[73]: r3[13:0] <- r19[23:10] (pkt_len) */
 	w132_put(e, 0ULL);                  /* >=1-NOP */
 	w132_put(e, 0x040000180000041bULL); /* ST_META4 +0x20 <- r3 */
 	w132_put(e, 0x0701000018100523ULL); /* LD r4 <- [0x1810] (meta+0x08) */
 	w132_put(e, 0x0701400018280523ULL); /* LD r5 <- [0x1828] (meta+0x14) */
-	w132_put(e, 0x0707800018500523ULL); /* LD r30 <- [0x1850] (meta+0x28) */
+	if (is_zx279132)
+		w132_put(e, 0x0707800018500523ULL); /* LD r30 <- [0x1850] (meta+0x28) */
 	w132_put(e, 0x01010e0356000528ULL); /* r4[15:7] = 0x1ab (NPPT Reorder Q) */
 	w132_put(e, 0x010144001e000525ULL); /* r5[7:2] = 0xf (p15) */
-	w132_put(e, 0x0107b00000000520ULL); /* r30[24] = 0 */
-	w132_put(e, 0ULL);                  /* >=1-NOP before ST_META4 r30 */
+	if (is_zx279132) {
+		w132_put(e, 0x0107b00000000520ULL); /* r30[24] = 0 */
+		w132_put(e, 0ULL);                  /* >=1-NOP before ST_META4 r30 */
+	} else {
+		w132_put(e, 0ULL);                  /* >=1-NOP before ST_META4 */
+	}
 	w132_put(e, 0x040000200000011bULL); /* ST_META4 +0x08 <- r4 */
 	w132_put(e, 0x040000280000029bULL); /* ST_META4 +0x14 <- r5 */
-	w132_put(e, 0x040000f00000051bULL); /* ST_META4 +0x28 <- r30 */
+	if (is_zx279132)
+		w132_put(e, 0x040000f00000051bULL); /* ST_META4 +0x28 <- r30 */
 	w132_put(e, 0x0018000000000000ULL); /* COMMIT_EOP -> NPPT Reorder */
 
 	/* Block 6: Path A 0x62 IDM Q11 Punt Stubs & Body (d16b_ext_132 + d16b_punt_stub) */
@@ -328,13 +342,17 @@ int zte_nnp_woe132_rx_mcode_register(struct zte_nnp_woe_dev *w)
 	struct w132_emit *emit;
 	struct zte_npu_ext_spa_prog_desc desc;
 	u16 alloc_pc = 0U, pass2_pc = 0U;
+	const char *soc_tag;
+	unsigned int b;
 	int ret;
 
-	if (!w || !w->is_zx279132)
+	if (!w)
 		return 0;
+	soc_tag = w->is_zx279132 ? "ZX132" : "ZX133";
 	if (!woe132_rx_offload) {
 		dev_info(w->dev,
-			 "zte-nnp-wed: ZX132 Pass 1 RX microcode disabled by module param; staying on WED v1\n");
+			 "zte-nnp-wed: %s Pass 1 RX microcode disabled by module param\n",
+			 soc_tag);
 		return 0;
 	}
 	if (w->ext_rx_spa_handle)
@@ -344,35 +362,45 @@ int zte_nnp_woe132_rx_mcode_register(struct zte_nnp_woe_dev *w)
 	if (!emit)
 		return -ENOMEM;
 
-	ret = w132_build_pass1(emit, woe132_rx_force_punt);
+	ret = w132_build_pass1(emit, w->is_zx279132, woe132_rx_force_punt);
 	if (ret) {
 		kfree(emit);
 		return ret;
 	}
 
 	memset(&desc, 0, sizeof(desc));
-	desc.name = woe132_rx_force_punt ? "woe132_rx_force_punt" :
-					   "woe132_rx_ingress";
+	desc.name = w->is_zx279132 ?
+		    (woe132_rx_force_punt ? "woe132_rx_force_punt" :
+					    "woe132_rx_ingress") :
+		    (woe132_rx_force_punt ? "woe133_rx_force_punt" :
+					    "woe133_rx_ingress");
 	desc.words = emit->words;
 	desc.slot_count = emit->len;
-	desc.pass1_ports_mask = BIT_ULL(49) | BIT_ULL(50);
-	desc.pass2_ports_mask = BIT_ULL(NNP_WIFI_132_RX_VPORT_BASE) |
-				BIT_ULL(NNP_WIFI_132_RX_VPORT_BASE + 1U);
+	if (w->is_zx279132) {
+		desc.pass1_ports_mask = BIT_ULL(49) | BIT_ULL(50);
+		desc.pass2_ports_mask = BIT_ULL(NNP_WIFI_132_RX_VPORT_BASE) |
+					BIT_ULL(NNP_WIFI_132_RX_VPORT_BASE + 1U);
+	} else {
+		for (b = 0U; b < w->max_bands && b < ZTE_NNP_WOE_MAX_BANDS; ++b) {
+			desc.pass1_ports_mask |= BIT_ULL(49U + 2U * b);
+			desc.pass2_ports_mask |= BIT_ULL(NNP_WIFI_132_RX_VPORT_BASE + b);
+		}
+	}
 	desc.out_alloc_pc = &alloc_pc;
 	desc.out_pass2_entry_pc = &pass2_pc;
 
 	ret = zte_npu_ext_spa_prog_register(&desc, &w->ext_rx_spa_handle);
 	if (ret) {
 		dev_warn(w->dev,
-			 "zte-nnp-wed: ZX132 Pass 1 RX SPA_PROG register failed (%d); falling back to WED v1\n",
-			 ret);
+			 "zte-nnp-wed: %s Pass 1 RX SPA_PROG register failed (%d)\n",
+			 soc_tag, ret);
 		w->ext_rx_spa_handle = 0U;
 		w->ext_rx_spa_active = false;
 	} else {
 		w->ext_rx_spa_active = true;
 		dev_info(w->dev,
-			 "zte-nnp-wed: ZX132 Pass 1 RX SPA_PROG active (%s, handle=%u, pc=%u..%u, %u slots, pass2_pc=%u)\n",
-			 desc.name, w->ext_rx_spa_handle, alloc_pc,
+			 "zte-nnp-wed: %s Pass 1 RX SPA_PROG active (%s, handle=%u, pc=%u..%u, %u slots, pass2_pc=%u)\n",
+			 soc_tag, desc.name, w->ext_rx_spa_handle, alloc_pc,
 			 alloc_pc + ALIGN(emit->len, 4U) - 1U, emit->len,
 			 pass2_pc);
 	}

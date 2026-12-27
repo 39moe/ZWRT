@@ -50,17 +50,21 @@ bool nnp_wifi_resolve_netdev_vport(const struct nnp_kmod_priv *vpriv,
 				   bool *out_rx_offload_en);
 int nnp_wifi_ft_setup_tc(struct nnp_kmod_priv *vpriv,
 			 struct net_device *dev, u32 tc_type, void *type_data);
+bool nnp_wifi_flow_consume_deferred(unsigned long cookie, int *out_err);
 void nnp_flow_offload_flush_wifi_peer_locked(struct nnp_kmod_priv *vpriv,
 					     u16 wcid12, const u8 sta_mac[6],
 					     const u8 mld_mac[6], bool is_mlo);
 int nnp_wifi_lookup_peer_mlo_ext(const struct nnp_kmod_priv *vpriv,
 				 const u8 dmac[6], u16 fallback_wcid12,
 				 u8 fallback_band, u8 fallback_bss,
+				 u16 req_vid12,
 				 u8 *out_pri_vport6, u16 *out_pri_wcid12,
 				 u8 *out_pri_bss6, u8 *out_ba_mask8,
 				 u32 *out_mlo_ext32);
 struct net_device *nnp_wifi_ndev_for_vport_rcu(const struct nnp_kmod_priv *vpriv,
 					       u8 hw_port);
+struct net_device *nnp_wifi_ndev_for_rx_rcu(const struct nnp_kmod_priv *vpriv,
+					    u8 hw_port, const u8 *src_mac);
 struct net_device *nnp_wifi_ndev_for_tx_warmup_rcu(const struct nnp_kmod_priv *vpriv,
 						   u32 idm_meta3);
 int nnp_wifi_rx_punt_deliver(struct nnp_kmod_priv *vpriv, u8 hw_port,

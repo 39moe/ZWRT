@@ -20,6 +20,8 @@
  * Zero C bitfields (`FG-030`). Every function `< 512 B` AArch64 stack frame.
  */
 #include <linux/etherdevice.h>
+#include <linux/if_bridge.h>
+#include <linux/if_vlan.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -163,7 +165,13 @@ static int zte_nnp_wed_attach(struct mtk_wed_device *dev) __releases(RCU)
 			bc->attached = true;
 			if (b == 0U)
 				span_start = ts;
-			span_end = (u16)(ts + tc);
+			/*
+			 * Tri-band Connac3 (`MT7996`): `hif2_wed` owns band 2,
+			 * so cap `primary_wed`'s exported token span to bands 0..1.
+			 */
+			if (!(w->active_prof == ZTE_WOE_PROF_MTK_CONNAC3_3B &&
+			      b >= 2U))
+				span_end = (u16)(ts + tc);
 		}
 		zte_nnp_woe_tx_rebuild_token_map(w, w->active_num_bands);
 		w->primary_wed = dev;
@@ -204,11 +212,10 @@ static int zte_nnp_wed_attach(struct mtk_wed_device *dev) __releases(RCU)
 		dev->init_done = true;
 
 		/*
-		 * Export capabilities & full hardware token span `[span_start .. span_end)`:
-		 * On Connac2 (`MT7916`), `token_start = 1024`, `nbuf = 5120` (`[1024..6143]`),
-		 * keeping `mt76` software tokens in `[0..1023]` (`wed.c:86`) while letting
-		 * `mt76_wed_notify_host_txfree()` deliver BOTH Band 0 `[1024..3071]` and
-		 * Band 1 `[4096..6143]` to `zte_nnp_woe_txfree_token()` (`O(1)` gap-checked)!
+		 * Export capabilities & continuous hardware token span `[span_start .. span_end)`:
+		 * On Connac2 (`MT7916`), `token_start = 4096`, `nbuf = 4096` (`[4096..8191]`),
+		 * giving `mt76` full `[0..4095]` SW tokens for CPU-First multi-user slowpath
+		 * while Band 0 `[4096..6143]` and Band 1 `[6144..8191]` run zero-gap HW TX!
 		 */
 		dev->wlan.hw_rro = false; /* FG-NNP-WED-18: Force standard +32B MT_RXD */
 		dev->wlan.token_start = span_start;
@@ -280,7 +287,7 @@ static int zte_nnp_wed_tx_ring_setup(struct mtk_wed_device *dev, int ring,
 	bc->wfdma_tx_regs = regs;
 	bc->wfdma_tx_desc_pa = lower_32_bits(wr->desc_phys);
 	bc->tx_ring_depth = (u16)wr->size;
-	if (bc->parent && bc->parent->is_zx279132) {
+	if (bc->parent) {
 		const struct zte_nnp_woe_band_rings *br =
 			&bc->parent->ledger.bands[bc->band_idx];
 
@@ -288,7 +295,7 @@ static int zte_nnp_wed_tx_ring_setup(struct mtk_wed_device *dev, int ring,
 			memset_io(br->wfdma_tx_dmad_va, 0,
 				  (size_t)bc->tx_ring_depth *
 				  sizeof(struct zte_nnp_wfdma_desc));
-			if (br->ext_dmad_va)
+			if (bc->parent->is_zx279132 && br->ext_dmad_va)
 				memset_io(br->ext_dmad_va, 0,
 					  (size_t)bc->tx_ring_depth *
 					  sizeof(struct zte_nnp_wfdma_desc));
@@ -303,7 +310,8 @@ static int zte_nnp_wed_tx_ring_setup(struct mtk_wed_device *dev, int ring,
 			if (br->txd_ring_va)
 				memset_io(br->txd_ring_va, 0,
 					  (size_t)ZTE_NNP_WOE_RING_DEPTH_MAX *
-					  80U);
+					  (bc->parent->is_zx279132 ? 80U :
+					   ZTE_NNP_WOE_MTK_TXD_BYTES));
 			wmb();
 			bc->wfdma_tx_desc_pa = br->wfdma_tx_dmad_pa;
 		}
@@ -355,15 +363,17 @@ static int zte_nnp_wed_rx_ring_setup(struct mtk_wed_device *dev, int ring,
 	bc->wfdma_rx_desc_va = wr->desc;
 	bc->wfdma_rx_desc_pa = lower_32_bits(wr->desc_phys);
 	bc->rx_ring_depth = (u16)wr->size;
-	if (bc->parent && bc->parent->is_zx279132) {
+	if (bc->parent) {
 		const struct zte_nnp_woe_band_rings *br =
 			&bc->parent->ledger.bands[bc->band_idx];
 
 		if (br->wfdma_rx_desc_pa && br->wfdma_rx_desc_va) {
-			memset_io(br->wfdma_rx_desc_va, 0,
-				  (size_t)bc->rx_ring_depth *
-				  sizeof(struct zte_nnp_wfdma_desc));
-			wmb();
+			if (!reset || !bc->rx_seeded) {
+				memset_io(br->wfdma_rx_desc_va, 0,
+					  (size_t)bc->rx_ring_depth *
+					  sizeof(struct zte_nnp_wfdma_desc));
+				wmb();
+			}
 			bc->wfdma_rx_desc_pa = br->wfdma_rx_desc_pa;
 			bc->wfdma_rx_desc_va = (void __force *)br->wfdma_rx_desc_va;
 		}
@@ -440,6 +450,53 @@ static int zte_nnp_wed_msg_update(struct mtk_wed_device *dev, int cmd_id,
 		return 0;
 	}
 
+	if (cmd_id == MTK_WED_MSG_DIRECT_BA_DOWNGRADE_CB) {
+		zte_wed_ba_downgrade_fn_t cb = NULL;
+
+		if (!w || !dev)
+			return -EINVAL;
+		if (data && len == (int)sizeof(cb))
+			memcpy(&cb, data, sizeof(cb));
+		for (b = 0U; b < w->max_bands; ++b) {
+			struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
+
+			if (bc->attached && bc->wed == dev)
+				WRITE_ONCE(bc->ba_downgrade_cb, cb);
+		}
+		if (!cb) {
+			flush_work(&w->ba_downgrade_work);
+			synchronize_rcu();
+		}
+		return 0;
+	}
+
+	if (cmd_id == MTK_WED_MSG_DIRECT_TX_WAKE_CB) {
+		zte_wed_tx_wake_fn_t cb = NULL;
+
+		if (!w || !dev)
+			return -EINVAL;
+		if (data && len == (int)sizeof(cb))
+			memcpy(&cb, data, sizeof(cb));
+		for (b = 0U; b < w->max_bands; ++b) {
+			struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
+
+			if (bc->attached && bc->wed == dev)
+				WRITE_ONCE(bc->tx_wake_cb, cb);
+		}
+		if (!cb)
+			synchronize_rcu();
+		return 0;
+	}
+
+	if (cmd_id == MTK_WED_MSG_STA_META) {
+		const struct zte_wed_sta_meta_msg *req = data;
+
+		if (!w || !req || len != (int)sizeof(*req))
+			return -EINVAL;
+		zte_nnp_wed_flow_sta_meta(req);
+		return 0;
+	}
+
 	if (cmd_id == MTK_WED_MSG_STA_SET_PLCR) {
 		const struct zte_wed_sta_plcr_msg *req = data;
 		int ret;
@@ -482,11 +539,54 @@ static int zte_nnp_wed_msg_update(struct mtk_wed_device *dev, int cmd_id,
 		rep->tx_pause = wp.tx_pause;
 		rep->rx_pause = wp.rx_pause;
 		rep->pressure_level = wp.pressure_level;
-		rep->pad0 = 0U;
+		{
+			u32 tot_inf = 0U;
+			unsigned int bi;
+
+			for (bi = 0U; bi < w->active_num_bands &&
+			     bi < w->max_bands; ++bi) {
+				if (w->bands[bi].attached &&
+				    w->bands[bi].wed == dev)
+					tot_inf += READ_ONCE(w->bands[bi].tok_inflight);
+			}
+			rep->tok_pressure = (u8)min_t(u32, 255U, tot_inf >> 3);
+		}
 		WRITE_ONCE(w->wired_pressure_lvl, wp.pressure_level);
 		return 0;
 	}
 	return 0;
+}
+
+static void zte_nnp_wed_notify_mt76_ba_downgrade(struct zte_nnp_woe_dev *w,
+						 u16 wcid, u8 tid)
+{
+	unsigned int b;
+	struct mtk_wed_device *notified[ZTE_NNP_WOE_MAX_BANDS];
+	unsigned int n_notified = 0U, k;
+
+	rcu_read_lock();
+	for (b = 0U; b < w->active_num_bands && b < w->max_bands; ++b) {
+		struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
+		zte_wed_ba_downgrade_fn_t cb;
+		bool seen = false;
+
+		if (!bc->attached || !bc->wed)
+			continue;
+		for (k = 0U; k < n_notified; ++k) {
+			if (notified[k] == bc->wed) {
+				seen = true;
+				break;
+			}
+		}
+		if (seen)
+			continue;
+		cb = READ_ONCE(bc->ba_downgrade_cb);
+		if (cb) {
+			cb(bc->wed, wcid, tid);
+			notified[n_notified++] = bc->wed;
+		}
+	}
+	rcu_read_unlock();
 }
 
 void zte_nnp_wed_ba_downgrade_work_fn(struct work_struct *work)
@@ -517,6 +617,13 @@ void zte_nnp_wed_ba_downgrade_work_fn(struct work_struct *work)
 			if (w->nnp_ops && w->nnp_ops->rx_ba_cmd)
 				(void)w->nnp_ops->rx_ba_cmd(&req);
 			w->rx_reo_flag9_downgrades++;
+			/*
+			 * V1-4: Reverse-sync RX BA ownership downgrade back to
+			 * `mt76` (`mt76_rx_aggr_set_owner(dev, wcid, tid, false)`)
+			 * so SW BA window immediately resumes normal ordering.
+			 */
+			zte_nnp_wed_notify_mt76_ba_downgrade(w, (u16)wcid,
+							     (u8)tid);
 		}
 	}
 }
@@ -540,27 +647,50 @@ int zte_nnp_wed_rx_punt_dispatch(u8 hw_vport, struct sk_buff *skb, void *ctx)
 		is_reo_trap = (pm_copy.w1 & BIT(29)) != 0U;
 	}
 
-	if (hw_vport >= NNP_WIFI_VPORT_BAND0 &&
-	    hw_vport < NNP_WIFI_VPORT_BAND0 + w->max_bands) {
+	band_idx = 0xffU;
+	if (!w->is_zx279132 &&
+	    hw_vport >= NNP_WIFI_VPORT_BAND0 &&
+	    hw_vport <= NNP_WIFI_VPORT_BAND0 + 5U) {
+		unsigned int bi;
+
+		/* ZX279133 WOE RX rings map Ring 0->port 49, Ring 2->port 51, Ring 4->port 53 */
+		for (bi = 0U; bi < w->max_bands; ++bi) {
+			if (!w->bands[bi].attached)
+				continue;
+			if (hw_vport == NNP_WIFI_VPORT_BAND0 + w->bands[bi].hw_ring_idx) {
+				band_idx = (u8)bi;
+				break;
+			}
+		}
+		if (band_idx == 0xffU &&
+		    hw_vport < NNP_WIFI_VPORT_BAND0 + w->max_bands)
+			band_idx = (u8)(hw_vport - NNP_WIFI_VPORT_BAND0);
+	} else if (hw_vport >= NNP_WIFI_VPORT_BAND0 &&
+		   hw_vport < NNP_WIFI_VPORT_BAND0 + w->max_bands) {
 		band_idx = (u8)(hw_vport - NNP_WIFI_VPORT_BAND0);
 	} else if (hw_vport >= NNP_WIFI_132_RX_VPORT_BASE &&
 		   hw_vport < NNP_WIFI_132_RX_VPORT_BASE + w->max_bands) {
 		band_idx = (u8)(hw_vport - NNP_WIFI_132_RX_VPORT_BASE);
-	} else if (w->is_zx279132 &&
-		   (is_reo_trap ||
-		    (has_pm && (pm_copy.cpu_q >= 16U || trap_type == 0x63U))) &&
-		   skb->len >= 20U) {
+	}
+	if (band_idx == 0xffU &&
+	    (is_reo_trap ||
+	     (has_pm && (pm_copy.cpu_q >= 16U || trap_type == 0x63U))) &&
+	    skb->len >= 20U) {
 		u32 dw1 = get_unaligned_le32(skb->data + 4U);
 		u8 vp = (u8)((dw1 >> 26) & 0x3fU);
 
 		if (vp >= NNP_WIFI_132_RX_VPORT_BASE &&
 		    vp < NNP_WIFI_132_RX_VPORT_BASE + w->max_bands)
 			band_idx = (u8)(vp - NNP_WIFI_132_RX_VPORT_BASE);
+		else if (!w->is_zx279132 && vp == 51U && w->max_bands > 1U)
+			band_idx = 1U;
+		else if (!w->is_zx279132 && vp == 53U && w->max_bands > 2U)
+			band_idx = 2U;
 		else
 			band_idx = (u8)((dw1 >> 14) & 1U);
-	} else {
-		return -EINVAL;
 	}
+	if (band_idx == 0xffU)
+		return -EINVAL;
 	if (band_idx >= w->max_bands)
 		return -ERANGE;
 	bc = &w->bands[band_idx];
@@ -581,7 +711,7 @@ int zte_nnp_wed_rx_punt_dispatch(u8 hw_vport, struct sk_buff *skb, void *ctx)
 	 *   Case 3 (Legacy un-hooked 13B raw pointer punt):
 	 *     swapped `lp + 1` / `lp + 5`.
 	 */
-	if (w->is_zx279132 && w->ledger.rx_slab_va && skb->len >= 12U) {
+	if (w->ledger.rx_slab_va && skb->len >= 12U) {
 		u32 buf_pa = 0U, frame_len = 0U;
 		u32 total = min_t(u32, w->ledger.rx_slab_slots,
 				  ZTE_NNP_WOE_RX_SLAB_SLOTS);
@@ -733,6 +863,8 @@ static void zte_nnp_wed_stop(struct mtk_wed_device *dev)
 			any_left = true;
 		}
 	}
+	if (!w->is_zx279132 && w->tx_irqs[0] > 0)
+		synchronize_irq((unsigned int)w->tx_irqs[0]);
 	if (!any_left) {
 		zte_nnp_woe_rx_didx_timer_stop(w);
 		zte_nnp_woe_rx_napi_disable(w);
@@ -766,6 +898,11 @@ static void zte_nnp_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
 			writel((u32)bc->tx_ring_depth, bc->wfdma_tx_regs + 0x04U);
 			writel(0U, bc->wfdma_tx_regs + ZTE_WFDMA_RING_CIDX_OFF);
 			writel(0U, bc->wfdma_tx_regs + ZTE_WFDMA_RING_DIDX_OFF);
+		}
+		if (bc->rx_ring_ready && bc->wfdma_rx_regs &&
+		    bc->wfdma_rx_desc_pa) {
+			writel(bc->wfdma_rx_desc_pa, bc->wfdma_rx_regs + 0x00U);
+			writel((u32)bc->rx_ring_depth, bc->wfdma_rx_regs + 0x04U);
 		}
 		zte_nnp_woe_hw_band_apply_rings(bc);
 		if (bc->tx_ring_ready && !bc->tx_seeded)
@@ -942,6 +1079,28 @@ static u8 zte_wed_map_phy_to_woe_band(const struct zte_nnp_woe_dev *w,
 	return (phy_band < w->active_num_bands) ? phy_band : 0U;
 }
 
+struct zte_wed_phy_ord_ctx {
+	unsigned int my_phy;
+	unsigned int smaller;
+	bool found_self;
+};
+
+static int zte_wed_count_smaller_phy(struct device *child, void *data)
+{
+	struct zte_wed_phy_ord_ctx *ctx = data;
+	unsigned int idx = 0U;
+	char trailing;
+
+	/* Match exact wiphy device name "phyN" only; ignore netdevs like "phyN-ap0" */
+	if (sscanf(dev_name(child), "phy%u%c", &idx, &trailing) == 1) {
+		if (idx == ctx->my_phy)
+			ctx->found_self = true;
+		else if (idx < ctx->my_phy)
+			ctx->smaller++;
+	}
+	return 0;
+}
+
 static struct zte_nnp_woe_band_ctx *
 zte_wed_resolve_netdev_band(struct zte_nnp_woe_dev *w,
 			    struct mtk_wed_device *wed,
@@ -959,7 +1118,24 @@ zte_wed_resolve_netdev_band(struct zte_nnp_woe_dev *w,
 	if (!have_phy && dev && sscanf(dev->name, "phy%u-", &phy_idx) == 1)
 		have_phy = true;
 	if (have_phy) {
-		u8 target = zte_wed_map_phy_to_woe_band(w, (u8)phy_idx);
+		unsigned int rel_phy = phy_idx;
+		u8 target;
+
+		if (dev && dev->dev.parent) {
+			struct device *bus_dev =
+				(pname && strncmp(pname, "phy", 3) == 0 &&
+				 dev->dev.parent->parent) ?
+				dev->dev.parent->parent : dev->dev.parent;
+			struct zte_wed_phy_ord_ctx ord = {
+				.my_phy = phy_idx,
+			};
+
+			device_for_each_child(bus_dev, &ord,
+					      zte_wed_count_smaller_phy);
+			if (ord.found_self)
+				rel_phy = ord.smaller;
+		}
+		target = zte_wed_map_phy_to_woe_band(w, (u8)rel_phy);
 
 		if (target < w->active_num_bands && target < w->max_bands &&
 		    w->bands[target].attached && w->bands[target].wed == wed)
@@ -987,6 +1163,15 @@ static int zte_nnp_wed_setup_tc(struct mtk_wed_device *wed,
 	if (!bc)
 		return -EOPNOTSUPP;
 	bc->hw_vport = (u8)(NNP_WIFI_VPORT_BAND0 + bc->band_idx);
+	if (READ_ONCE(bc->primary_br_ifindex) <= 0) {
+		struct net_device *br;
+
+		rcu_read_lock();
+		br = netdev_master_upper_dev_get_rcu(dev);
+		if (br && netif_is_bridge_master(br))
+			WRITE_ONCE(bc->primary_br_ifindex, br->ifindex);
+		rcu_read_unlock();
+	}
 	{
 		struct flow_block_offload *f =
 			(type == TC_SETUP_FT) ? type_data : NULL;
@@ -1081,6 +1266,7 @@ static int zte_nnp_wed_sta_update(struct mtk_wed_device *dev,
 {
 	struct zte_nnp_woe_dev *w = zte_nnp_woe_get_singleton();
 	struct zte_nnp_woe_band_ctx *bc;
+	struct zte_wed_sta_meta_msg meta;
 	struct nnp_wifi_sta_cfg cfg;
 	u8 band_idx;
 	unsigned int i;
@@ -1104,6 +1290,76 @@ static int zte_nnp_wed_sta_update(struct mtk_wed_device *dev,
 	cfg.authorized = info->authorize;
 	cfg.is_mlo = info->is_mlo;
 	cfg.remove = info->remove;
+	if (!info->remove &&
+	    zte_nnp_wed_flow_get_sta_meta(info->wcid, &meta)) {
+		u16 vid = meta.bss_vid12 & 0x0fffU;
+		u8 ap_iso = meta.ap_isolation ? 1U : 0U;
+		u8 bpunt = (meta.bridge_punt_cpu || meta.is_4addr ||
+			    meta.sw_crypto || ap_iso) ? 1U : 0U;
+
+		cfg.vap_ifindex = meta.vap_ifindex;
+		if (meta.vap_ifindex > 0) {
+			struct net_device *ndev;
+
+			rcu_read_lock();
+			ndev = dev_get_by_index_rcu(&init_net,
+						    meta.vap_ifindex);
+			if (ndev) {
+				if (netif_is_bridge_port(ndev)) {
+					struct net_device *br =
+						netdev_master_upper_dev_get_rcu(ndev);
+
+					if (!vid && br && br_vlan_enabled(br)) {
+						u16 pvid = 0U;
+
+						if (br_vlan_get_pvid_rcu(
+							    ndev, &pvid) == 0 &&
+						    pvid)
+							vid = pvid;
+					}
+					if (br) {
+						if (info->bss_idx == 0U) {
+							WRITE_ONCE(bc->primary_br_ifindex,
+								   br->ifindex);
+							WRITE_ONCE(bc->primary_vid12,
+								   vid & 0x0fffU);
+						} else {
+							int pbr = READ_ONCE(bc->primary_br_ifindex);
+							u16 pvid = READ_ONCE(bc->primary_vid12);
+
+							/*
+							 * Secondary/guest VAP: punt via SDT 17 if on
+							 * a different bridge, different bridge VLAN,
+							 * or if primary bridge is not yet known (guest
+							 * STA associated before any primary STA).
+							 */
+							if (pbr <= 0 || br->ifindex != pbr ||
+							    (vid & 0x0fffU) != pvid)
+								bpunt = 1U;
+						}
+					}
+					if (br_port_flag_is_set(ndev,
+								BR_ISOLATED)) {
+						ap_iso = 1U;
+						bpunt = 1U;
+					}
+				} else if (info->bss_idx != 0U) {
+					/* Unbridged secondary/guest VAP -> punt to mac80211 */
+					bpunt = 1U;
+				}
+				if (!vid && is_vlan_dev(ndev))
+					vid = vlan_dev_vlan_id(ndev);
+			}
+			rcu_read_unlock();
+		}
+		cfg.bss_vid12 = vid & 0x0fffU;
+		cfg.ap_isolation = ap_iso;
+		cfg.bridge_punt_cpu = bpunt;
+		meta.bss_vid12 = cfg.bss_vid12;
+		meta.ap_isolation = ap_iso;
+		meta.bridge_punt_cpu = bpunt;
+		zte_nnp_wed_flow_sta_meta(&meta);
+	}
 	if (!info->is_mlo) {
 		cfg.valid_links_mask = (u8)BIT(band_idx);
 		cfg.link_wcids12[band_idx] = info->wcid;
@@ -1193,8 +1449,21 @@ static int zte_nnp_wed_rx_ba_session_cmd(struct mtk_wed_device *dev,
 	req.is_mlo_shared = (req.num_links > 1U) ? 1U : 0U;
 
 	ret = w->nnp_ops->rx_ba_cmd(&req);
-	if (!ret && req.op == NNP_WIFI_RX_BA_SETUP && args->win_size == 0U)
-		args->win_size = 64U;
+	if (!ret && req.op == NNP_WIFI_RX_BA_SETUP) {
+		if (args->win_size == 0U)
+			args->win_size = 64U;
+		/*
+		 * V2-4: `nnp_wifi_rx_ba_cmd` already flushed & deleted the
+		 * evicted HW BAID synchronously under lock; only notify `mt76`
+		 * directly here (do NOT schedule async HW TEARDOWN, which could
+		 * race and tear down a freshly re-added BAID for the same key).
+		 */
+		if (req.evicted && req.evicted_wcid12 > 0U &&
+		    req.evicted_wcid12 < NNP_WIFI_MAX_WCID)
+			zte_nnp_wed_notify_mt76_ba_downgrade(
+				w, req.evicted_wcid12,
+				(u8)(req.evicted_tid3 & 0x7U));
+	}
 	return ret;
 }
 

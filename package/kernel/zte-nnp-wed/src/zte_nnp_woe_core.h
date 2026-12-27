@@ -148,8 +148,8 @@ struct zte_nnp_woe_band_ctx {
 	u16 zx132_tok_dispatched;
 	u16 cpu_dmad_prod;
 	u16 cpu_dmad_rd_acked;
-	u16 tx_dmad_rd;		/* ZX132: WFDMA TX DIDX mirrored into TX_DMAD_RD */
-	u16 woe_txd_rd;		/* ZX132: 0-CPU TXD entries retired by WFDMA */
+	u16 tx_dmad_rd;		/* WFDMA TX DIDX mirrored into TX_DMAD_RD */
+	u16 woe_txd_rd;		/* 0-CPU TXD entries retired by WFDMA */
 	u64 woe_txd_hw_frames;	/* P0-a: cumulative woe_txd_rd advance (0-CPU TX) */
 	u32 tx_bad_didx;
 	u32 tx_space_wait;
@@ -184,6 +184,12 @@ struct zte_nnp_woe_band_ctx {
 	bool rx_irq_throttled;
 	void (*rx_punt_cb)(struct mtk_wed_device *wed, u8 band_idx,
 			   struct sk_buff *skb);
+	void (*ba_downgrade_cb)(struct mtk_wed_device *wed, u16 wcid, u8 tid);
+	void (*tx_wake_cb)(struct mtk_wed_device *wed);
+	bool cpu_dmad_backpressure;
+	u64  cpu_dmad_wakeups;
+	int  primary_br_ifindex;
+	u16  primary_vid12;
 	bool has_rsv_pair;
 	u16 rsv_tok;
 	u32 rsv_pa;
@@ -330,7 +336,8 @@ int  zte_nnp_woe_txfree_token(struct zte_nnp_woe_dev *w, u16 token_id);
 int  zte_nnp_woe_txfree_batch(struct zte_nnp_woe_dev *w, const u16 *tokens,
 			      u16 count);
 bool zte_nnp_woe_direct_tx_has_space(struct zte_nnp_woe_band_ctx *bc);
-bool zte_woe_132_sync_tx_done_locked(struct zte_nnp_woe_band_ctx *bc);
+bool zte_nnp_woe_sync_tx_done_locked(struct zte_nnp_woe_band_ctx *bc);
+void zte_nnp_woe_maybe_wake_tx(struct zte_nnp_woe_band_ctx *bc);
 int  zte_nnp_woe_direct_tx_enqueue(struct zte_nnp_woe_band_ctx *bc,
 				   const void *txwi, u32 txwi_len,
 				   dma_addr_t skb_dma, u32 skb_len);
@@ -341,10 +348,33 @@ irqreturn_t zte_nnp_woe_132_rx_irq_handler(int irq, void *data);
 void zte_nnp_woe_132_rx_irq_heal_work_fn(struct work_struct *work);
 
 #define MTK_WED_MSG_DIRECT_RX_PUNT_CB	0x57525850 /* "WRXP" */
+#define MTK_WED_MSG_DIRECT_BA_DOWNGRADE_CB 0x57424144 /* "WBAD" */
+#define MTK_WED_MSG_DIRECT_TX_WAKE_CB	0x57545857 /* "WTXW" */
 #define MTK_WED_MSG_HOST_TXFREE_BATCH	0x57545846 /* "WTXF" */
 #define MTK_WED_MSG_STA_SET_PLCR	0x57504c43 /* "WPLC" */
 #define MTK_WED_MSG_STA_FDB_TOUCH	0x57464442 /* "WFDB" */
 #define MTK_WED_MSG_WIRED_PRESSURE	0x57505253 /* "WPRS" */
+#define MTK_WED_MSG_STA_META		0x57535441 /* "WSTA" */
+
+/* V2-1 dynamic link fallback flags packed in zte_wed_sta_meta_msg.link_flags */
+#define ZTE_WED_STA_FLAG_PS		BIT(0)
+#define ZTE_WED_STA_FLAG_TWT		BIT(1)
+#define ZTE_WED_STA_FLAG_WEAK_LINK	BIT(2)
+#define ZTE_WED_STA_FLAG_LINK_UPDATE	BIT(7) /* Update rssi/link_flags only */
+
+struct zte_wed_sta_meta_msg {
+	u16 wcid;
+	u16 bss_vid12;
+	u8  band_idx;
+	u8  bss_idx;
+	u8  ap_isolation;
+	u8  bridge_punt_cpu;
+	u8  is_4addr;
+	u8  sw_crypto;
+	s8  rssi;
+	u8  link_flags;
+	int vap_ifindex;
+};
 
 struct zte_wed_sta_plcr_msg {
 	u16 wcid;
@@ -365,11 +395,14 @@ struct zte_wed_wired_pressure_msg {
 	u8  tx_pause;
 	u8  rx_pause;
 	u8  pressure_level;
-	u8  pad0;
+	u8  tok_pressure;	/* min(255, WOE hw tok_inflight >> 3) */
 };
 
 typedef void (*zte_wed_rx_punt_fn_t)(struct mtk_wed_device *wed, u8 band_idx,
 				     struct sk_buff *skb);
+typedef void (*zte_wed_ba_downgrade_fn_t)(struct mtk_wed_device *wed,
+					  u16 wcid, u8 tid);
+typedef void (*zte_wed_tx_wake_fn_t)(struct mtk_wed_device *wed);
 int zte_nnp_wed_rx_punt_dispatch(u8 hw_vport, struct sk_buff *skb, void *ctx);
 
 /* M4/M7 RX Datapath, `4032 x 2 KiB RX_SLAB` & `256 KiB` Quarantine (`zte_nnp_woe_rx.c`) */
@@ -433,6 +466,8 @@ int  zte_nnp_wed_flow_init(struct zte_nnp_woe_dev *w);
 void zte_nnp_wed_flow_exit(struct zte_nnp_woe_dev *w);
 int  zte_nnp_wed_flow_obs_setup(u32 tc_type, void *type_data);
 void zte_nnp_wed_flow_sta_event(const struct mtk_wed_sta_info *info, u8 band);
+void zte_nnp_wed_flow_sta_meta(const struct zte_wed_sta_meta_msg *meta);
+bool zte_nnp_wed_flow_get_sta_meta(u16 wcid, struct zte_wed_sta_meta_msg *out);
 void zte_nnp_wed_flow_sta_sync_failed(u16 wcid);
 void zte_nnp_wed_flow_band_state(u8 band, bool up);
 int  zte_nnp_wed_flow_fdb_touch(u16 wcid, const u8 mac[6],

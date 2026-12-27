@@ -99,27 +99,43 @@ static int zte_wed_status_show(struct seq_file *m, void *v)
 		rxf = bc->rx_refilled_descs;
 		spin_unlock_irqrestore(&bc->tx_lock, flags);
 
-		seq_printf(m,
-			   "band%u: attached=%u started=%u ring=%u vport=%u bar0=0x%08x tok=[%u..%u](%u) free=%u inflight=%u quar=%u tkpla=%llu txfree=%llu early_def=%llu early_res=%llu dup_drop=%llu bad_drop=%llu cpu_dmad=%llu didx_fwd=%llu rx_recycled=%llu rx_refilled=%llu tx_irq=%llu rx_irq=%llu punt_ok=%llu punt_drop=%llu tx_dmad_rd=%u woe_txd_rd=%u tx_wait=%u bad_didx=%u cpu_prod=%u cpu_done=%u cpu_peak=%u cpu_full=%u cpu_kick=%u tx_heal=%u rx_heal=%u tx_batch=%llu dup_tok=%u/%u rx_napi=%llu ddone_wait=%llu ddone_max_us=%u rx_pend=%u\n",
-			   b, bc->attached ? 1U : 0U, bc->started ? 1U : 0U,
-			   bc->hw_ring_idx, bc->hw_vport,
-			   bc->pcie_bar0_bus_base, bc->token_start,
-			   bc->token_count ?
-			   (u32)(bc->token_start + bc->token_count - 1U) : 0U,
-			   bc->token_count, tf, ti, tq,
-			   tkp, txf, edef, eres, dup, bad, cdm,
-			   bc->rx_didx_fwd, rxr, rxf,
-			   bc->tx_irq_cnt, bc->rx_irq_cnt,
-			   bc->rx_punt_ok, bc->rx_punt_drop,
-			   bc->tx_dmad_rd, bc->woe_txd_rd,
-			   bc->tx_space_wait, bc->tx_bad_didx,
-			   bc->cpu_dmad_prod, bc->cpu_txd_done,
-			   bc->cpu_dmad_inflight_peak, bc->cpu_dmad_full,
-			   bc->cpu_dmad_kick, bc->tx_irq_heals,
-			   bc->rx_irq_heals, bc->tx_batch_calls,
-			   bc->tx_last_dup_tok, bc->tx_last_dup_state,
-			   w->rx_napi_polls, bc->rx_ddone_wait_cnt,
-			   bc->rx_ddone_max_us, bc->rx_pend_cnt);
+		{
+			u32 tx_drd = bc->tx_dmad_rd;
+			u32 woe_trd = bc->woe_txd_rd;
+			u32 cpu_dn = bc->cpu_txd_done;
+
+			if (!w->is_zx279132 && w->regs && bc->attached) {
+				u32 r = bc->hw_ring_idx;
+
+				tx_drd = readl(w->regs +
+					       ZX133_WOE_TX_DMAD_RING_RD(r)) &
+					 0xfffU;
+				woe_trd = readl(w->regs +
+						ZX133_WOE_TX_TXD_RING_RD(r)) &
+					  0xfffU;
+			}
+			seq_printf(m,
+				   "band%u: attached=%u started=%u ring=%u vport=%u bar0=0x%08x tok=[%u..%u](%u) free=%u inflight=%u quar=%u tkpla=%llu txfree=%llu early_def=%llu early_res=%llu dup_drop=%llu bad_drop=%llu cpu_dmad=%llu didx_fwd=%llu rx_recycled=%llu rx_refilled=%llu tx_irq=%llu rx_irq=%llu punt_ok=%llu punt_drop=%llu tx_dmad_rd=%u woe_txd_rd=%u tx_wait=%u bad_didx=%u cpu_prod=%u cpu_done=%u cpu_peak=%u cpu_full=%u cpu_kick=%u tx_heal=%u rx_heal=%u tx_batch=%llu dup_tok=%u/%u rx_napi=%llu ddone_wait=%llu ddone_max_us=%u rx_pend=%u\n",
+				   b, bc->attached ? 1U : 0U, bc->started ? 1U : 0U,
+				   bc->hw_ring_idx, bc->hw_vport,
+				   bc->pcie_bar0_bus_base, bc->token_start,
+				   bc->token_count ?
+				   (u32)(bc->token_start + bc->token_count - 1U) : 0U,
+				   bc->token_count, tf, ti, tq,
+				   tkp, txf, edef, eres, dup, bad, cdm,
+				   bc->rx_didx_fwd, rxr, rxf,
+				   bc->tx_irq_cnt, bc->rx_irq_cnt,
+				   bc->rx_punt_ok, bc->rx_punt_drop,
+				   tx_drd, woe_trd,
+				   bc->tx_space_wait, bc->tx_bad_didx,
+				   bc->cpu_dmad_prod, cpu_dn,
+				   bc->cpu_dmad_inflight_peak, bc->cpu_dmad_full,
+				   bc->cpu_dmad_kick, bc->tx_irq_heals,
+				   bc->rx_irq_heals, bc->tx_batch_calls,
+				   bc->tx_last_dup_tok, bc->tx_last_dup_state,
+				   w->rx_napi_polls, bc->rx_ddone_wait_cnt,
+				   bc->rx_ddone_max_us, bc->rx_pend_cnt);
+		}
 		if (w->is_zx279132 && w->regs && b < 2U) {
 			u32 cb = b * ZX132_WOE_CORE_STRIDE;
 			u32 rx_wr = readl(w->regs + cb + ZX132_WOE_RX_DESC_Q_WR);
@@ -348,6 +364,84 @@ static const struct file_operations zte_wed_ser_fops = {
 	.llseek = default_llseek,
 };
 
+static int zte_wed_tx_inspect_show(struct seq_file *m, void *v)
+{
+	struct zte_nnp_woe_dev *w = m->private;
+	unsigned int b;
+
+	if (!w || !w->regs)
+		return 0;
+	if (w->is_zx279132) {
+		seq_puts(m, "tx_inspect: zx279132 not implemented\n");
+		return 0;
+	}
+	seq_printf(m,
+		   "woe133: mode=0x%08x ring_en=0x%08x band_sel=0x%08x qmap0=0x%08x qmap1=0x%08x tkpla_wr=0x%08x tkpla_rd=0x%08x\n",
+		   readl(w->regs + ZX133_WOE_TX_MODE_EN),
+		   readl(w->regs + ZX133_WOE_TX_RING_EN),
+		   readl(w->regs + ZX133_WOE_TX_RING_BAND_SEL),
+		   readl(w->regs + ZX133_WOE_EXT_QUE_MAP0),
+		   readl(w->regs + ZX133_WOE_EXT_QUE_MAP1),
+		   readl(w->regs + ZX133_WOE_TKPLA_WRP),
+		   readl(w->regs + ZX133_WOE_TKPLA_RDP));
+
+	for (b = 0U; b < w->max_bands && b < ZTE_NNP_WOE_MAX_BANDS; ++b) {
+		struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
+		const struct zte_nnp_woe_band_rings *br = &w->ledger.bands[b];
+		u32 r = bc->hw_ring_idx;
+		u32 txd_wr, txd_rd, dmad_wr, dmad_rd, tok_wr, tok_rd, cpu_wr, cpu_rd;
+		unsigned int k, idx;
+
+		if (!bc->attached)
+			continue;
+		txd_wr = readl(w->regs + ZX133_WOE_TX_TXD_RING_WR(r));
+		txd_rd = readl(w->regs + ZX133_WOE_TX_TXD_RING_RD(r));
+		dmad_wr = readl(w->regs + ZX133_WOE_TX_DMAD_RING_WR(r));
+		dmad_rd = readl(w->regs + ZX133_WOE_TX_DMAD_RING_RD(r));
+		tok_wr = readl(w->regs + ZX133_WOE_TX_TOK_RING_WR(b));
+		tok_rd = readl(w->regs + ZX133_WOE_TX_TOK_RING_RD(b));
+		cpu_wr = readl(w->regs + ZX133_WOE_TX_CPU_DMAD_WR(b));
+		cpu_rd = readl(w->regs + ZX133_WOE_TX_CPU_DMAD_RD(b));
+		seq_printf(m,
+			   "band%u(r=%u): txd=%u/%u dmad=%u/%u tok=%u/%u cpu=%u/%u\n",
+			   b, r, txd_wr, txd_rd, dmad_wr, dmad_rd,
+			   tok_wr, tok_rd, cpu_wr, cpu_rd);
+
+		if (!br->txd_ring_va || !br->tx_pool_va)
+			continue;
+		for (k = 1U; k <= 2U; ++k) {
+			u32 dw[19];
+			u32 pa;
+			unsigned int i;
+
+			idx = (txd_wr - k) & (ZTE_NNP_WOE_RING_DEPTH_MAX - 1U);
+			for (i = 0U; i < 19U; ++i)
+				dw[i] = readl((u8 __iomem *)br->txd_ring_va +
+					      idx * ZTE_NNP_WOE_MTK_TXD_BYTES +
+					      i * 4U);
+			if (!dw[0] && !dw[8] && !dw[9] && !dw[10])
+				continue;
+			seq_printf(m,
+				   "  txd[%u]: dw0=%08x dw1=%08x dw8=%08x dw9=%08x dw10=%08x dw16=%08x\n",
+				   idx, dw[0], dw[1], dw[8], dw[9], dw[10], dw[16]);
+			pa = dw[10];
+			if (pa >= br->tx_pool_pa &&
+			    pa + 64U <= br->tx_pool_pa + br->tx_pool_bytes) {
+				u32 off = pa - br->tx_pool_pa;
+
+				seq_printf(m, "  pkt@%08x:", pa);
+				for (i = 0U; i < 16U; ++i)
+					seq_printf(m, " %08x",
+						   readl((u8 __iomem *)br->tx_pool_va +
+							 off + i * 4U));
+				seq_putc(m, '\n');
+			}
+		}
+	}
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(zte_wed_tx_inspect);
+
 void zte_nnp_wed_debugfs_init(struct zte_nnp_woe_dev *w)
 {
 	struct dentry *dir;
@@ -367,6 +461,8 @@ void zte_nnp_wed_debugfs_init(struct zte_nnp_woe_dev *w)
 	debugfs_create_file("eht_rx_win_clamp", 0644, dir, w,
 			    &zte_wed_clamp_fops);
 	debugfs_create_file("ser_trigger", 0644, dir, w, &zte_wed_ser_fops);
+	debugfs_create_file("tx_inspect", 0444, dir, w,
+			    &zte_wed_tx_inspect_fops);
 }
 
 void zte_nnp_wed_debugfs_exit(struct zte_nnp_woe_dev *w)

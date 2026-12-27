@@ -1604,13 +1604,13 @@ static int nnp_red_prepare_locked(struct nnp_priv *priv)
 			~GENMASK(14, 0)) | 0x500U,
 		       priv->nppt_base + NNP_RED_IDM_IN_SHARE_MAX);
 		writel((readl(priv->nppt_base + NNP_RED_WOE_IN_SHARE_MAX) &
-			~GENMASK(14, 0)) | 0x500U,
+			~GENMASK(14, 0)) | 0x1000U,
 		       priv->nppt_base + NNP_RED_WOE_IN_SHARE_MAX);
 		writel((readl(priv->nppt_base + NNP_RED_UP_IN_SHARE_MAX) &
 			~GENMASK(13, 0)) | up_in_share_max,
 		       priv->nppt_base + NNP_RED_UP_IN_SHARE_MAX);
 		writel((readl(priv->nppt_base + NNP_RED_DOWN_IN_SHARE_MAX) &
-			~GENMASK(13, 0)) | 0x400U,
+			~GENMASK(13, 0)) | 0x1000U,
 		       priv->nppt_base + NNP_RED_DOWN_IN_SHARE_MAX);
 		writel((readl(priv->nppt_base + NNP_RED_UP_OUT_MAX) &
 			~0xffffU) | 0x1000U,
@@ -1626,9 +1626,8 @@ static int nnp_red_prepare_locked(struct nnp_priv *priv)
 		       priv->nppt_base + NNP_RED_WOE_OUT_SHARE_MAX);
 		writel(0x60002000U,
 		       priv->nppt_base + NNP_RED_DESC_WATERMARK);
-		/* Preserve `QMG_WOE_RED_WATERMARK` high16 (`0x5e00`)! */
-		val = readl(priv->nppt_base + NNP_QMG_WOE_RED_WATERMARK);
-		writel((val & ~0xffffU) | 0x500U,
+		/* OEM f7005mv3 woeOtherSetting & Slot A 428 set 0x20088 = 0xffff1000 on 133 */
+		writel(0xffff1000U,
 		       priv->nppt_base + NNP_QMG_WOE_RED_WATERMARK);
 
 		writel((readl(priv->nppt_base + NNP_RED_NP1_Q0_TH) &
@@ -1667,7 +1666,7 @@ static int nnp_red_prepare_locked(struct nnp_priv *priv)
 		} else if (!priv->is_zx279132 && q >= 391U && q <= 396U) {
 			in_guard = 0U;
 			in_max = 0U;
-			out_max = 0x0e00U;
+			out_max = 0x1000U;
 		} else if (priv->is_zx279132 && q == 377U) {
 			in_guard = 0x40U;
 			in_max = 0x1000U;

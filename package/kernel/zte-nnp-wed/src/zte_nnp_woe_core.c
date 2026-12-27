@@ -16,6 +16,7 @@
  */
 #include <linux/clk.h>
 #include <linux/delay.h>
+#include <linux/dma-mapping.h>
 #include <linux/iopoll.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
@@ -78,6 +79,18 @@ static const u32 zx132_np_sec_template[10] = {
 	((0x0600ULL << 48) | ((u64)((dst) & 0x1fU) << 46) | \
 	 ((u64)((sa) & 0x3fU) << 35) | ((u64)((sb) & 0x3fU) << 24) | 0x03ffULL)
 
+#define ZFP_LD_META4(dst, boff) \
+	((0x0700ULL << 48) | ((u64)((dst) & 0x1fU) << 46) | \
+	 ((u64)(0x1800U | (((boff) << 1) & 0x7feU)) << 16) | 0x0523ULL)
+
+#define ZFP_ST_META2_LO(src, boff) \
+	((0x0400ULL << 48) | ((u64)((src) & 0x3fU) << 35) | \
+	 ((u64)((boff) & 0x3ffU) << 5) | 0x19ULL)
+
+#define ZFP_ST_META2_HI(src, boff) \
+	((0x0400ULL << 48) | ((u64)((src) & 0x3fU) << 35) | (1ULL << 34) | \
+	 ((u64)((boff) & 0x3ffU) << 5) | 0x19ULL)
+
 #define ZFP_ST_META4(src, boff) \
 	((0x0400ULL << 48) | ((u64)((src) & 0x3fU) << 35) | \
 	 ((u64)((boff) & 0x3ffU) << 5) | 0x1bULL)
@@ -121,6 +134,51 @@ static const u64 zx132_woe_tx_pre_egress_hook[23] = {
 static_assert(ARRAY_SIZE(zx132_woe_tx_pre_egress_hook) >= ZTE_NPU_EXT_MIN_SLOTS &&
 	      ARRAY_SIZE(zx132_woe_tx_pre_egress_hook) <= ZTE_NPU_EXT_MAX_SLOTS,
 	      "zx132_woe_tx_pre_egress_hook slot count out of range");
+
+/*
+ * ZX279133 Track-A (MTK) 0-CPU WOE TX PRE_EGRESS hook for v2-xlate-mc nnp.bin.
+ * Matches silicon-verified OEM/Slot-A d16a_133 + zx133_np_sec_mtk_template:
+ *   - Triggers strictly for FwdPort(0) to WOE dst_port6 in {49, 50, 51}.
+ *   - Writes 10B NP_SECTION into META+48..57 (`eff_len` matching OEM d16a_133
+ *     without 72B clamp so TM RED sees exact pkt_len, `eff_len+32`, `eff_len`,
+ *     `{0x01, wcid12, bss4}` from xlate_fuser V2_EGRESS_AUX r25[11:0] &
+ *     r25[15:12]) and sets META+0[10:0] = 0x700.
+ *   - Clears r8[6] so Stage 5 skips any PacketL2 prepend.
+ *   - Remaps V2_CTX1 qid9 to ZX279133 WOE TM queues 0x1b1/0x1b3/0x1b5.
+ *   - Leaves h1 and pkt_len intact so s5_pad_done zero-pads <60B frames.
+ */
+static const u64 zx133_woe_tx_pre_egress_hook[27] = {
+	/*  0 */ ZFP_CBR13(26, 28, 18, 2, 0U, 1),        /* action != FwdPort(0) -> exit */
+	/*  1 */ ZFP_CBR13(4,  28, 6, 6, 49U, 0),        /* dst_port6 == 49 -> woe */
+	/*  2 */ ZFP_CBR13(4,  28, 6, 6, 50U, 0),        /* dst_port6 == 50 -> woe */
+	/*  3 */ ZFP_CBR13(26, 28, 6, 6, 51U, 1),        /* dst_port6 != 51 -> exit */
+	/*  4 */ ZFP_COPY(17, 0, 24, 0, 14, true),       /* r17 = pkt_len (14b) */
+	/*  5 */ ZFP_MOVI(22, 0, 16, 32U, true),         /* r22 = 32 (MT_TXD_SIZE) */
+	/*  6 */ ZFP_CBR13(8,  17, 0, 16, 60U, 5),       /* r17 >= 60 -> skip pad clamp */
+	/*  7 */ ZFP_MOVI(17, 0, 16, 60U, true),         /* r17 = 60 (matches s5_pad_done) */
+	/*  8 */ ZFP_LD_META4(19, 0U),                   /* r19 = META+0 (0x1800) */
+	/*  9 */ ZFP_COPY(18, 16, 17, 0, 16, true),      /* r18[31:16] = eff_len */
+	/* 10 */ ZFP_ALU6_ADD32(16, 17, 22),             /* r16[15:0]  = eff_len + 32 */
+	/* 11 */ ZFP_MOVI(21, 24, 8, 0x01U, true),       /* r21[31:24] = nbuf=1 */
+	/* 12 */ ZFP_MOVI(29, 12, 9, 0x01b1U, false),    /* qid9 = 0x1b1 (Band 0 / Q391) */
+	/* 13 */ ZFP_COPY(21, 8, 25, 0, 12, false),      /* r21[19:8] = wcid12 (r25[11:0]) */
+	/* 14 */ ZFP_CBR13(16, 28, 6, 6, 50U, 1),        /* dst_port6 != 50 -> check 51 */
+	/* 15 */ ZFP_MOVI(29, 12, 9, 0x01b3U, false),    /* qid9 = 0x1b3 (Band 1 / Q393) */
+	/* 16 */ ZFP_COPY(21, 0, 25, 12, 4, false),      /* r21[3:0] = bss4 (r25[15:12]) */
+	/* 17 */ ZFP_CBR13(19, 28, 6, 6, 51U, 1),        /* dst_port6 != 51 -> finalize */
+	/* 18 */ ZFP_MOVI(29, 12, 9, 0x01b5U, false),    /* qid9 = 0x1b5 (Band 2 / Q395) */
+	/* 19 */ ZFP_MOVI(8, 6, 1, 0U, false),           /* clear r8[6]: skip PacketL2 prepend */
+	/* 20 */ ZFP_MOVI(19, 0, 11, 0x0700U, false),    /* r19[10:0] = 0x700 (WOE TX en) */
+	/* 21 */ ZFP_ST_META2_HI(18, 48U),               /* META+48 (2B) = eff_len (OEM d16a_133) */
+	/* 22 */ ZFP_ST_META2_LO(16, 50U),               /* META+50 (2B) = eff_len + 32 */
+	/* 23 */ ZFP_ST_META2_HI(18, 52U),               /* META+52 (2B) = eff_len */
+	/* 24 */ ZFP_ST_META4(21, 54U),                  /* META+54 (4B) = {0x01, wcid12, bss4} */
+	/* 25 */ ZFP_ST_META4(19, 0U),                   /* META+0  (4B) = r19 */
+	/* 26 */ 0ULL,                                   /* EXIT NOP -> hook_ret_pc */
+};
+static_assert(ARRAY_SIZE(zx133_woe_tx_pre_egress_hook) >= ZTE_NPU_EXT_MIN_SLOTS &&
+	      ARRAY_SIZE(zx133_woe_tx_pre_egress_hook) <= ZTE_NPU_EXT_MAX_SLOTS,
+	      "zx133_woe_tx_pre_egress_hook slot count out of range");
 
 static void zte_nnp_woe_132_hook_unregister_locked(struct zte_nnp_woe_dev *w)
 {
@@ -179,43 +237,29 @@ int zte_nnp_woe_slice_ddr_ledger(phys_addr_t ddr_phys, size_t ddr_size,
 				       b * ZTE_NNP_WOE_BAND_RING_STRIDE;
 			u32 txwi_off = ZTE_NNP_WOE_133_TXWI_BOUNCE_OFF +
 				       b * ZTE_NNP_WOE_BAND_TXWI_BYTES;
+			u32 buf_off  = ZTE_NNP_WOE_133_BUF_RING_OFF +
+				       b * ZTE_NNP_WOE_133_BUF_RING_BYTES;
+			u32 dmad_off = ZTE_NNP_WOE_133_WFDMA_TX_DMAD_OFF +
+				       b * ZTE_NNP_WOE_133_WFDMA_TX_DMAD_BYTES;
 
-			br->tx_pool_pa     = base32 + pool_off;
-			br->tx_pool_bytes  = ZTE_NNP_WOE_TX_BAND_POOL_BYTES;
-			br->buf_ring_pa    = base32 + ring_off + ZTE_NNP_WOE_BAND_BUF_RING_OFF;
-			br->tok_ring_pa    = base32 + ring_off + ZTE_NNP_WOE_BAND_TOK_RING_OFF;
-			br->cpu_dmad_pa    = base32 + ring_off + ZTE_NNP_WOE_BAND_CPU_DMAD_OFF;
-			br->ext_dmad_pa    = base32 + ring_off + ZTE_NNP_WOE_BAND_EXT_DMAD_OFF;
-			br->txd_ring_pa    = base32 + ring_off + ZTE_NNP_WOE_BAND_TXD_RING_OFF;
-			br->txwi_bounce_pa = base32 + txwi_off;
-			if (ddr_size >= 0x01500000U) {
-				/*
-				 * 32 MiB ZX279132 woe_ddr (nomap WC non-cacheable):
-				 * Carve 2 x 96 KiB at [+0x1fc0000..+0x1ff0000) for
-				 * full 2048-entry WFDMA TX_DMAD, EXT_DMAD, RX_DESC_Q
-				 * so non-coherent WOE and dma-coherent PCIe0 share
-				 * zero-alias uncached DDR rings (< 0x9ba00000).
-				 */
-				u32 dma_off = 0x01fc0000U + b * 0x00018000U;
-
-				br->wfdma_tx_dmad_pa = base32 + dma_off;
-				br->ext_dmad_pa      = base32 + dma_off + 0x00008000U;
-				br->wfdma_rx_desc_pa = base32 + dma_off + 0x00010000U;
-			}
+			br->tx_pool_pa       = base32 + pool_off;
+			br->tx_pool_bytes    = ZTE_NNP_WOE_TX_BAND_POOL_BYTES;
+			br->buf_ring_pa      = base32 + buf_off;
+			br->tok_ring_pa      = base32 + ring_off + ZTE_NNP_WOE_BAND_TOK_RING_OFF;
+			br->cpu_dmad_pa      = base32 + ring_off + ZTE_NNP_WOE_BAND_CPU_DMAD_OFF;
+			br->ext_dmad_pa      = base32 + ring_off + ZTE_NNP_WOE_BAND_EXT_DMAD_OFF;
+			br->txd_ring_pa      = base32 + ring_off + ZTE_NNP_WOE_BAND_TXD_RING_OFF;
+			br->txwi_bounce_pa   = base32 + txwi_off;
+			br->wfdma_tx_dmad_pa = base32 + dmad_off;
 			if (ddr_va) {
-				br->tx_pool_va     = ddr_va + pool_off;
-				br->buf_ring_va    = ddr_va + ring_off + ZTE_NNP_WOE_BAND_BUF_RING_OFF;
-				br->tok_ring_va    = ddr_va + ring_off + ZTE_NNP_WOE_BAND_TOK_RING_OFF;
-				br->cpu_dmad_va    = ddr_va + ring_off + ZTE_NNP_WOE_BAND_CPU_DMAD_OFF;
-				br->ext_dmad_va    = ddr_va + (br->ext_dmad_pa - base32);
-				br->txd_ring_va    = ddr_va + ring_off + ZTE_NNP_WOE_BAND_TXD_RING_OFF;
-				br->txwi_bounce_va = ddr_va + txwi_off;
-				if (br->wfdma_tx_dmad_pa) {
-					br->wfdma_tx_dmad_va =
-						ddr_va + (br->wfdma_tx_dmad_pa - base32);
-					br->wfdma_rx_desc_va =
-						ddr_va + (br->wfdma_rx_desc_pa - base32);
-				}
+				br->tx_pool_va       = ddr_va + pool_off;
+				br->buf_ring_va      = ddr_va + buf_off;
+				br->tok_ring_va      = ddr_va + ring_off + ZTE_NNP_WOE_BAND_TOK_RING_OFF;
+				br->cpu_dmad_va      = ddr_va + ring_off + ZTE_NNP_WOE_BAND_CPU_DMAD_OFF;
+				br->ext_dmad_va      = ddr_va + ring_off + ZTE_NNP_WOE_BAND_EXT_DMAD_OFF;
+				br->txd_ring_va      = ddr_va + ring_off + ZTE_NNP_WOE_BAND_TXD_RING_OFF;
+				br->txwi_bounce_va   = ddr_va + txwi_off;
+				br->wfdma_tx_dmad_va = ddr_va + dmad_off;
 			}
 		}
 		out->tkpla_pa       = base32 + ZTE_NNP_WOE_TKPLA_OFF;
@@ -245,7 +289,7 @@ int zte_nnp_woe_slice_ddr_ledger(phys_addr_t ddr_phys, size_t ddr_size,
 			br->ext_dmad_pa    = base32 + ring_off + ZTE_NNP_WOE_BAND_EXT_DMAD_OFF;
 			br->txd_ring_pa    = base32 + ring_off + ZTE_NNP_WOE_BAND_TXD_RING_OFF;
 			br->txwi_bounce_pa = base32 + txwi_off;
-			if (ddr_size >= 0x01500000U) {
+			if (ddr_size >= 0x01ff0000U) {
 				/*
 				 * 32 MiB ZX279132 woe_ddr (nomap WC non-cacheable):
 				 * Carve 2 x 96 KiB at [+0x1fc0000..+0x1ff0000) for
@@ -395,17 +439,33 @@ static void zte_nnp_woe_program_133_templates_locked(struct zte_nnp_woe_dev *w,
 	u32 v;
 
 	writel(0U, w->regs + ZX133_WOE_TX_RD_PTR_EN);
-	writel(0U, w->regs + ZX133_WOE_TX_MODE_EN);
+	/* BIT(0)=tx_dmad_en, BIT(1)=tx_token_en, BIT(2)=QCA_EXT, BIT(3)=tkpla_report */
+	writel(desc_mode == 0U ? 0x0000000bU : 0x0000000fU,
+	       w->regs + ZX133_WOE_TX_MODE_EN);
+	writel(desc_mode == 0U ? 0U : BIT(1), w->regs + ZX133_WOE_RING_STEP_CFG);
 	writel(0x10U, w->regs + ZX133_WOE_DMAD_LEN);
 	writel(1U, w->regs + ZX133_WOE_TX_CPUDMAD_PRI_EN);
 	writel(100U, w->regs + ZX133_WOE_TX_STOP_IN_THD_MIN);
 	writel(200U, w->regs + ZX133_WOE_TX_AGAIN_IN_THD_MIN);
 	writel(0x00000801U, w->regs + ZX133_WOE_SDP0_LOC_DMAD);
 	writel(0x00002801U, w->regs + ZX133_WOE_SDP1_LOC_DMAD);
-
 	/* TM external queue mapping: Ring 0->Q391, Ring 2->Q393, Ring 4->Q395 */
 	writel(0x06271187U, w->regs + ZX133_WOE_EXT_QUE_MAP0);
 	writel(0x0633198aU, w->regs + ZX133_WOE_EXT_QUE_MAP1);
+	{
+		u32 ext_delta = readl(w->regs + ZX133_WOE_EXT_QUE_THD_CFG) & 0xfU;
+		u32 hi_thd = 0x145U - ext_delta;
+		u32 lo_thd = 0xe1U - ext_delta;
+
+		for (i = 0U; i < 6U; ++i) {
+			writel(hi_thd, w->regs + ZX133_WOE_TX_RING_HIGH_THD(i));
+			writel(lo_thd, w->regs + ZX133_WOE_TX_RING_LOW_THD(i));
+		}
+		for (i = 0U; i < 3U; ++i) {
+			writel(lo_thd, w->regs + ZX133_WOE_TX_TOK_DDR_AEPT_GAP(i));
+			writel(0xf0U, w->regs + ZX133_WOE_TX_TOK_AEPT_THD(i));
+		}
+	}
 	v = readl(w->regs + ZX133_WOE_TXQM_4A0C) & ~0x1dU;
 	writel(v, w->regs + ZX133_WOE_TXQM_4A0C);
 	/* CPU_DMAD 0..2 -> Ring 0/2/4 (`(0<<6) | (2<<3) | 4 = 0x0014`) */
@@ -434,6 +494,8 @@ static void zte_nnp_woe_program_133_templates_locked(struct zte_nnp_woe_dev *w,
 			       w->regs + ZX133_WOE_NP_SECTION(i));
 		writel(0x0000a801U, w->regs + ZX133_WOE_PAYLOAD_ADDR_LOC_TXD);
 		writel(0x00004401U, w->regs + ZX133_WOE_TOKEN_LOC_TXD);
+		writel(0U, w->regs + ZX133_WOE_TXD_LOC_RSVD0);
+		writel(0U, w->regs + ZX133_WOE_TXD_LOC_RSVD1);
 
 		if (w->ledger.tkpla_pa) {
 			if (w->ledger.tkpla_va)
@@ -443,11 +505,17 @@ static void zte_nnp_woe_program_133_templates_locked(struct zte_nnp_woe_dev *w,
 			writel(w->ledger.tkpla_pa, w->regs + ZX133_WOE_TKPLA_SADDR);
 			writel(0U, w->regs + ZX133_WOE_TKPLA_WRP);
 			writel(0U, w->regs + ZX133_WOE_TKPLA_RDP);
+			writel(0U, w->regs + ZX133_WOE_TKPLA_WRP_UPD);
 			writel(ZTE_NNP_WOE_TKPLA_DEPTH,
 			       w->regs + ZX133_WOE_TKPLA_DEPTH_REG);
 			writel(256U, w->regs + ZX133_WOE_TKPLA_INT_THD);
 			writel(0x00030d40U, w->regs + ZX133_WOE_TKPLA_INT_TO);
-			writel(ZX133_WOE_TX_INT_TKPLA_BIT,
+			writel(readl(w->regs + ZX133_WOE_TIMEOUT_EN) | BIT(22),
+			       w->regs + ZX133_WOE_TIMEOUT_EN);
+			writel(0U, w->regs + ZX133_WOE_TX_INT_STATUS);
+			(void)readl(w->regs + ZX133_WOE_TX_INT_STATUS);
+			writel(ZX133_WOE_TX_INT_TKPLA_BIT |
+			       BIT(6) | BIT(7) | BIT(8),
 			       w->regs + ZX133_WOE_TX_INT_EN);
 		}
 	} else {
@@ -565,19 +633,21 @@ void zte_nnp_woe_hw_band_apply_rings(struct zte_nnp_woe_band_ctx *b)
 		u32 bi = b->band_idx;
 
 		if (b->tx_ring_ready) {
+			u32 ptr_en = readl(w->regs + ZX133_WOE_PTR_SET_EN);
+
 			writel(b->wfdma_tx_wr_bus,
 			       w->regs + ZX133_WOE_TX_WR_REGADDR(r));
 			writel(b->wfdma_tx_rd_bus,
 			       w->regs + ZX133_WOE_TX_RD_REGADDR(r));
-			writel(b->wfdma_tx_desc_pa,
-			       w->regs + ZX133_WOE_TX_DMAD_RING_BASE(r));
 			if (!b->tx_seeded) {
-				writel(0U, w->regs + ZX133_WOE_TX_DMAD_RING_WR(r));
-				writel(0U, w->regs + ZX133_WOE_TX_DMAD_RING_RD(r));
+				writel(ptr_en | BIT(6U + r),
+				       w->regs + ZX133_WOE_PTR_SET_EN);
+				writel(BIT(6U + r) | BIT(12U + bi) |
+				       BIT(17U + bi),
+				       w->regs + ZX133_WOE_TX_PTR_CLR_RDY);
+				udelay(10);
+				writel(0U, w->regs + ZX133_WOE_TX_PTR_CLR_RDY);
 			}
-			writel(b->tx_ring_depth,
-			       w->regs + ZX133_WOE_TX_DMAD_RING_DEPTH(r));
-
 			writel(br->txd_ring_pa,
 			       w->regs + ZX133_WOE_TX_TXD_RING_BASE(r));
 			if (!b->tx_seeded) {
@@ -589,41 +659,94 @@ void zte_nnp_woe_hw_band_apply_rings(struct zte_nnp_woe_band_ctx *b)
 
 			writel(br->tok_ring_pa,
 			       w->regs + ZX133_WOE_TX_TOK_RING_BASE(bi));
-			/* `CP-M7-05`: Always program full 2048 hardware TOK_RING modulus */
-			writel(ZTE_NNP_WOE_RING_DEPTH_MAX,
+			writel((b->token_count > 0U &&
+				b->token_count <= ZTE_NNP_WOE_RING_DEPTH_MAX) ?
+			       (u32)b->token_count : ZTE_NNP_WOE_RING_DEPTH_MAX,
 			       w->regs + ZX133_WOE_TX_TOK_RING_DEPTH(bi));
 			writel(0xf0U, w->regs + ZX133_WOE_TX_TOK_AEPT_THD(bi));
-			writel(0x20U,
+			writel(0xe1U -
+			       (readl(w->regs + ZX133_WOE_EXT_QUE_THD_CFG) & 0xfU),
 			       w->regs + ZX133_WOE_TX_TOK_DDR_AEPT_GAP(bi));
 
 			/* `CPU_DMAD_BASE` at `0x445c + 0x1c * band_idx` */
-			writel(0U, w->regs + ZX133_WOE_TX_CPU_DMAD_RD_UPD(bi));
 			writel(br->cpu_dmad_pa,
 			       w->regs + ZX133_WOE_TX_CPU_DMAD_BASE(bi));
 			if (!b->tx_seeded) {
+				b->cpu_dmad_rd_acked = 0U;
+				b->cpu_dmad_prod = 0U;
+				b->cpu_txd_done = 0U;
+				b->tx_dmad_rd = 0U;
+				b->woe_txd_rd = 0U;
 				writel(0U, w->regs + ZX133_WOE_TX_CPU_DMAD_WR(bi));
-				writel(0U, w->regs + ZX133_WOE_TX_CPU_DMAD_RD(bi));
+				writel(0U, w->regs + ZX133_WOE_TX_CPU_DMAD_RD_UPD(bi));
 			}
 			writel(ZTE_NNP_WOE_CPU_DMAD_DEPTH,
 			       w->regs + ZX133_WOE_TX_CPU_DMAD_DEPTH(bi));
+			writel(1U, w->regs + ZX133_WOE_TX_CPU_DMAD_INT_THD(bi));
+			writel(0x00002710U,
+			       w->regs + ZX133_WOE_TX_CPU_DMAD_INT_TO(bi));
+
+			writel(b->wfdma_tx_desc_pa,
+			       w->regs + ZX133_WOE_TX_DMAD_RING_BASE(r));
+			if (!b->tx_seeded) {
+				writel(0U, w->regs + ZX133_WOE_TX_DMAD_RING_WR(r));
+				writel(0U, w->regs + ZX133_WOE_TX_DMAD_RING_RD(r));
+				writel(0U, w->regs + ZX133_WOE_TX_DMAD_RING_CPU_WR(r));
+			}
+			writel(b->tx_ring_depth,
+			       w->regs + ZX133_WOE_TX_DMAD_RING_DEPTH(r));
+			if (!b->tx_seeded) {
+				u32 wrp;
+
+				writel(readl(w->regs + ZX133_WOE_PTR_SET_EN) &
+				       ~BIT(6U + r),
+				       w->regs + ZX133_WOE_PTR_SET_EN);
+				/* TX_PTR_CLR_RDY resets TKPLA_WRP; resync SW cons/WRP_UPD/RDP */
+				wrp = readl(w->regs + ZX133_WOE_TKPLA_WRP) &
+				      (ZTE_NNP_WOE_TKPLA_DEPTH - 1U);
+				w->tkpla_cons = wrp;
+				writel(wrp, w->regs + ZX133_WOE_TKPLA_WRP_UPD);
+				writel(wrp, w->regs + ZX133_WOE_TKPLA_RDP);
+				writel(~ZX133_WOE_TX_INT_TKPLA_BIT,
+				       w->regs + ZX133_WOE_TX_INT_STATUS);
+				(void)readl(w->regs + ZX133_WOE_TX_INT_STATUS);
+			}
 
 			writel(16U, w->regs + ZX133_WOE_TX_TRIG_THD(r));
 			writel(0x32U, w->regs + ZX133_WOE_TX_TRIG_TO(r));
+			writel(readl(w->regs + ZX133_WOE_TIMEOUT_EN) |
+			       BIT(1U + r) | BIT(7U + bi) | BIT(10U + r),
+			       w->regs + ZX133_WOE_TIMEOUT_EN);
 		}
 		if (b->rx_ring_ready) {
+			u32 ptr_en = readl(w->regs + ZX133_WOE_PTR_SET_EN);
+
 			writel(b->wfdma_rx_wr_bus,
 			       w->regs + ZX133_WOE_RX_WR_REGADDR(r));
 			writel(b->wfdma_rx_rd_bus,
 			       w->regs + ZX133_WOE_RX_RD_REGADDR(r));
+			if (!b->rx_seeded)
+				writel(ptr_en | BIT(r),
+				       w->regs + ZX133_WOE_PTR_SET_EN);
 			writel(b->wfdma_rx_desc_pa,
 			       w->regs + ZX133_WOE_RX_DESC_Q_BASE(r));
 			writel(b->rx_ring_depth,
 			       w->regs + ZX133_WOE_RX_DESC_Q_DEPTH(r));
 			/* `CP-M7-04`: Never overwrite `RX_DESC_Q_WR` once `rx_seeded`! */
 			if (!b->rx_seeded) {
+				writel(0U, w->regs + ZX133_WOE_RX_CPU_RD_SOFT(r));
+				writel(0U, w->regs + ZX133_WOE_RX_RD_UPD_WOE(r));
+				writel(0U, w->regs + ZX133_WOE_RX_CUR_PTR(r));
 				writel(0U, w->regs + ZX133_WOE_RX_DESC_Q_RD(r));
 				writel(0U, w->regs + ZX133_WOE_RX_DESC_Q_WR(r));
+				writel(readl(w->regs + ZX133_WOE_PTR_SET_EN) &
+				       ~BIT(r),
+				       w->regs + ZX133_WOE_PTR_SET_EN);
 			}
+			writel(bi == 0U ? 0x100U : 128U,
+			       w->regs + ZX133_WOE_RX_DESC_Q_THD(r));
+			writel(0x00030d40U,
+			       w->regs + ZX133_WOE_RX_DESC_Q_TIMER(r));
 		}
 	} else {
 		u32 cbase = (u32)b->band_idx * ZX132_WOE_CORE_STRIDE;
@@ -713,6 +836,27 @@ void zte_nnp_woe_hw_band_set_enable(struct zte_nnp_woe_band_ctx *b, bool en)
 		u32 bi = b->band_idx;
 		u32 tbit = BIT(r) | BIT(6U + r) | BIT(12U + bi);
 		u32 rbit = BIT(r);
+		u32 tx_ser_bits = BIT(r) | BIT(6U + bi) | BIT(9U + bi);
+
+		if (en) {
+			/*
+			 * Release per-band SER gates in OEM woe_rx_ring_ser_part2
+			 * order BEFORE enabling TX_RING_EN / RX_RING_EN.
+			 */
+			writel(readl(w->regs + ZX133_WOE_TX_SER_MODE) &
+			       ~tx_ser_bits,
+			       w->regs + ZX133_WOE_TX_SER_MODE);
+			writel(readl(w->regs + ZX133_WOE_RX_RING_SER_EN) &
+			       ~rbit,
+			       w->regs + ZX133_WOE_RX_RING_SER_EN);
+			writel(readl(w->regs + ZX133_WOE_PTR_SET_EN) &
+			       ~rbit,
+			       w->regs + ZX133_WOE_PTR_SET_EN);
+			writel(readl(w->regs + ZX133_WOE_RX_SER_CTRL) &
+			       ~BIT(12U + r),
+			       w->regs + ZX133_WOE_RX_SER_CTRL);
+			(void)readl(w->regs + ZX133_WOE_RX_SER_CTRL);
+		}
 
 		tx_mask = readl(w->regs + ZX133_WOE_TX_RING_EN);
 		rx_mask = readl(w->regs + ZX133_WOE_RX_RING_EN);
@@ -767,6 +911,8 @@ void zte_nnp_woe_hw_band_set_enable(struct zte_nnp_woe_band_ctx *b, bool en)
 		}
 	}
 	spin_unlock_irqrestore(&w->mmio_lock, flags);
+	if (!w->is_zx279132)
+		(void)nnp_wifi_hw_tx_band_drop(b->band_idx, !en);
 }
 
 /* =========================================================================
@@ -821,7 +967,9 @@ int zte_nnp_woe_claim(enum zte_nnp_woe_profile prof, const char *owner_tag,
 		for (b = 0U; b < num_bands; ++b) {
 			hw_cfg.band_ring_idx[b] = w->bands[b].hw_ring_idx;
 			hw_cfg.tx_buf_ring_phys[b] = w->ledger.bands[b].buf_ring_pa;
-			hw_cfg.tx_buf_ring_depth[b] = ZTE_NNP_WOE_RING_DEPTH_MAX;
+			hw_cfg.tx_buf_ring_depth[b] = w->is_zx279132 ?
+				ZTE_NNP_WOE_RING_DEPTH_MAX :
+				ZTE_NNP_WOE_133_BUF_RING_DEPTH;
 		}
 		hw_cfg.tx_buf_max_len = ZTE_NNP_WOE_TX_SLOT_BYTES;
 		hw_cfg.reorder_ddr_phys = w->ledger.reorder_pa;
@@ -864,8 +1012,25 @@ int zte_nnp_woe_claim(enum zte_nnp_woe_profile prof, const char *owner_tag,
 					 "zte-nnp-wed: ZX132 PRE_EGRESS WOE TX META hook active (handle=%u, %zu slots)\n",
 					 w->ext_pre_egress_handle,
 					 ARRAY_SIZE(zx132_woe_tx_pre_egress_hook));
+		} else if (!w->is_zx279132 && desc_mode == 0U &&
+			   !w->ext_pre_egress_handle) {
+			int hret = zte_npu_ext_hook_register(
+				ZTE_NPU_HOOK_PRE_EGRESS, "woe133_tx_meta",
+				zx133_woe_tx_pre_egress_hook,
+				ARRAY_SIZE(zx133_woe_tx_pre_egress_hook),
+				&w->ext_pre_egress_handle);
+
+			if (hret)
+				dev_err(w->dev,
+					"zte-nnp-wed: ZX133 PRE_EGRESS hook register failed: %d\n",
+					hret);
+			else
+				dev_info(w->dev,
+					 "zte-nnp-wed: ZX133 PRE_EGRESS WOE TX META hook active (handle=%u, %zu slots)\n",
+					 w->ext_pre_egress_handle,
+					 ARRAY_SIZE(zx133_woe_tx_pre_egress_hook));
 		}
-		if (w->is_zx279132)
+		if (w->is_zx279132 || prof == ZTE_WOE_PROF_MTK_CONNAC2)
 			(void)zte_nnp_woe132_rx_mcode_register(w);
 		w->active_prof = prof;
 		w->active_num_bands = num_bands;
@@ -1024,6 +1189,44 @@ static int zte_nnp_woe_probe(struct platform_device *pdev)
 			w->is_zx279132 ? "zx279132" : "zx279133", ret);
 		return ret;
 	}
+	if (!w->is_zx279132) {
+		/*
+		 * ZX279133 PCIe0/PCIe1 are dma-coherent while woe@19200000 is
+		 * non-coherent. Allocate strictly non-cacheable WFDMA TX_DMAD
+		 * and RX_DESC_Q rings (2048 x 16B = 32 KiB each) on the
+		 * non-coherent WOE platform device so WOE and MT7916 WFDMA
+		 * never observe CPU-cache aliasing on shared descriptor rings.
+		 */
+		ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
+		if (ret) {
+			dev_err(dev, "32-bit DMA mask failed: %d\n", ret);
+			return ret;
+		}
+		for (b = 0U; b < w->max_bands; ++b) {
+			const size_t ring_sz = ZTE_NNP_WOE_RING_DEPTH_MAX *
+					       sizeof(struct zte_nnp_wfdma_desc);
+			struct zte_nnp_woe_band_rings *br = &w->ledger.bands[b];
+			dma_addr_t tx_pa = 0, rx_pa = 0;
+			void *tx_va, *rx_va;
+
+			tx_va = dmam_alloc_coherent(dev, ring_sz, &tx_pa,
+						    GFP_KERNEL);
+			rx_va = dmam_alloc_coherent(dev, ring_sz, &rx_pa,
+						    GFP_KERNEL);
+			if (!tx_va || !rx_va ||
+			    upper_32_bits(tx_pa) != 0U ||
+			    upper_32_bits(rx_pa) != 0U) {
+				dev_err(dev,
+					"zx133 uncached WFDMA ring alloc failed (band %u)\n",
+					b);
+				return -ENOMEM;
+			}
+			br->wfdma_tx_dmad_pa = lower_32_bits(tx_pa);
+			br->wfdma_tx_dmad_va = (void __iomem __force *)tx_va;
+			br->wfdma_rx_desc_pa = lower_32_bits(rx_pa);
+			br->wfdma_rx_desc_va = (void __iomem __force *)rx_va;
+		}
+	}
 	zte_nnp_woe_rx_slab_init(w);
 	ret = zte_nnp_woe_rx_napi_init(w);
 	if (ret)
@@ -1173,15 +1376,41 @@ void zte_nnp_woe_ser_reset_exec(struct zte_nnp_woe_dev *w,
 	spin_lock_irqsave(&w->mmio_lock, flags);
 	if (w->regs) {
 		if (!w->is_zx279132) {
-			writel(1U, w->regs + ZX133_WOE_TX_SER_MODE);
-			writel(1U, w->regs + ZX133_WOE_RX_SER_CTRL);
-			udelay(2);
-			writel(0U, w->regs + ZX133_WOE_TX_SER_MODE);
-			writel(0U, w->regs + ZX133_WOE_RX_SER_CTRL);
+			u32 tx_ser = readl(w->regs + ZX133_WOE_TX_SER_MODE);
+			u32 rx_ctrl = readl(w->regs + ZX133_WOE_RX_SER_CTRL);
+			u32 rx_ser = readl(w->regs + ZX133_WOE_RX_RING_SER_EN);
+
+			/*
+			 * Hold per-band TX/RX SER gates closed until
+			 * zte_nnp_woe_hw_band_set_enable(bc, true) runs after
+			 * MT_MCU_CMD_NORMAL_STATE (matches OEM/Slot-A).
+			 */
+			for (b = 0U; b < w->active_num_bands && b < w->max_bands; ++b) {
+				struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
+				u32 r, bi;
+
+				if (!bc->attached || (!reset_all && bc->wed != wed))
+					continue;
+				r = bc->hw_ring_idx;
+				bi = bc->band_idx;
+				tx_ser |= BIT(r) | BIT(6U + bi) | BIT(9U + bi);
+				rx_ctrl |= BIT(12U + r);
+				rx_ser |= BIT(r);
+			}
+			writel(tx_ser, w->regs + ZX133_WOE_TX_SER_MODE);
+			writel(rx_ctrl, w->regs + ZX133_WOE_RX_SER_CTRL);
+			writel(rx_ser, w->regs + ZX133_WOE_RX_RING_SER_EN);
+			(void)readl(w->regs + ZX133_WOE_RX_RING_SER_EN);
 			if (reset_all) {
-				w->tkpla_cons = 0U;
-				writel(0U, w->regs + ZX133_WOE_TKPLA_WRP);
-				writel(0U, w->regs + ZX133_WOE_TKPLA_RDP);
+				u32 wrp = readl(w->regs + ZX133_WOE_TKPLA_WRP) &
+					  (ZTE_NNP_WOE_TKPLA_DEPTH - 1U);
+
+				w->tkpla_cons = wrp;
+				writel(wrp, w->regs + ZX133_WOE_TKPLA_WRP_UPD);
+				writel(wrp, w->regs + ZX133_WOE_TKPLA_RDP);
+				writel(~ZX133_WOE_TX_INT_TKPLA_BIT,
+				       w->regs + ZX133_WOE_TX_INT_STATUS);
+				(void)readl(w->regs + ZX133_WOE_TX_INT_STATUS);
 			}
 		} else {
 			for (b = 0U; b < w->active_num_bands && b < 2U; ++b) {
@@ -1205,10 +1434,11 @@ void zte_nnp_woe_ser_reset_exec(struct zte_nnp_woe_dev *w,
 
 		if (!bc->attached || (!reset_all && bc->wed != wed))
 			continue;
+		if (!w->is_zx279132)
+			(void)nnp_wifi_hw_tx_band_drop(bc->band_idx, true);
 		zte_nnp_woe_tx_band_enter_ser(bc);
 		zte_nnp_woe_rx_band_quiesce(bc);
 		(void)nnp_wifi_hw_bp_reset_band(bc->band_idx, 0U, 0U);
-		zte_nnp_woe_tx_band_quiesce(bc);
 	}
 
 	/* Flush `NPPT + 0x18000` BA reorder & isolate draining `256 KiB` chunks */
@@ -1268,6 +1498,8 @@ static void zte_nnp_woe_remove(struct platform_device *pdev)
 		zte_nnp_woe_tx_band_quiesce(&w->bands[b]);
 		zte_nnp_woe_rx_band_quiesce(&w->bands[b]);
 	}
+	if (!w->is_zx279132 && w->tx_irqs[0] > 0)
+		synchronize_irq((unsigned int)w->tx_irqs[0]);
 	zte_nnp_woe_rx_napi_exit(w);
 	if (w->active_prof != ZTE_WOE_PROF_NONE) {
 		WRITE_ONCE(w->ext_rx_spa_active, false);

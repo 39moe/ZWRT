@@ -169,6 +169,7 @@ struct nnp_wifi_sta_cfg {
 	u16 link_wcids12[NNP_WIFI_MAX_MLO_LINKS];
 	u8  valid_links_mask;
 	u8  pad0;
+	int vap_ifindex;
 };
 
 struct nnp_wifi_mlo_links {
@@ -200,6 +201,9 @@ struct nnp_wifi_rx_ba_req {
 	u16 win_size;
 	u8  is_mlo_shared;
 	u8  out_baid;
+	u8  evicted;
+	u8  evicted_tid3;
+	u16 evicted_wcid12;
 };
 
 struct nnp_wifi_hw_cfg {
@@ -261,6 +265,8 @@ struct nnp_wifi_ba_dump_entry {
 int nnp_wifi_hw_datapath_config(const struct nnp_wifi_hw_cfg *cfg, bool enable);
 int nnp_wifi_hw_bp_reset_band(u8 band_idx, u16 rptr_target, u32 refill_count);
 int nnp_wifi_hw_bp_push_doorbell(u8 band_idx, u32 pushed_count);
+int nnp_wifi_hw_tx_band_drop(u8 band_idx, bool drop);
+void nnp_wifi_flow_defer_cookie(unsigned long cookie, int err);
 int nnp_wifi_hw_reorder_flush_all(void);
 u32 nnp_wifi_hw_reorder_read_en_reg(void);
 int nnp_wifi_dump_ba_table(struct nnp_wifi_ba_dump_entry *out, u32 max_entries,

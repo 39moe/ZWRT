@@ -77,6 +77,15 @@ typedef uint32_t __be32;
 #define ZTE_NNP_WOE_133_TXWI_BOUNCE_OFF	(ZTE_NNP_WOE_TKPLA_OFF + 0x00008000U)
 #define ZTE_NNP_WOE_132_TXWI_BOUNCE_OFF	(0x00800000U + 2U * ZTE_NNP_WOE_BAND_RING_STRIDE)
 #define ZTE_NNP_WOE_BAND_TXWI_BYTES	(ZTE_NNP_WOE_CPU_DMAD_DEPTH * ZTE_NNP_WOE_CPU_TXWI_SLOT_BYTES)
+/* ZX279133 IDM_WOE_BP minimum hardware modulus is 4096 x 4B = 16 KiB per band */
+#define ZTE_NNP_WOE_133_BUF_RING_DEPTH	4096U
+#define ZTE_NNP_WOE_133_BUF_RING_BYTES	(ZTE_NNP_WOE_133_BUF_RING_DEPTH * 4U)
+#define ZTE_NNP_WOE_133_BUF_RING_OFF	(ZTE_NNP_WOE_133_TXWI_BOUNCE_OFF + \
+					 3U * ZTE_NNP_WOE_BAND_TXWI_BYTES)
+/* ZX279133 uncached WC WFDMA TX_DMAD ring: 3 x 2048 x 16B = 96 KiB (zero cache alias) */
+#define ZTE_NNP_WOE_133_WFDMA_TX_DMAD_BYTES (ZTE_NNP_WOE_RING_DEPTH_MAX * 16U)
+#define ZTE_NNP_WOE_133_WFDMA_TX_DMAD_OFF (ZTE_NNP_WOE_133_BUF_RING_OFF + \
+					   3U * ZTE_NNP_WOE_133_BUF_RING_BYTES)
 
 /* Region 3: `[0x0cc0000 .. 0x1820000)` (11,648 KiB) — 32 x 364 KiB RX BA Reorder */
 #define ZTE_NNP_WOE_REORDER_OFF		0x00cc0000U
@@ -107,9 +116,11 @@ ZTE_WOE_STATIC_ASSERT(ZTE_NNP_WOE_RINGS_OFF + ZTE_NNP_WOE_RINGS_REGION_BYTES ==
 		      ZTE_NNP_WOE_TKPLA_OFF,
 		      "RINGS region must end cleanly at TKPLA_OFF");
 ZTE_WOE_STATIC_ASSERT(ZTE_NNP_WOE_TKPLA_RING_BYTES +
-		      3U * ZTE_NNP_WOE_BAND_TXWI_BYTES <=
+		      3U * ZTE_NNP_WOE_BAND_TXWI_BYTES +
+		      3U * ZTE_NNP_WOE_133_BUF_RING_BYTES +
+		      3U * ZTE_NNP_WOE_133_WFDMA_TX_DMAD_BYTES <=
 		      ZTE_NNP_WOE_TKPLA_REGION_BYTES,
-		      "TKPLA 32 KiB ring + 48 KiB TXWI bounce must fit in 256 KiB region");
+		      "TKPLA 32 KiB + TXWI 48 KiB + 133 BUF_RING 48 KiB + TX_DMAD 96 KiB must fit in 256 KiB region");
 ZTE_WOE_STATIC_ASSERT(2U * ZTE_NNP_WOE_BAND_RING_STRIDE +
 		      2U * ZTE_NNP_WOE_BAND_TXWI_BYTES <=
 		      ZTE_NNP_WOE_RINGS_REGION_BYTES,
@@ -129,9 +140,10 @@ ZTE_WOE_STATIC_ASSERT(ZTE_NNP_WOE_RX_SLAB_OFF + ZTE_NNP_WOE_RX_SLAB_TOTAL_BYTES 
  * ========================================================================= */
 #define ZTE_NNP_MAX_TOKEN_SPACE		16384U
 
-#define ZTE_NNP_CONNAC2_B0_TOK_START	1024U
+/* V2-3: Connac2 continuous 4096-token HW span [4096..8191] (SW [0..4095]) */
+#define ZTE_NNP_CONNAC2_B0_TOK_START	4096U
 #define ZTE_NNP_CONNAC2_B0_TOK_COUNT	2048U
-#define ZTE_NNP_CONNAC2_B1_TOK_START	4096U
+#define ZTE_NNP_CONNAC2_B1_TOK_START	6144U
 #define ZTE_NNP_CONNAC2_B1_TOK_COUNT	2048U
 
 #define ZTE_NNP_CONNAC3_2B_B0_TOK_START	8192U
@@ -211,6 +223,8 @@ ZTE_WOE_STATIC_ASSERT(sizeof(struct zte_nnp_wfdma_desc) == 16U,
 #define ZX133_WOE_NP_SECTION(n)		(0x41c0U + 4U * (n)) /* n = 0..4 */
 #define ZX133_WOE_PAYLOAD_ADDR_LOC_TXD	0x42c0U /* 0xa801 MTK / 0x0801 QCA */
 #define ZX133_WOE_TOKEN_LOC_TXD		0x42c4U /* 0x4401 MTK (DW8[31:16]) / 0 QCA */
+#define ZX133_WOE_TXD_LOC_RSVD0		0x42c8U
+#define ZX133_WOE_TXD_LOC_RSVD1		0x42ccU
 #define ZX133_WOE_SDP0_LOC_DMAD		0x4300U /* 0x0801 */
 #define ZX133_WOE_SDP1_LOC_DMAD		0x4304U /* 0x2801 */
 
@@ -239,7 +253,10 @@ ZTE_WOE_STATIC_ASSERT(sizeof(struct zte_nnp_wfdma_desc) == 16U,
 #define ZX133_WOE_TX_DMAD_RING_WR(r)	(0x44b0U + 0x1cU * (r))
 #define ZX133_WOE_TX_DMAD_RING_RD(r)	(0x44b4U + 0x1cU * (r))
 #define ZX133_WOE_TX_DMAD_RING_DEPTH(r)	(0x44b8U + 0x1cU * (r))
+#define ZX133_WOE_TX_DMAD_RING_CPU_WR(r) (0x44bcU + 0x1cU * (r))
 
+#define ZX133_WOE_TX_CPU_DMAD_INT_THD(b) (0x45c0U + 4U * (b))
+#define ZX133_WOE_TX_CPU_DMAD_INT_TO(b)	(0x4600U + 4U * (b))
 #define ZX133_WOE_TX_TRIG_THD(r)	(0x4644U + 4U * (r))
 #define ZX133_WOE_TX_TRIG_TO(r)		(0x4680U + 4U * (r))
 #define ZX133_WOE_TX_TOK_AEPT_THD(b)	(0x46c0U + 4U * (b))
@@ -248,6 +265,7 @@ ZTE_WOE_STATIC_ASSERT(sizeof(struct zte_nnp_wfdma_desc) == 16U,
 #define ZX133_WOE_TX_INT_TKPLA_BIT	(1U << 12)
 #define ZX133_WOE_TX_INT_STATUS		0x4748U /* Active-low clear: write ~handled_bits */
 #define ZX133_WOE_TX_SER_MODE		0x474cU
+#define ZX133_WOE_TX_PTR_CLR_RDY	0x4750U
 #define ZX133_WOE_TX_RING_EN		0x4754U /* [5:0]=dmad, [11:6]=txd, [14:12]=cpu_dmad */
 
 #define ZX133_WOE_EXT_QUE_MAP0		0x48dcU /* 0x06271187 (TM Q391/393) */
@@ -270,6 +288,7 @@ ZTE_WOE_STATIC_ASSERT(sizeof(struct zte_nnp_wfdma_desc) == 16U,
 #define ZX133_WOE_TX_TOK_DDR_AEPT_GAP(b) (0x4c40U + 4U * (b))
 #define ZX133_WOE_TIMEOUT_EN		0x4d80U
 #define ZX133_WOE_RING_STEP_CFG		0x4d8cU
+#define ZX133_WOE_PTR_SET_EN		0x4d98U
 
 /* Per-Ring (`r` in `{0, 2, 4}`) RX WFDMA Proxy registers */
 #define ZX133_WOE_RX_SER_CTRL		0x4ffcU
@@ -288,10 +307,14 @@ ZTE_WOE_STATIC_ASSERT(sizeof(struct zte_nnp_wfdma_desc) == 16U,
 #define ZX133_WOE_RX_WR_REGADDR(r)	(0x5154U + 4U * (r))
 #define ZX133_WOE_RX_RD_REGADDR(r)	(0x516cU + 4U * (r))
 #define ZX133_WOE_RX_DESC_Q_DEPTH(r)	(0x5194U + 4U * (r))
+#define ZX133_WOE_RX_CUR_PTR(r)		(0x51c0U + 4U * (r))
 #define ZX133_WOE_RX_DESC_Q_WR(r)	(0x51e8U + 8U * (r))
 #define ZX133_WOE_RX_DESC_Q_RD(r)	(0x51ecU + 8U * (r))
 #define ZX133_WOE_RX_DESC_Q_BASE(r)	(0x52a8U + 4U * (r))
+#define ZX133_WOE_RX_DESC_Q_THD(r)	(0x5300U + 4U * (r))
+#define ZX133_WOE_RX_DESC_Q_TIMER(r)	(0x5328U + 4U * (r))
 #define ZX133_WOE_RX_CPU_RD_SOFT(r)	(0x5354U + 4U * (r))
+#define ZX133_WOE_RX_RD_UPD_WOE(r)	(0x5380U + 4U * (r))
 
 /* =========================================================================
  * 4. `ZX279132` Dual-Core WOE (`WOE0 = +0x00000`, `WOE1 = +0x40000`)

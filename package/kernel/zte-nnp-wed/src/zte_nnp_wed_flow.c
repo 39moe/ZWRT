@@ -22,6 +22,8 @@
 #include <linux/debugfs.h>
 #include <linux/etherdevice.h>
 #include <linux/hashtable.h>
+#include <linux/if_bridge.h>
+#include <linux/if_vlan.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/netdevice.h>
@@ -29,6 +31,7 @@
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 #include <net/flow_offload.h>
+#include <net/netfilter/nf_conntrack_acct.h>
 #include <net/pkt_cls.h>
 #include <net/switchdev.h>
 #include <net/netfilter/nf_conntrack.h>
@@ -57,13 +60,22 @@ static const char * const zte_flow_fail_names[ZTE_FLOW_FAIL_MAX] = {
 };
 
 struct zte_flow_sta {
-	u8 mac[ETH_ALEN];
-	u8 band;
-	u8 bss;
-	u8 valid;
-	u8 authorized;
-	u8 npu_synced;
-	u8 is_mlo;
+	u8  mac[ETH_ALEN];
+	u8  band;
+	u8  bss;
+	u8  valid;
+	u8  authorized;
+	u8  npu_synced;
+	u8  is_mlo;
+	u8  ap_isolation;
+	u8  bridge_punt_cpu;
+	u8  is_4addr;
+	u8  sw_crypto;
+	s8  rssi;
+	u8  link_flags;
+	u8  cpu_fallback;
+	u16 bss_vid12;
+	int vap_ifindex;
 };
 
 struct zte_flow_ent {
@@ -95,6 +107,10 @@ struct zte_flow_ctx {
 	u64 flows_failed;
 	u64 fail[ZTE_FLOW_FAIL_MAX];
 	u64 sta_flushes;
+	u64 flows_cpu_ctrl;		/* V2-1: DNS/DHCP/NTP/mDNS/SIP/STUN kept on CPU */
+	u64 flows_cpu_elephant;		/* V2-1: short flows (<64 pkts & <32KiB) deferred */
+	u64 flows_cpu_sta_fb;		/* V2-1: weak-STA / PS / TWT kept on CPU */
+	u64 sta_fb_flushes;		/* V2-1: dynamic HW->CPU fallback flushes */
 	u64 hw_rx_fwd;			/* Wi-Fi ingress pkts fwd by NPU */
 	u64 hw_tx_flow_pkts;		/* Wi-Fi egress pkts fwd by NPU */
 	u64 obs_binds;
@@ -219,11 +235,16 @@ static int zte_flow_npu_prepare(struct net_device *wdev,
 	ether_addr_copy(cfg.sta_mac, s.mac);
 	ether_addr_copy(cfg.mld_mac, s.mac);
 	cfg.wcid12 = m->wcid;
+	cfg.bss_vid12 = s.bss_vid12;
 	cfg.band_idx = s.band;
 	cfg.bss_idx = s.bss;
 	cfg.chip_gen = bc->chip_gen;
 	cfg.authorized = 1U;
 	cfg.is_mlo = s.is_mlo;
+	cfg.ap_isolation = s.ap_isolation;
+	cfg.bridge_punt_cpu = s.bridge_punt_cpu;
+	cfg.vap_ifindex = (s.vap_ifindex > 0) ? s.vap_ifindex :
+			  (wdev ? wdev->ifindex : 0);
 	cfg.valid_links_mask = (u8)BIT(s.band);
 	cfg.link_wcids12[s.band] = m->wcid;
 	ret = nnp_wifi_sta_upsert(&cfg);
@@ -234,6 +255,57 @@ static int zte_flow_npu_prepare(struct net_device *wdev,
 		g_flow.sta[m->wcid].npu_synced = 1U;
 	spin_unlock_bh(&g_flow.lock);
 	return 0;
+}
+
+static bool zte_flow_is_ctrl_udp(const struct flow_rule *rule)
+{
+	struct flow_match_basic basic;
+	struct flow_match_ports ports;
+	u16 sp, dp;
+
+	if (!flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_BASIC))
+		return false;
+	flow_rule_match_basic(rule, &basic);
+	if (basic.key->ip_proto != IPPROTO_UDP)
+		return false;
+	if (!flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_PORTS))
+		return false;
+	flow_rule_match_ports(rule, &ports);
+	sp = ntohs(ports.key->src);
+	dp = ntohs(ports.key->dst);
+	switch (sp) {
+	case 53: case 67: case 68: case 123: case 1900:
+	case 3478: case 5060: case 5353:
+		return true;
+	default:
+		break;
+	}
+	switch (dp) {
+	case 53: case 67: case 68: case 123: case 1900:
+	case 3478: case 5060: case 5353:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool zte_flow_below_elephant_gate(const struct flow_offload *flow)
+{
+	const struct nf_conn_acct *acct;
+	const struct nf_conn_counter *cnt;
+	u64 pkts, bytes;
+
+	if (!flow || !flow->ct)
+		return false;
+	acct = nf_conn_acct_find(flow->ct);
+	if (!acct)
+		return false;
+	cnt = acct->counter;
+	pkts = (u64)atomic64_read(&cnt[IP_CT_DIR_ORIGINAL].packets) +
+	       (u64)atomic64_read(&cnt[IP_CT_DIR_REPLY].packets);
+	bytes = (u64)atomic64_read(&cnt[IP_CT_DIR_ORIGINAL].bytes) +
+		(u64)atomic64_read(&cnt[IP_CT_DIR_REPLY].bytes);
+	return pkts < 64ULL && bytes < 32768ULL;
 }
 
 static int zte_flow_replace(struct flow_cls_offload *f)
@@ -276,7 +348,25 @@ static int zte_flow_replace(struct flow_cls_offload *f)
 		zte_flow_fail(ZTE_FLOW_FAIL_HAIRPIN);	/* intra-WLAN stays in SW */
 		return -EOPNOTSUPP;
 	}
+	/* V2-1a: Latency-sensitive / control UDP stays permanently on CPU */
+	if (zte_flow_is_ctrl_udp(rule)) {
+		dev_put(idev);
+		spin_lock_bh(&g_flow.lock);
+		g_flow.flows_cpu_ctrl++;
+		spin_unlock_bh(&g_flow.lock);
+		nnp_wifi_flow_defer_cookie(f->cookie, -EOPNOTSUPP);
+		return -EOPNOTSUPP;
+	}
 	flow = zte_flow_from_tuple(t);
+	/* V2-1b: Elephant gate (<64 pkts & <32 KiB) defers until flow warms up */
+	if (zte_flow_below_elephant_gate(flow)) {
+		dev_put(idev);
+		spin_lock_bh(&g_flow.lock);
+		g_flow.flows_cpu_elephant++;
+		spin_unlock_bh(&g_flow.lock);
+		nnp_wifi_flow_defer_cookie(f->cookie, -EAGAIN);
+		return -EAGAIN;
+	}
 	rt = &flow->tuplehash[!t->dir].tuple;
 	memset(&m, 0, sizeof(m));
 	m.ac = ZTE_NNP_FLOW_AC_DSCP;
@@ -302,6 +392,22 @@ static int zte_flow_replace(struct flow_cls_offload *f)
 		zte_flow_fail(ret == -ENOMEM ? ZTE_FLOW_FAIL_NOMEM :
 			      ZTE_FLOW_FAIL_NO_PATH);
 		return -EOPNOTSUPP;
+	}
+	/* V2-1c: Bidirectional weak-STA / PS / TWT CPU fallback gate */
+	if (m.wcid > 0U && m.wcid < NNP_WIFI_MAX_WCID) {
+		bool in_fb = false;
+
+		spin_lock_bh(&g_flow.lock);
+		if (g_flow.sta && g_flow.sta[m.wcid].cpu_fallback) {
+			in_fb = true;
+			g_flow.flows_cpu_sta_fb++;
+		}
+		spin_unlock_bh(&g_flow.lock);
+		if (in_fb) {
+			dev_put(idev);
+			nnp_wifi_flow_defer_cookie(f->cookie, -EAGAIN);
+			return -EAGAIN;
+		}
 	}
 	ret = zte_flow_npu_prepare(wdev, &m);
 	dev_put(idev);
@@ -540,10 +646,90 @@ static u32 zte_flow_teardown_locked(int band, int wcid)
 	return n;
 }
 
+void zte_nnp_wed_flow_sta_meta(const struct zte_wed_sta_meta_msg *meta)
+{
+	struct zte_flow_sta *s;
+	bool want_fb;
+
+	if (!meta || meta->wcid >= NNP_WIFI_MAX_WCID)
+		return;
+	spin_lock_bh(&g_flow.lock);
+	if (!g_flow.sta) {
+		spin_unlock_bh(&g_flow.lock);
+		return;
+	}
+	s = &g_flow.sta[meta->wcid];
+	if (!(meta->link_flags & ZTE_WED_STA_FLAG_LINK_UPDATE)) {
+		s->vap_ifindex = meta->vap_ifindex;
+		s->bss_vid12 = meta->bss_vid12 & 0x0fffU;
+		s->ap_isolation = meta->ap_isolation ? 1U : 0U;
+		s->bridge_punt_cpu = meta->bridge_punt_cpu ? 1U : 0U;
+		s->is_4addr = meta->is_4addr ? 1U : 0U;
+		s->sw_crypto = meta->sw_crypto ? 1U : 0U;
+	}
+	if ((meta->link_flags & ZTE_WED_STA_FLAG_LINK_UPDATE) ||
+	    meta->rssi != 0 || meta->link_flags != 0U) {
+		u8 lf = meta->link_flags & ~ZTE_WED_STA_FLAG_LINK_UPDATE;
+
+		s->rssi = meta->rssi;
+		s->link_flags = lf;
+		/*
+		 * Debounced CPU fallback: `mt76` sets `PS`/`TWT` only after
+		 * >=1s RX-idle sleep and `WEAK_LINK` after >=2s sustained
+		 * smoothed RSSI < -75 dBm (recover >= -72 dBm).
+		 */
+		if (lf & (ZTE_WED_STA_FLAG_PS | ZTE_WED_STA_FLAG_TWT |
+			  ZTE_WED_STA_FLAG_WEAK_LINK)) {
+			want_fb = true;
+		} else if (s->cpu_fallback && s->rssi < -72 && s->rssi < 0) {
+			want_fb = true;
+		} else {
+			want_fb = false;
+		}
+		if (want_fb && !s->cpu_fallback) {
+			s->cpu_fallback = 1U;
+			g_flow.sta_fb_flushes +=
+				zte_flow_teardown_locked(-1, meta->wcid);
+		} else if (!want_fb && s->cpu_fallback) {
+			s->cpu_fallback = 0U;
+		}
+	}
+	if (meta->wcid > g_flow.sta_hi)
+		g_flow.sta_hi = meta->wcid;
+	spin_unlock_bh(&g_flow.lock);
+}
+
+bool zte_nnp_wed_flow_get_sta_meta(u16 wcid, struct zte_wed_sta_meta_msg *out)
+{
+	const struct zte_flow_sta *s;
+
+	if (!out || wcid >= NNP_WIFI_MAX_WCID)
+		return false;
+	memset(out, 0, sizeof(*out));
+	spin_lock_bh(&g_flow.lock);
+	if (!g_flow.sta) {
+		spin_unlock_bh(&g_flow.lock);
+		return false;
+	}
+	s = &g_flow.sta[wcid];
+	out->wcid = wcid;
+	out->bss_vid12 = s->bss_vid12;
+	out->band_idx = s->band;
+	out->bss_idx = s->bss;
+	out->ap_isolation = s->ap_isolation;
+	out->bridge_punt_cpu = s->bridge_punt_cpu;
+	out->is_4addr = s->is_4addr;
+	out->sw_crypto = s->sw_crypto;
+	out->vap_ifindex = s->vap_ifindex;
+	spin_unlock_bh(&g_flow.lock);
+	return true;
+}
+
 void zte_nnp_wed_flow_sta_event(const struct mtk_wed_sta_info *info, u8 band)
 {
 	struct zte_flow_sta *s;
 	bool gone;
+	unsigned int w;
 
 	if (!info || info->wcid >= NNP_WIFI_MAX_WCID)
 		return;
@@ -554,11 +740,57 @@ void zte_nnp_wed_flow_sta_event(const struct mtk_wed_sta_info *info, u8 band)
 		return;
 	}
 	s = &g_flow.sta[info->wcid];
-	if (gone && s->valid)
-		g_flow.sta_flushes += zte_flow_teardown_locked(-1, info->wcid);
 	if (info->remove) {
+		/*
+		 * V1-2 MBB roam protection: if another STA has already reused
+		 * `info->wcid`, never let a delayed `remove(STA A, wcid_old)`
+		 * tear down or wipe the new occupant (`STA B`).
+		 */
+		if (s->valid && is_valid_ether_addr(info->addr) &&
+		    !ether_addr_equal(s->mac, info->addr)) {
+			spin_unlock_bh(&g_flow.lock);
+			return;
+		}
+		if (s->valid)
+			g_flow.sta_flushes +=
+				zte_flow_teardown_locked(-1, info->wcid);
 		memset(s, 0, sizeof(*s));
 	} else {
+		if (gone && s->valid)
+			g_flow.sta_flushes +=
+				zte_flow_teardown_locked(-1, info->wcid);
+		/*
+		 * V1-2 MBB roam: synchronously tear down any stale WCID entry
+		 * carrying the same STA MAC so old flows never linger and
+		 * later `remove(wcid_old)` cannot touch the newly roamed entry.
+		 * Preserve active sibling link WCIDs belonging to the same MLO
+		 * STA (`info->is_mlo`).
+		 */
+		for (w = 1U; w <= g_flow.sta_hi && w < NNP_WIFI_MAX_WCID; ++w) {
+			struct zte_flow_sta *old = &g_flow.sta[w];
+			bool is_mlo_sibling = false;
+
+			if (w == info->wcid || !old->valid)
+				continue;
+			if (info->is_mlo) {
+				unsigned int li;
+
+				for (li = 0U; li < ARRAY_SIZE(info->link_wcids); ++li) {
+					if ((info->valid_links & BIT(li)) &&
+					    info->link_wcids[li] == (u16)w) {
+						is_mlo_sibling = true;
+						break;
+					}
+				}
+			}
+			if (is_mlo_sibling)
+				continue;
+			if (ether_addr_equal(old->mac, info->addr)) {
+				g_flow.sta_flushes +=
+					zte_flow_teardown_locked(-1, (int)w);
+				memset(old, 0, sizeof(*old));
+			}
+		}
 		ether_addr_copy(s->mac, info->addr);
 		s->band = band;
 		s->bss = info->bss_idx;
@@ -610,16 +842,34 @@ int zte_nnp_wed_flow_fdb_touch(u16 wcid, const u8 mac[6],
 		return -EINVAL;
 
 	if (ndev && netif_is_bridge_port(ndev)) {
-		struct switchdev_notifier_fdb_info info = {
-			.addr = mac,
-			.vid = 0,
-			.added_by_user = false,
-			.offloaded = false,
-		};
+		u16 vid = 0U;
 
 		rcu_read_lock();
-		call_switchdev_notifiers(SWITCHDEV_FDB_ADD_TO_BRIDGE, ndev,
-					 &info.info, NULL);
+		if (is_vlan_dev(ndev)) {
+			vid = vlan_dev_vlan_id(ndev);
+		} else {
+			struct net_device *br =
+				netdev_master_upper_dev_get_rcu(ndev);
+
+			if (br && br_vlan_enabled(br)) {
+				u16 pvid = 0U;
+
+				if (br_vlan_get_pvid_rcu(ndev, &pvid) == 0 &&
+				    pvid)
+					vid = pvid;
+			}
+		}
+		{
+			struct switchdev_notifier_fdb_info info = {
+				.addr = mac,
+				.vid = vid,
+				.added_by_user = false,
+				.offloaded = false,
+			};
+
+			call_switchdev_notifiers(SWITCHDEV_FDB_ADD_TO_BRIDGE,
+						 ndev, &info.info, NULL);
+		}
 		rcu_read_unlock();
 	}
 
@@ -642,6 +892,9 @@ static int zte_flow_dbg_show(struct seq_file *m, void *v)
 		   g_flow.flows_seen, g_flow.flows_prepared, g_flow.flows_added,
 		   g_flow.flows_removed, g_flow.flows_failed,
 		   g_flow.sta_flushes);
+	seq_printf(m, "cpu_first: ctrl=%llu elephant=%llu sta_fb=%llu fb_flushes=%llu\n",
+		   g_flow.flows_cpu_ctrl, g_flow.flows_cpu_elephant,
+		   g_flow.flows_cpu_sta_fb, g_flow.sta_fb_flushes);
 	seq_puts(m, "fail:");
 	for (i = 0U; i < ZTE_FLOW_FAIL_MAX; ++i)
 		seq_printf(m, " %s=%llu", zte_flow_fail_names[i],
@@ -653,6 +906,22 @@ static int zte_flow_dbg_show(struct seq_file *m, void *v)
 			   i, w->bands[i].attached ? 1U : 0U,
 			   w->bands[i].woe_txd_hw_frames,
 			   (u32)w->bands[i].woe_txd_rd);
+	if (g_flow.sta) {
+		unsigned int sta_shown = 0U;
+
+		for (i = 1U; i <= g_flow.sta_hi && i < NNP_WIFI_MAX_WCID &&
+			     sta_shown < 16U; ++i) {
+			const struct zte_flow_sta *s = &g_flow.sta[i];
+
+			if (!s->valid)
+				continue;
+			seq_printf(m, "sta wcid=%u %pM band=%u rssi=%d lf=0x%x fb=%u\n",
+				   i, s->mac, s->band, (int)s->rssi,
+				   (unsigned int)s->link_flags,
+				   (unsigned int)s->cpu_fallback);
+			sta_shown++;
+		}
+	}
 	hash_for_each(g_flow.ht, bkt, e, hn) {
 		if (shown++ >= 32U)
 			break;
