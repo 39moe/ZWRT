@@ -1264,12 +1264,12 @@ static bool build_ubus_http_req(struct owrt_peer *p,
 				}
 			}
 			if (added == 0U && zmesh_is_verified_unicast_bssid(p->act_bssid)) {
-				char one_hex[34];
+				char one_hex[34] = "";
 				uint8_t ch = p->act_channel ? p->act_channel : 36U;
-				(void)zmesh_build_11k_nr_body(p->act_bssid, (ch <= 14U) ? 0U : 1U,
-							      ch, 80U, true, false, true, 0xFFU,
-							      NULL, 0U, one_hex, sizeof(one_hex));
-				if (one_hex[0]) {
+				if (zmesh_build_11k_nr_body(p->act_bssid, (ch <= 14U) ? 0U : 1U,
+							    ch, 80U, true, false, true, 0xFFU,
+							    NULL, 0U, one_hex, sizeof(one_hex)) > 0U &&
+				    one_hex[0]) {
 					(void)snprintf(nbrs_json, sizeof(nbrs_json), "\"%s\"", one_hex);
 					added = 1U;
 				}

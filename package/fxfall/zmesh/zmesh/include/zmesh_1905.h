@@ -457,6 +457,7 @@ zmesh_err_t zmesh_ext_parse_roam_flush(const uint8_t *payload, size_t len,
 
 /* M2: IEEE 802.11k Neighbor Report & Annex E Global Operating Class (FG-ZRM-08, 09, 10) */
 bool    zmesh_is_verified_unicast_bssid(const uint8_t mac[6]);
+bool    zmesh_is_valid_primary_channel(uint8_t band, uint8_t ch);
 uint8_t zmesh_calc_global_opclass(uint8_t band, uint8_t ch, uint16_t bw_mhz);
 size_t  zmesh_build_11k_nr_body(const uint8_t bssid[6], uint8_t band, uint8_t ch,
 				uint16_t bw_mhz, bool is_he, bool is_11r,

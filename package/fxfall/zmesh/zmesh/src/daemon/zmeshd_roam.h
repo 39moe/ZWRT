@@ -81,6 +81,7 @@ struct zmesh_sta_track_entry {
 	uint64_t critical_low_since_ms;
 	bool     btm_inflight;
 	bool     btm_was_hard;
+	bool     btm_from_weak;
 	uint64_t btm_sent_ms;
 	uint8_t  btm_target_bssid[6];
 

@@ -3612,7 +3612,8 @@ static size_t zmeshd_collect_roam_cand_pool(struct zmeshd_state *st)
 		const struct zmesh_radio_ir *rad = &st->local_hapd.radios[r];
 		const char *essid;
 		struct zmesh_roam_cand_bss *cb;
-		if (!rad->present || rad->disabled || rad->channel == 0U ||
+		if (!rad->present || rad->disabled ||
+		    !zmesh_is_valid_primary_channel(rad->band, rad->channel) ||
 		    !rad->bssid_verified || !zmesh_is_verified_unicast_bssid(rad->bssid))
 			continue;
 		essid = effective_radio_ssid(st, rad);
@@ -3649,7 +3650,8 @@ static size_t zmeshd_collect_roam_cand_pool(struct zmeshd_state *st)
 			const struct zmesh_radio_ir *rad = &nd->radios[r];
 			const char *essid;
 			struct zmesh_roam_cand_bss *cb;
-			if (!rad->present || rad->disabled || rad->channel == 0U ||
+			if (!rad->present || rad->disabled ||
+			    !zmesh_is_valid_primary_channel(rad->band, rad->channel) ||
 			    ((rad->valid & ZMESH_RV_STATE) != 0U && !rad->up) ||
 			    !rad->bssid_verified || !zmesh_is_verified_unicast_bssid(rad->bssid))
 				continue;
