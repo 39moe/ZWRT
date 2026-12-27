@@ -233,14 +233,14 @@ jobs:
           add_pkg luci-i18n-upnp-zh-cn
 
           # ========== 你要求默认加入的插件 ==========
-          # IPTV（上游内置，Full 版标配）[citation:1]
+          # IPTV（上游内置，Full 版标配）
           want luci-app-zte-iptv
           add_pkg luci-i18n-zte-iptv-zh-cn
 
-          # Prism 策略路由（上游内置）[citation:2][citation:4]
+          # Prism 策略路由（上游内置）
           want luci-app-prism
 
-          # FlowProxy 透明分流（上游内置）[citation:5]
+          # FlowProxy 透明分流（上游内置）
           want luci-app-flowproxy
 
           # 常规 LuCI 应用（feeds 安装后可用）
@@ -250,13 +250,17 @@ jobs:
           # luci-app-upnp 已在固定内置中加入，此处不重复
 
           # ========== ZMesh 完整套件 ==========
-          # 上游 zmesh 包含 zmeshd + zmeshd-ir + zmesh-ctl + luci-app-zmesh [citation:3][citation:9]
-          # EasyMesh 代理 prplmesh/prplmesh-helper 通常随 Wi-Fi 光猫机型自动装配 [citation:3]
+          # 上游 zmesh 包含 zmeshd + zmeshd-ir + zmesh-ctl + luci-app-zmesh
+          # EasyMesh 代理 prplmesh/prplmesh-helper 通常随 Wi-Fi 光猫机型自动装配
           want luci-app-zmesh
           want zmeshd
           want zmesh-ctl
           want prplmesh
           want prplmesh-helper
+
+          # ========== ZTE 审计套件（LuCI + 底层 daemon）==========
+          want luci-app-zte-audit
+          want zte-audit
 
           # ========== 容错项：上游可能未收录，由 SKIPPED 检测兜底 ==========
           want luci-app-zte-ip6-mtu
