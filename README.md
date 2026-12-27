@@ -1,33 +1,56 @@
 <img src="https://avatars.githubusercontent.com/u/53193414?s=200&v=4" alt="ImmortalWrt logo" width="120" height="120" align="right">
 
-# ZWRT
+# ZWRT（`nnp` 分支 · Native NPU Programmable Microcode Offload）
 
 **简体中文** | [English](README.en.md)
 
+> **分支定位说明（重要）**：
+> 当前 **`nnp`** 分支为 **自研开源 NNP（Native NPU Programmable Microcode Offload，原生 NPU 可编程微码卸载栈）架构的测试与前沿验证分支**，**目前仍以实机测试与快速迭代为主**。
+> 若您需要**日常长期稳定运行**，请切换并使用主线稳定分支 **[`next`](../../tree/next)**。
+
 基于 [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) `openwrt-25.12`（Linux `7.3.10`）的中兴 **ZX279133 / ZX279132 / ZX279131** 路由器与 10G 光猫开源固件。
 
-本项目旨在用全套开源驱动替代原厂老旧内核与闭源模块，在保持标准 OpenWrt / ImmortalWrt 使用习惯和软件生态的同时，完整发挥中兴自研芯片的 NPU 硬件转发、万兆光口接入与无线硬件加速能力。
+本分支以完全自研开源的 **NNP（Native NPU Programmable Microcode Offload）** 裸机微码固件（`nnp.bin`）与单体统一内核驱动（`kmod-nnp`）彻底取代原厂闭源 `zte_fe` / `ppe` / 分裂微码方案，实现从内核标准 `nf_flow_table` 到芯片 PPU/ZCAM/DDR/WOE/PON 硬件流水线的全栈开放、可验证与可扩展硬件加速。
 
-目录：[功能特点](#功能特点) · [支持机型与适配状态](#支持机型与适配状态) · [快速编译](#快速编译) · [文档目录](#文档目录) · [问题反馈与参与开发](#问题反馈与参与开发) · [致谢与开源许可](#致谢与开源许可)
+目录：[NNP 带来的核心提升](#nnp-带来的核心提升) · [功能特点](#功能特点) · [支持机型与适配状态](#支持机型与适配状态) · [快速编译](#快速编译) · [文档目录](#文档目录) · [问题反馈与参与开发](#问题反馈与参与开发) · [致谢与开源许可](#致谢与开源许可)
+
+---
+
+## NNP 带来的核心提升
+
+**NNP** 全称为 **Native NPU Programmable Microcode Offload（原生 NPU 可编程微码卸载栈）**。相比沿用原厂闭源微码与外挂修补的传统路线，NNP 带来以下结构性跃升：
+
+| 维度 | 原厂 OEM / 传统闭源微码路线 | ZWRT **NNP**（自研开源裸机微码栈） |
+| :--- | :--- | :--- |
+| **微码与驱动架构** | 71 张分散表项、闭源二进制分裂（`mcode_intel`/`mcode_mtk`），依赖 `zte_fe`/`ppe` 耦合层 | 全开源模块化 IR 编译生成统一 `nnp.bin`，单体 `nnp.ko` 同时覆盖 `ZX279133` 与 `ZX279132` |
+| **IPv4 流表容量** | `FAST_IKEY (0x2c)` 仅 4,096 槽；`SE-DDR Type 2` 在实硅存在超时缺陷 | **DDR 4-way 262,144 桶**（64× 扩容）+ `SDT 2` ZCAM 1,408 槽，彻底消除小表抖动 |
+| **双栈与隧道能力** | 不同原厂固件分别缺失对称双栈 PPPoE、`4in6` 或部分核心表 | 原生全对称 **IPv4 / IPv6（Exact40 & NAT66）+ VLAN/QinQ + PPPoE + XLATE46 + VXLAN** |
+| **Wi-Fi 6/7 WOE 0-CPU** | 依赖 `0x533`（`132` 不兼容）与硬编码微码槽，难以安全热卸载 | **0-ERAM MLO `ext32` + 动态 `SDT 17/18`（4,096 槽）+ `SPA_PROG` 双向 0-CPU 卸载**（实测 GPON+PPPoE 下行 99%、上行 97% 卸载，CPU 90%+ 空闲） |
+| **硬件流控（SQM/PLCR）** | 原厂多套 QOS/FFE 表耦合，难以与标准 OpenWrt 协同 | 统一 `SDT 11` + `SDT 26`（**4,096 组**硬件 `SE_PLCR` 计量器），按需门控零空耗 |
+| **外挂扩展与维护性** | 无标准动态指令槽池，改微码风险极高且难以热插拔 | 开放 **`PC [4096..8176)` 4,080 槽动态指令池**（3 锚点 `ext_hooks` + 4 个 `SPA_PROG`）、静态指令校验器与 **100% 刷 `IDLE` 安全卸载** |
+
+> 完整 NNP vs OEM 详细对比、当前全部 SDT 表项规格、以及外挂指令槽驱动开发与「申领 / 注销」规范，请参阅：[`docs/architecture/nnp-architecture-and-ext-hooks.md`](docs/architecture/nnp-architecture-and-ext-hooks.md)。
 
 ---
 
 ## 功能特点
 
-- **NPU 硬件级网络加速**：直接对接 OpenWrt 原生 `firewall4` 流量卸载，IPv4 / IPv6、PPPoE 拨号、VLAN、纯二层桥接及 DS-Lite / 4in6 隧道均可由硬件直接转发，跑满千兆/万兆宽带时 CPU 占用极低（`ZX279133` 与 `ZX279132` 共享 `ZFP V4.0` 硬件转发架构，`ZX279131` 支持以太网 TC flower 硬件流卸载）。
-- **原生 10G 光口（PON）与 FTTR 支持**：支持 XG-PON、GPON、10G-EPON 光纤直连，开机自动从原厂只读分区提取光模块校准参数；提供 LuCI 网页管理界面，可直接查看光功率/温度、配置 LOID / SN / MAC 完成光猫注册。部分搭载 `ZX279201 + UX3326` 的 FTTR 主网关已支持下行从光猫控制面管理。
-- **全开源 Wi-Fi 6 / Wi-Fi 7 驱动**：彻底弃用树外闭源 `mtwifi` 驱动，统一采用上游开源 `mt76`（MT7916 / MT7993）与 `ath12k`（QCN6224 / QCN9224）无线栈，支持 NPU 无线硬件卸载（0-CPU WOE）、自动提取原厂无线校准数据以及原生 LuCI 无线配置（含 802.11k/v/r 漫游与 Wi-Fi 7 MLO）。
-- **透明代理、VPN 与硬件加密提速**：内置 `kmod-npu-tun`（基于 XDP 批处理减少虚拟网卡包拷贝，配合 `ZX279133` 硬件分流），显著降低 Mihomo、Sing-box、Tailscale、WireGuard 等工具的 CPU 开销；同时驱动芯片内置硬件加密引擎（BTTL SEC），加速 AES-GCM、SM4、SHA、IPsec 与 TLS。
-- **硬件流控（SQM）与实用扩展插件**：默认关闭流控以保持最高线速转发；开启后由 NPU 硬件限速器与队列调度控制高负载延迟。仓库内置 IPTV（桥接 / 组播代理 / 组播转单播）、跨平台 Mesh 组网（prplMesh / ZMesh）、策略分流（Prism / FlowProxy）、轻量网关（Lumen）与可选流量审计（`zte-audit`）等插件。
-- **标准编译流程，易于维护和扩展**：不依赖任何私有打包外壳脚本，直接 `make menuconfig` 选择机型即可编译。社区适配新光猫通常只需新增设备树（`.dts`）与镜像定义（`.mk`）两个文件。
+- **NNP 全栈硬件级网络加速**：直接对接 OpenWrt 原生 `firewall4` / `nf_flow_table` 流量卸载（含 `FLOW_DISSECTOR_KEY_PPPOE`），IPv4 / IPv6、VLAN + PPPoE 拨号、NAT66、DS-Lite / XLATE46、VXLAN 与纯二层桥接均可由 PPU 硬件线速转发；实机在 GPON + PPPoE + 5GHz 160MHz 双向跑流下整机 CPU 保持 90% 以上空闲。
+- **原生 10G 光口（PON）与 FTTR 支持**：支持 XG-PON、XGS-PON、GPON、10G-EPON 光纤直连及双 BoB（如 `GN25L95`）硬件驱动，支持 AXI 安全停光与开机自动提取原厂校准参数；提供 LuCI 网页管理界面查看光功率/温度并配置 LOID / SN / MAC 完成注册。部分搭载 `ZX279201 + UX3326` 的 FTTR 主网关支持下行从光猫管理。
+- **全开源 Wi-Fi 6 / Wi-Fi 7 与 V2 CPU-First 兜底**：彻底弃用闭源 `mtwifi`，统一采用上游开源 `mt76`（MT7916 / MT7993）与 `ath12k`（QCN6224 / QCN9224），配合 `kmod-zte-nnp-wed` 实现双向 0-CPU WOE 硬件卸载、EQ2/EQ3 严格资源守恒，以及控制面 UDP / 短流大象门限 / 弱信号与深度休眠去抖的 CPU 兜底保护。
+- **透明代理、VPN 与硬件加密提速**：内置 `kmod-npu-tun` 配合 NNP `SDT 15/16` FakeIP/TUN 硬件分流与 XDP 批处理，显著降低 Mihomo、Sing-box、Tailscale、WireGuard 的 CPU 开销；驱动内置 BTTL SEC 硬件加密引擎加速 AES-GCM、SM4、SHA、IPsec 与 TLS。
+- **硬件流控（SQM）与可扩展外挂指令槽**：默认关闭流控保持最高线速；开启后由 `SDT 26`（4,096 组 `SE_PLCR`）接管队列与限速。外部内核模块可通过 `nnp_ext_api.h` 在 `PC [4096..8176)` 动态申领微码槽、挂载自定义转发逻辑并在卸载时安全归零。
+- **标准编译流程，易于维护和扩展**：无需私有打包脚本，直接 `make menuconfig` 选择机型即可编译。社区适配新光猫通常只需新增设备树（`.dts`）与镜像定义（`.mk`）两个文件。
 
-> 底层数据面原理、PPU 微码分区表及完整自研软件包列表，请查阅 [`docs/architecture/zfp-v4-acceleration.md`](docs/architecture/zfp-v4-acceleration.md) 与 [`docs/build-and-packages/packages-matrix.md`](docs/build-and-packages/packages-matrix.md)。
+> 架构专题文档：[`docs/architecture/nnp-architecture-and-ext-hooks.md`](docs/architecture/nnp-architecture-and-ext-hooks.md)（NNP vs OEM 对比、SDT 表清单与外挂指令槽开发） · [`docs/architecture/zfp-v4-acceleration.md`](docs/architecture/zfp-v4-acceleration.md)（历史 ZFP V4.0 参考） · [`docs/build-and-packages/packages-matrix.md`](docs/build-and-packages/packages-matrix.md)（内置软件包矩阵）。
 
 ---
 
 ## 支持机型与适配状态
 
-当前主线（`next` 分支）共收录 **35 款** 机型。刷机或选购前请先核对下表中的 **适配状态** 与 **刷机方式**：
+> **提示**：下表继承自主线 `next`（共 **35 款**机型）；在当前 **`nnp` 测试分支**上，核心实机验收优先覆盖 `ZX279133`（如 `G7615AV5` / `SR1010` 等）与 `ZX279132`（如 `G7615` / `F7015TV3` 等）主验证平台，其余机型正随测试推进逐步完成 NNP 全链路验收。追求开箱即用的稳定体验请使用 **`next`** 分支。
+
+刷机或选购前请先核对下表中的 **适配状态** 与 **刷机方式**：
 
 - <kbd>🟢 已验证</kbd> **（15 款）**：可刷入闪存长期使用，断电重启配置正常保存，核心有线、光口（或交换机）及 Wi-Fi 均已通过真机测试。
 - <kbd>🟡 部分可用</kbd> **（6 款）**：系统可正常刷入闪存运行，但个别硬件模块尚在修复或有额外编译要求（详见表格说明）。
@@ -130,7 +153,7 @@ make -j$(nproc)
 | **`docs/flashing/`** | [刷机安全须知与 33 款机型刷机总表](docs/flashing/README.md) | [Flashing Guide & 33-Board Index](docs/flashing/README.en.md) | TTL 接线防变砖须知、5 类分区方案区别，以及 22 篇单机型详细刷机步骤 |
 | **`docs/build-and-packages/`** | [编译指南](docs/build-and-packages/build-guide.md) · [内置软件包与插件说明](docs/build-and-packages/packages-matrix.md) | [Build Guide](docs/build-and-packages/build-guide.en.md) · [Packages Matrix](docs/build-and-packages/packages-matrix.en.md) | 编译环境准备、特殊机型构建参数、默认驱动与可选 LuCI 插件清单 |
 | **`docs/diagnostics/`** | [硬件自检、常见排障与提单指南](docs/diagnostics/selftest-and-troubleshooting.md) | [Self-Test & Troubleshooting](docs/diagnostics/selftest-and-troubleshooting.en.md) | `zwrt-ppu-selftest` 9 项自检解读、光口/无线/流控命令行排查工具与日志脱敏说明 |
-| **`docs/architecture/`** | [硬件加速架构与 `ZFP V4.0` 微码表](docs/architecture/zfp-v4-acceleration.md) | [Hardware Offload & ZFP V4.0 Spec](docs/architecture/zfp-v4-acceleration.en.md) | 三层硬件流表卸载细节、PPU 指令 SRAM 分区地址表、各子系统技术规格 |
+| **`docs/architecture/`** | **[NNP 架构对比、SDT 表清单与外挂指令槽开发](docs/architecture/nnp-architecture-and-ext-hooks.md)** · [历史 `ZFP V4.0` 参考](docs/architecture/zfp-v4-acceleration.md) | [Hardware Offload & ZFP V4.0 Spec](docs/architecture/zfp-v4-acceleration.en.md) | NNP vs OEM 全维度对比、当前全部 SDT/DDR 表项与 12 特性位、外挂指令槽驱动开发与申领/注销规范 |
 | **`docs/development/`** | [新机型适配与 PR 提交规范](docs/development/new-device-and-pr-guide.md) | [Board Porting & PR Standards](docs/development/new-device-and-pr-guide.en.md) | 原厂硬件信息采集清单、`.dts + .mk` 模板、内核补丁与微码修改规范 |
 
 ---
@@ -145,7 +168,8 @@ make -j$(nproc)
 cat /etc/os-release && uname -a
 zwrt-ppu-selftest --all
 zwrt-ppu-selftest --all --json
-dmesg | grep -Ei 'zx27913|npu|ppu|pon|woe|fnoffload|fttr|warn|bug|oops|panic' | tail -n 80
+cat /sys/kernel/debug/nnp/status /sys/kernel/debug/nnp/ft_stats /sys/kernel/debug/nnp/ext_hooks 2>/dev/null
+dmesg | grep -Ei 'zx27913|nnp|npu|ppu|pon|woe|wed|warn|bug|oops|panic' | tail -n 80
 ```
 
 > **隐私提醒**：发帖前请自行打码日志中的 **光猫 SN、宽带 LOID / 密码、PPPoE 账号密码、公网 IP 以及设备 MAC 后三位**，切勿在公开 Issue 上传未脱敏的原厂 `parameter tags` 或整机编程器备份。
