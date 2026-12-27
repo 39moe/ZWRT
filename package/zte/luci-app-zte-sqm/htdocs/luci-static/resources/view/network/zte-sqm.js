@@ -1020,12 +1020,14 @@ var STYLESHEET = (function() {
 		'.zsqm-switch-danger .zsqm-switch-input:checked + .zsqm-switch-track { background:#dc2626; }',
 		'.zsqm-switch-input:disabled + .zsqm-switch-track { opacity:.5; }',
 		'.zsqm-qp-footer { padding:2px 18px 16px; }',
-		'.zsqm-qp-other-note, .zsqm-qp-ro-note { margin:0 0 10px; padding:9px 11px; border-radius:10px; background:var(--zsqm-surface-alt); border:1px solid var(--zsqm-border-soft); font-size:11.5px; color:var(--zsqm-text-sec); line-height:1.5; }',
-		'.zsqm-qp-ro-note { background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); border-color:var(--zsqm-warn-border); }',
+		'.zsqm-qp-other-note, .zsqm-qp-ro-note, .zsqm-qp-notice { margin:0 0 10px; padding:9px 11px; border-radius:10px; background:var(--zsqm-surface-alt); border:1px solid var(--zsqm-border-soft); font-size:11.5px; color:var(--zsqm-text-sec); line-height:1.5; }',
+		'.zsqm-qp-ro-note, .zsqm-qp-notice.is-warn { background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); border-color:var(--zsqm-warn-border); }',
+		'.zsqm-qp-notice.is-ok { background:var(--zsqm-ok-bg); color:var(--zsqm-ok-fg); border-color:var(--zsqm-ok-border); }',
+		'.zsqm-qp-notice.is-err { background:var(--zsqm-err-bg); color:var(--zsqm-err-fg); border-color:var(--zsqm-err-border); }',
 		'.zsqm-qp-foot { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; margin-top:4px; }',
 		'.zsqm-qp-foot-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; border-radius:11px !important; padding:8px 13px !important; min-height:36px !important; font-size:12.5px !important; font-weight:700 !important; border:1px solid var(--zsqm-border) !important; background:var(--zsqm-surface-subtle) !important; color:var(--zsqm-text) !important; cursor:pointer; box-shadow:none !important; }',
 		'.zsqm-qp-foot-btn:hover { border-color:var(--zsqm-accent-border) !important; background:var(--zsqm-surface-hover) !important; color:var(--zsqm-text) !important; }',
-		'.zsqm-qp-foot-btn.primary { flex:1 1 auto; background:linear-gradient(135deg, #2563eb, #3b82f6) !important; color:#ffffff !important; border-color:transparent !important; box-shadow:0 6px 14px rgba(37,99,235,0.25) !important; }',
+		'.zsqm-qp-foot-btn.primary { order:2; flex:1 1 auto; background:linear-gradient(135deg, #2563eb, #3b82f6) !important; color:#ffffff !important; border-color:transparent !important; box-shadow:0 6px 14px rgba(37,99,235,0.25) !important; }',
 		'.zsqm-qp-foot-btn.primary:hover { filter:brightness(0.96); color:#ffffff !important; }',
 		'.zsqm-qp-foot-btn.danger { background:var(--zsqm-err-bg) !important; color:var(--zsqm-err-fg) !important; border-color:var(--zsqm-err-border) !important; }',
 		'.zsqm-qp-foot-btn:disabled { opacity:.55; cursor:not-allowed; }',
@@ -4458,32 +4460,37 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			self.setFeedback(level, title, detail);
 			self.refreshActiveView(true);
 		};
+		var quietToast = !!(verifyOpts && verifyOpts.quietToast);
+		var hasVerify = !!(verifyOpts && verifyOpts.kind);
 		return fs.exec('/usr/sbin/sqm-npu-ctl', self.withSession(args)).then(function(res) {
 			if (res && res.code !== 0)
 				throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 			return self.fetchPanelData().then(function() {
-				if (!verifyOpts) {
-					if (okMsg) ui.addTimeLimitedNotification(null, E('p', {}, [okMsg]), 3000, 'notice');
+				if (!hasVerify) {
+					if (okMsg && !quietToast) ui.addTimeLimitedNotification(null, E('p', {}, [okMsg]), 3000, 'notice');
 					done('ok', okMsg || (action + '成功'), '');
 					return;
 				}
 				var found = self.verifyCtlOutcome(verifyOpts);
 				if (found) {
-					if (okMsg) ui.addTimeLimitedNotification(null, E('p', {}, [okMsg]), 3000, 'notice');
+					if (okMsg && !quietToast) ui.addTimeLimitedNotification(null, E('p', {}, [okMsg]), 3000, 'notice');
 					done('ok', okMsg || (action + '成功'), '');
 					return;
 				}
 				var why = verifyOpts.notFoundMsg ||
 					_('The command succeeded but the rule is not present in the hardware list, so it did not take effect.');
-				ui.addNotification(null, E('p', {}, [
-					E('strong', {}, [_('Command reported success but the rule did not take effect.')]),
-					E('div', { 'class': 'zsqm-muted', 'style': 'margin-top:4px;' }, [why])
-				]), 'warning');
+				if (!quietToast) {
+					ui.addNotification(null, E('p', {}, [
+						E('strong', {}, [_('Command reported success but the rule did not take effect.')]),
+						E('div', { 'class': 'zsqm-muted', 'style': 'margin-top:4px;' }, [why])
+					]), 'warning');
+				}
 				done('warn', '命令返回成功，但变更未在设备状态中生效', why);
 			});
 		}).catch(function(err) {
 			var msg = (err && err.message ? err.message : String(err));
-			ui.addNotification(null, E('p', {}, ['执行操作失败：' + msg]), 'danger');
+			if (!quietToast)
+				ui.addNotification(null, E('p', {}, ['执行操作失败：' + msg]), 'danger');
 			done('danger', action + '失败', msg);
 		});
 	},
