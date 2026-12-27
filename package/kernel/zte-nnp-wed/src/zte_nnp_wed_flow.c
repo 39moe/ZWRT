@@ -504,6 +504,12 @@ static int zte_flow_obs_cb(enum tc_setup_type type, void *type_data,
 	case FLOW_CLS_STATS:
 		zte_flow_stats(f);
 		return 0;
+#ifdef CONFIG_NF_FLOW_TABLE_CLIENT_STATS
+	case FLOW_CLS_STATS_AGGREGATE:
+		/* Observer delegates hardware aggregate stats to base nnp_ft_block_cb */
+		f->aggregate_stats_supported = true;
+		return 0;
+#endif
 	case FLOW_CLS_DESTROY:
 		zte_flow_destroy(f);
 		return 0;
@@ -680,22 +686,13 @@ void zte_nnp_wed_flow_sta_meta(const struct zte_wed_sta_meta_msg *meta)
 		s->link_flags = lf;
 		/*
 		 * Debounced CPU fallback: `mt76` sets `PS`/`TWT` only after
-		 * >=1s RX-idle sleep and `WEAK_LINK` after >=2s sustained
-		 * smoothed RSSI < -75 dBm (recover >= -72 dBm). Keep the
-		 * -72 dBm exit hysteresis scoped to weak-link fallback so a
-		 * -73..-74 dBm STA waking from brief PS is not trapped on CPU.
+		 * >=1s RX-idle sleep and `WEAK_LINK` only when BOTH EWMA RSSI
+		 * < -82 dBm and PHY bitrate < 100 Mbps persist for >=3s (with
+		 * exit hysteresis at >= -78 dBm or >= 120 Mbps inside `mt76`).
 		 */
-		if (lf & ZTE_WED_STA_FLAG_WEAK_LINK)
-			s->fb_weak = 1U;
-		if (lf & (ZTE_WED_STA_FLAG_PS | ZTE_WED_STA_FLAG_TWT |
-			  ZTE_WED_STA_FLAG_WEAK_LINK)) {
-			want_fb = true;
-		} else if (s->cpu_fallback && s->fb_weak &&
-			   s->rssi < -72 && s->rssi < 0) {
-			want_fb = true;
-		} else {
-			want_fb = false;
-		}
+		s->fb_weak = !!(lf & ZTE_WED_STA_FLAG_WEAK_LINK);
+		want_fb = !!(lf & (ZTE_WED_STA_FLAG_PS | ZTE_WED_STA_FLAG_TWT |
+				   ZTE_WED_STA_FLAG_WEAK_LINK));
 		if (want_fb && !s->cpu_fallback) {
 			s->cpu_fallback = 1U;
 			g_flow.sta_fb_events++;

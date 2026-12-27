@@ -2707,7 +2707,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  	spin_lock_bh(&dev->mt76.sta_poll_lock);
  	held = msta->changed && list_empty(&msta->rc_list);
  	if (held)
-@@ -2158,6 +2308,411 @@
+@@ -2158,6 +2308,416 @@
  				     &dev->rc_work);
  }
  
@@ -3012,24 +3012,29 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +				msta->ps_prev_rx_airtime = rx_air;
 +			}
 +
-+			/* EWMA-smoothed RSSI + 2s debounce (<-75 dBm enter, >=-72 dBm exit) */
++			/*
++			 * Edge-of-cell weak-link fallback: require BOTH EWMA RSSI < -82 dBm
++			 * and PHY bitrate < 100 Mbps for >= 3 s; recover at >= -78 dBm or >= 120 Mbps.
++			 */
 +			rssi = avg_sig ? -(s8)avg_sig : (s8)msta->ack_signal;
-+			if (rssi < 0) {
++			if (avg_sig > 0 && rssi < 0) {
++				u32 phy_100k = cfg80211_calculate_bitrate(&wcid->rate);
 +				bool prev_weak = !!(msta->woe_last_link_flags &
 +						    MT76_WED_STA_FLAG_WEAK_LINK);
++				bool is_weak_now = (rssi < -82) &&
++						   (phy_100k > 0U && phy_100k < 1000U);
++				bool is_good_now = (rssi >= -78) || (phy_100k >= 1200U);
 +
-+				if (rssi < -75) {
++				if (is_weak_now) {
 +					if (!msta->weak_since)
 +						msta->weak_since = now;
 +					if (prev_weak ||
 +					    time_after_eq(now, msta->weak_since +
-+							       msecs_to_jiffies(2000)))
++							       msecs_to_jiffies(3000)))
 +						weak_link = true;
-+				} else if (rssi >= -72) {
-+					msta->weak_since = 0;
-+					weak_link = false;
 +				} else {
-+					weak_link = prev_weak;
++					msta->weak_since = 0;
++					weak_link = prev_weak && !is_good_now;
 +				}
 +			} else {
 +				msta->weak_since = 0;
@@ -3119,7 +3124,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  void mt7915_mac_work(struct work_struct *work)
  {
  	struct mt7915_phy *phy;
-@@ -2170,11 +2725,13 @@
+@@ -2170,11 +2730,13 @@
  	mutex_lock(&mphy->dev->mutex);
  
  	mt76_update_survey(mphy);
@@ -4167,7 +4172,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  		mtk_wed_device_start(&dev->mt76.mmio.wed_hif2,
  				     MT_INT_TX_RX_DONE_EXT);
  	}
-@@ -3451,6 +3488,237 @@
+@@ -3451,6 +3488,238 @@
  	mt7996_mcu_get_all_sta_info(phy, UNI_ALL_STA_TXRX_AIR_TIME);
  }
  
@@ -4244,6 +4249,8 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		u64 rx_air;
 +		u16 want_burst = 20;
 +		bool in_ps, in_twt;
++		int avg_sig = 0;
++		u32 weak_phy_100k = 0;
 +		s8 rssi;
 +		u8 link_flags;
 +
@@ -4276,11 +4283,9 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +		in_ps = test_bit(MT_WCID_FLAG_PS, &wcid->flags);
 +		in_twt = (slink->twt.flowid_mask != 0 ||
 +			  slink->twt.btwt_mask != 0);
-+		{
-+			int avg_sig = (int)ewma_avg_signal_read(&slink->avg_ack_signal);
-+
-+			rssi = avg_sig ? -(s8)avg_sig : (s8)slink->ack_signal;
-+		}
++		avg_sig = (int)ewma_avg_signal_read(&slink->avg_ack_signal);
++		rssi = avg_sig ? -(s8)avg_sig : (s8)slink->ack_signal;
++		weak_phy_100k = cfg80211_calculate_bitrate(&wcid->rate);
 +		rcu_read_unlock();
 +
 +		/* 1) PS/TWT idle tracker: 300ms -> 512kbps PLCR, 1000ms -> CPU fallback */
@@ -4308,22 +4313,23 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
 +				slink->ps_prev_rx_airtime = rx_air;
 +			}
 +
-+			if (rssi < 0) {
++			if (avg_sig > 0 && rssi < 0) {
 +				bool prev_weak = !!(slink->woe_last_link_flags &
 +						    MT76_WED_STA_FLAG_WEAK_LINK);
++				bool is_weak_now = (rssi < -82) &&
++						   (weak_phy_100k > 0U && weak_phy_100k < 1000U);
++				bool is_good_now = (rssi >= -78) || (weak_phy_100k >= 1200U);
 +
-+				if (rssi < -75) {
++				if (is_weak_now) {
 +					if (!slink->weak_since)
 +						slink->weak_since = now;
 +					if (prev_weak ||
 +					    time_after_eq(now, slink->weak_since +
-+							       msecs_to_jiffies(2000)))
++							       msecs_to_jiffies(3000)))
 +						weak_link = true;
-+				} else if (rssi >= -72) {
-+					slink->weak_since = 0;
-+					weak_link = false;
 +				} else {
-+					weak_link = prev_weak;
++					slink->weak_since = 0;
++					weak_link = prev_weak && !is_good_now;
 +				}
 +			} else {
 +				slink->weak_since = 0;
@@ -4405,7 +4411,7 @@ Signed-off-by: ZWRT NNP Slot C Engineering <zwrt@zte-openwrt.local>
  void mt7996_mac_work(struct work_struct *work)
  {
  	struct mt7996_phy *phy;
-@@ -3463,6 +3731,7 @@
+@@ -3463,6 +3732,7 @@
  	mutex_lock(&mphy->dev->mutex);
  
  	mt76_update_survey(mphy);
