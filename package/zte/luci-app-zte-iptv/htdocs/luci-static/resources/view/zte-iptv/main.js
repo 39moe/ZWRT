@@ -107,6 +107,25 @@ function getRouterStreamOrigin(msd) {
 	return 'http://' + host + ':' + port;
 }
 
+function getMsdToken() {
+	try {
+		var tok = uci.get('zte_msd', 'main', 'token');
+		return tok == null ? '' : String(tok);
+	} catch (e) {
+		return '';
+	}
+}
+
+function appendMsdToken(url, token) {
+	var u = String(url || '').trim();
+	var tok = token == null ? '' : String(token);
+	if (!u || !tok)
+		return u;
+	if (/[?&](?:token|r2h-token)=/i.test(u))
+		return u;
+	return u + (u.indexOf('?') === -1 ? '?' : '&') + 'token=' + encodeURIComponent(tok);
+}
+
 function fmtDuration(sec) {
 	var n = Math.floor(Number(sec) || 0);
 	if (n <= 0)
@@ -900,9 +919,10 @@ return view.extend({
 					ui.addNotification(null, E('p',
 						_('播放列表已保存，但拉取失败：%s').format(pl.last_error)), 'warning');
 				} else {
+					var m3uToastUrl = appendMsdToken((st.playlist && st.playlist.m3u_url) || '', getMsdToken());
 					ui.addTimeLimitedNotification(null, E('p',
 						_('播放列表已刷新：%d 个频道。M3U：%s').format(
-							pl.channel_count || 0, (st.playlist && st.playlist.m3u_url) || '')), 5000, 'notice');
+							pl.channel_count || 0, m3uToastUrl)), 5000, 'notice');
 				}
 			});
 		}).catch(function(err) {
@@ -1292,7 +1312,10 @@ return view.extend({
 		var plInstalled = playlist.installed === true ||
 			(playlist.installed == null && (playlist.enabled || !!playlist.m3u_url));
 		var plStatus = playlist.status || {};
-		var plUrl = plStatus.m3u_url || playlist.m3u_url || (baseUrl + '/playlist.m3u');
+		var msdToken = getMsdToken();
+		var plUrl = appendMsdToken(plStatus.m3u_url || playlist.m3u_url || (baseUrl + '/playlist.m3u'), msdToken);
+		var indexUrl = appendMsdToken(baseUrl + '/', msdToken);
+		var statusUrl = appendMsdToken(baseUrl + '/status', msdToken);
 		var plTone = 'muted';
 		var plBadge = _('未启用');
 		if (playlist.enabled) {
@@ -1328,9 +1351,9 @@ return view.extend({
 					'target': '_blank',
 					'rel': 'noopener noreferrer',
 					'style': 'font-family:monospace;font-weight:600;'
-				}, plUrl),
+				}, [ plUrl ]),
 				(msd.running ? E('a', {
-					'href': baseUrl + '/',
+					'href': indexUrl,
 					'target': '_blank',
 					'rel': 'noopener noreferrer'
 				}, _('打开频道页 /')) : '')
@@ -1364,7 +1387,7 @@ return view.extend({
 				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;' }, [
 					msd.running ? E('a', {
 						'class': 'btn cbi-button cbi-button-action',
-						'href': baseUrl + '/status',
+						'href': statusUrl,
 						'target': '_blank',
 						'rel': 'noopener noreferrer'
 					}, _('打开 /status 监控页')) : '',
@@ -1668,6 +1691,7 @@ return view.extend({
 				self.fetchStatus()
 			]).then(function(res) {
 				var st = res[2];
+				self.statusData = st;
 				return mapObj.load().then(function() {
 					return mapObj.renderContents();
 				}).catch(function() {}).then(function() {
@@ -2412,11 +2436,11 @@ return view.extend({
 		o.renderWidget = function() {
 			var st = self.statusData || {};
 			var pl = st.playlist || {};
-			var m3u = (pl.status && pl.status.m3u_url) || pl.m3u_url || (getRouterStreamOrigin(st.msd) + '/playlist.m3u');
+			var m3u = appendMsdToken((pl.status && pl.status.m3u_url) || pl.m3u_url || (getRouterStreamOrigin(st.msd) + '/playlist.m3u'), getMsdToken());
 			return E('div', {}, [
 				E('div', { 'style': 'margin-bottom:6px;' }, [
 					E('span', {}, _('当前 M3U 地址：')),
-					E('a', { 'href': m3u, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:monospace;' }, m3u)
+					E('a', { 'href': m3u, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:monospace;' }, [ m3u ])
 				]),
 				E('div', { 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [
 					E('button', {
