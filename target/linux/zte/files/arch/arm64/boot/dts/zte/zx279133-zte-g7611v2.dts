@@ -196,12 +196,15 @@
 };
 
 /*
- * BOSA laser TX power-down on gpio2.2 (p2-5, active-low) inherited from the
- * ZX279133 XG-PON template. No protocol hardcoded: zte-pon-tools auto-detects
- * GN28L96 (XG-PON) vs GN28L97 (10G-EPON) from I2C EEPROM calibration data.
+ * BOSA laser TX power-down on gpio2.2 (p2-5, active-low) and BOSA enable /
+ * XG-PON APD boost on gpio2.4 (OEM GPIO_BOB_EN, active-high, same as
+ * G7615AV5 / G7615V2 / G7606V6). No protocol hardcoded: zte-pon-tools
+ * auto-detects GN28L96 / GN28L97 from I2C EEPROM calibration data.
  */
 &pon_port {
 	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+	xgpon-apd-gpios = <&gpio2 4 GPIO_ACTIVE_HIGH>;
+	zte,pri-i2c = <&pon_i2c>;
 };
 
 &spifc {
