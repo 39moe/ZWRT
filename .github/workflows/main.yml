@@ -225,23 +225,49 @@ jobs:
           WANTED=""
           want() { add_pkg "$1"; WANTED="${WANTED} $1"; }
 
-          # 固定内置
+          # ========== 固定内置 ==========
           want miniupnpd
           want luci-app-ttyd
           want luci-app-upnp
           add_pkg luci-i18n-ttyd-zh-cn
           add_pkg luci-i18n-upnp-zh-cn
 
-          # 仓库内置插件
-          if [ "${WITH_IPTV}" = "true" ]; then
-            want luci-app-zte-iptv
-            add_pkg luci-i18n-zte-iptv-zh-cn
-          fi
+          # ========== 你要求默认加入的插件 ==========
+          # IPTV（上游内置，Full 版标配）[citation:1]
+          want luci-app-zte-iptv
+          add_pkg luci-i18n-zte-iptv-zh-cn
+
+          # Prism 策略路由（上游内置）[citation:2][citation:4]
+          want luci-app-prism
+
+          # FlowProxy 透明分流（上游内置）[citation:5]
+          want luci-app-flowproxy
+
+          # 常规 LuCI 应用（feeds 安装后可用）
+          want luci-app-arpbind
+          want luci-app-zerotier
+          want luci-app-ddns
+          # luci-app-upnp 已在固定内置中加入，此处不重复
+
+          # ========== ZMesh 完整套件 ==========
+          # 上游 zmesh 包含 zmeshd + zmeshd-ir + zmesh-ctl + luci-app-zmesh [citation:3][citation:9]
+          # EasyMesh 代理 prplmesh/prplmesh-helper 通常随 Wi-Fi 光猫机型自动装配 [citation:3]
+          want luci-app-zmesh
+          want zmeshd
+          want zmesh-ctl
+          want prplmesh
+          want prplmesh-helper
+
+          # ========== 容错项：上游可能未收录，由 SKIPPED 检测兜底 ==========
+          want luci-app-zte-ip6-mtu
+          want luci-app-zte-ops
+
+          # ========== 原有条件开关 ==========
           if [ "${WITH_LUMEN}" = "true" ]; then
             want luci-app-lumen
           fi
 
-          # MaoFan 主题与仪表盘
+          # ========== MaoFan 主题与仪表盘 ==========
           if [ "${WITH_MAOFAN}" = "true" ]; then
             echo "--- 选装 MaoFan 主题与仪表盘 ---"
             want luci-theme-maofan
@@ -251,7 +277,7 @@ jobs:
             add_pkg nlbwmon
           fi
 
-          # 其他自定义软件包
+          # ========== 其他自定义软件包 ==========
           for pkg in ${EXTRA_PACKAGES}; do
             want "${pkg}"
           done
