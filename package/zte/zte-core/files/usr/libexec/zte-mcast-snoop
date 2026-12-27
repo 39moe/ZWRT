@@ -38,13 +38,25 @@ is_uplink() {
 }
 
 should_skip_snooping() {
-	local br="$1" iptv_en iptv_snoop
+	local br="$1" iptv_en iptv_mode iptv_snoop
 
-	[ "$br" = "br-iptv" ] || return 1
-	iptv_en="$(uci -q get zte_iptv.main.enabled 2>/dev/null)"
-	[ "$iptv_en" = "1" ] || return 1
-	iptv_snoop="$(uci -q get zte_iptv.main.bridge_igmp_snooping 2>/dev/null)"
-	[ "${iptv_snoop:-0}" = "0" ]
+	case "$br" in
+	br-iptv)
+		iptv_en="$(uci -q get zte_iptv.main.enabled 2>/dev/null)"
+		[ "$iptv_en" = "1" ] || return 1
+		iptv_snoop="$(uci -q get zte_iptv.main.bridge_igmp_snooping 2>/dev/null)"
+		[ "${iptv_snoop:-0}" = "0" ]
+		return $?
+		;;
+	br-lan)
+		iptv_en="$(uci -q get zte_iptv.main.enabled 2>/dev/null)"
+		[ "$iptv_en" = "1" ] || return 1
+		iptv_mode="$(uci -q get zte_iptv.main.mode 2>/dev/null)"
+		[ "$iptv_mode" = "ipoe_bridge_hybrid" ]
+		return $?
+		;;
+	esac
+	return 1
 }
 
 scan_bridge() {
