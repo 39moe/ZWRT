@@ -60,7 +60,7 @@ static const u32 zx132_np_sec_template[10] = {
 /*
  * PPU 59-bit ISA encoders for `zte_npu_ext_hook_register(ZTE_NPU_HOOK_PRE_EGRESS)`.
  * On ZX279132 silicon, WOE TX reads its 20B NP_SECTION from PPU META+48..67
- * (matching OEM d16a_132), not PacketL2. Installing this 22-slot hook from
+ * (matching OEM d16a_132), not PacketL2. Installing this 24-slot hook from
  * zte-nnp-wed fixes ZX279132 0-CPU WOE TX without touching the NPU FW base.
  */
 #define ZFP_MOVI(dst, dbit, w, imm, clr) \
@@ -106,30 +106,31 @@ static const u32 zx132_np_sec_template[10] = {
 	 ((u64)((rel) & 0x3fU) << 13) | ((u64)((op) & 7U) << 10) | \
 	 ((u64)((imm) & 0x1fU) << 5) | ((u64)(((w) - 1U) & 0x1fU)))
 
-static const u64 zx132_woe_tx_pre_egress_hook[23] = {
-	/*  0 */ ZFP_CBR13(22, 28, 18, 2, 0U, 1),       /* action != FwdPort(0) -> exit */
-	/*  1 */ ZFP_CBR13(22, 8, 6, 1, 1, 1),          /* r8[6] != 1 (not WOE TX) -> exit */
-	/*  2 */ ZFP_COPY(17, 0, 24, 0, 14, true),      /* r17 = pkt_len (14b) */
-	/*  3 */ ZFP_MOVI(19, 16, 16, 0x8000U, true),   /* r19 = 0x80000000 (hw4..hw5) */
-	/*  4 */ ZFP_CBR13(6, 17, 0, 16, 60U, 5),       /* r17 >= 60 -> skip pad clamp */
-	/*  5 */ ZFP_MOVI(17, 0, 16, 60U, true),        /* r17 = 60 (matches s5_pad_done) */
-	/*  6 */ ZFP_MOVI(22, 0, 16, 32U, true),        /* r22 = 32 (MT_TXD_SIZE) */
-	/*  7 */ ZFP_COPY(16, 0, 17, 0, 16, true),      /* r16 = eff_len */
-	/*  8 */ ZFP_MOVI(21, 24, 8, 0x01U, true),      /* r21 = nbuf=1 in [31:24] */
-	/*  9 */ ZFP_CBR13(11, 16, 0, 16, 72U, 5),      /* r16 >= 0x48 (72) -> skip clamp */
-	/* 10 */ ZFP_MOVI(16, 0, 16, 72U, true),        /* r16 = 0x48 (matches OEM d16a_132) */
-	/* 11 */ ZFP_ALU6_ADD32(18, 17, 22),            /* r18 = eff_len + 32 (hw2..hw3) */
-	/* 12 */ ZFP_COPY(20, 16, 17, 0, 16, true),     /* r20 = eff_len << 16 (hw6..hw7) */
-	/* 13 */ ZFP_COPY(21, 8, 25, 0, 12, false),     /* r21[19:8] = wcid12 (V2_EGRESS_AUX) */
-	/* 14 */ ZFP_MOVI(29, 12, 9, 0x0191U, false),   /* V2_CTX1 qid9 = 0x191 (WOE0) */
-	/* 15 */ ZFP_COPY(21, 0, 25, 16, 6, false),     /* r21[5:0] = bss6 (V2_EGRESS_AUX) */
-	/* 16 */ ZFP_MOVI(8, 6, 1, 0U, false),          /* clear r8[6]: skip PacketL2 prepend */
-	/* 17 */ ZFP_CBR13(19, 28, 6, 6, 50U, 1),       /* dst_port6 != 50 -> keep 0x191 */
-	/* 18 */ ZFP_MOVI(29, 12, 9, 0x0192U, false),   /* V2_CTX1 qid9 = 0x192 (WOE1) */
-	/* 19 */ ZFP_ST_META4(16, 48U),                 /* META+48 (4B) = max(eff_len, 0x48) */
-	/* 20 */ ZFP_ST_META8(19, 52U),                 /* META+52 (8B) = {r18, r19} */
-	/* 21 */ ZFP_ST_META8(21, 60U),                 /* META+60 (8B) = {r20, r21} */
-	/* 22 */ 0ULL,                                  /* EXIT NOP -> hook_ret_pc */
+static const u64 zx132_woe_tx_pre_egress_hook[24] = {
+	/*  0 */ ZFP_CBR13(23, 28, 18, 2, 0U, 1),       /* action != FwdPort(0) -> exit */
+	/*  1 */ ZFP_CBR13(3,  28, 6, 6, 49U, 0),       /* dst_port6 == 49 -> woe */
+	/*  2 */ ZFP_CBR13(23, 28, 6, 6, 50U, 1),       /* dst_port6 != 50 -> exit */
+	/*  3 */ ZFP_COPY(17, 0, 24, 0, 14, true),      /* r17 = pkt_len (14b) */
+	/*  4 */ ZFP_MOVI(19, 16, 16, 0x8000U, true),   /* r19 = 0x80000000 (hw4..hw5) */
+	/*  5 */ ZFP_CBR13(7,  17, 0, 16, 60U, 5),      /* r17 >= 60 -> skip pad clamp */
+	/*  6 */ ZFP_MOVI(17, 0, 16, 60U, true),        /* r17 = 60 (matches s5_pad_done) */
+	/*  7 */ ZFP_MOVI(22, 0, 16, 32U, true),        /* r22 = 32 (MT_TXD_SIZE) */
+	/*  8 */ ZFP_COPY(16, 0, 17, 0, 16, true),      /* r16 = eff_len */
+	/*  9 */ ZFP_MOVI(21, 24, 8, 0x01U, true),      /* r21 = nbuf=1 in [31:24] */
+	/* 10 */ ZFP_CBR13(12, 16, 0, 16, 72U, 5),      /* r16 >= 0x48 (72) -> skip clamp */
+	/* 11 */ ZFP_MOVI(16, 0, 16, 72U, true),        /* r16 = 0x48 (matches OEM d16a_132) */
+	/* 12 */ ZFP_ALU6_ADD32(18, 17, 22),            /* r18 = eff_len + 32 (hw2..hw3) */
+	/* 13 */ ZFP_COPY(20, 16, 17, 0, 16, true),     /* r20 = eff_len << 16 (hw6..hw7) */
+	/* 14 */ ZFP_COPY(21, 8, 25, 0, 12, false),     /* r21[19:8] = wcid12 (r25[11:0]) */
+	/* 15 */ ZFP_MOVI(29, 12, 9, 0x0191U, false),   /* V2_CTX1 qid9 = 0x191 (WOE0) */
+	/* 16 */ ZFP_COPY(21, 0, 25, 12, 4, false),     /* r21[3:0] = bss4 (r25[15:12]) */
+	/* 17 */ ZFP_MOVI(8, 6, 1, 0U, false),          /* clear r8[6]: skip PacketL2 prepend */
+	/* 18 */ ZFP_CBR13(20, 28, 6, 6, 50U, 1),       /* dst_port6 != 50 -> keep 0x191 */
+	/* 19 */ ZFP_MOVI(29, 12, 9, 0x0192U, false),   /* V2_CTX1 qid9 = 0x192 (WOE1) */
+	/* 20 */ ZFP_ST_META4(16, 48U),                 /* META+48 (4B) = max(eff_len, 0x48) */
+	/* 21 */ ZFP_ST_META8(19, 52U),                 /* META+52 (8B) = {r18, r19} */
+	/* 22 */ ZFP_ST_META8(21, 60U),                 /* META+60 (8B) = {r20, r21} */
+	/* 23 */ 0ULL,                                  /* EXIT NOP -> hook_ret_pc */
 };
 static_assert(ARRAY_SIZE(zx132_woe_tx_pre_egress_hook) >= ZTE_NPU_EXT_MIN_SLOTS &&
 	      ARRAY_SIZE(zx132_woe_tx_pre_egress_hook) <= ZTE_NPU_EXT_MAX_SLOTS,

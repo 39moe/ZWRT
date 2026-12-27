@@ -853,14 +853,21 @@ int nnp_pon_synthesize_uni0_stub8(uint16_t uni_common_pc,
 {
 	if (!out_words || uni_common_pc == 0U || uni_common_pc >= 0x4000U)
 		return -EINVAL;
-	out_words[0] = 0x0701000018680523ULL; /* LD_META SPR[4] <- meta+52 */
-	out_words[1] = 0x0000000000000000ULL; /* NOP (1-cycle LD_META latency) */
-	out_words[2] = 0x0101000000000525ULL; /* MOVI SPR[4][5:0] <- 0, clr=0 */
-	out_words[3] = (0x0108ULL << 48) |
+	/*
+	 * Must match `nnp-pkg` `ad[14..49]` contract for `uni_common_pc`:
+	 * `uni_common_pc` loads `SPR[4] <- meta+52` and overwrites
+	 * `SPR[4][5:0] <- SPR[3][31:26]` and `SPR[4][10:8] <- SPR[2][2:0]`.
+	 * Setting `SPR[3][31:26] = 0` and `SPR[2] = 0` prevents stale thread
+	 * registers (e.g. Wi-Fi vports 16/17/49/50) from corrupting `in_port=0`.
+	 */
+	out_words[0] = 0x0700c00018580523ULL; /* LD_META SPR[3] <- meta+44 (0x1858) */
+	out_words[1] = 0x0100800000008522ULL; /* MOVI SPR[2][2:0] <- 0, clr=1 */
+	out_words[2] = 0x0100f40000000525ULL; /* MOVI SPR[3][31:26] <- 0, clr=0 */
+	out_words[3] = 0x0000000000000000ULL; /* NOP (1-cycle RAW hazard slot) */
+	out_words[4] = 0x040000180000059bULL; /* ST_META meta+44 (0x1858) <- SPR[3] */
+	out_words[5] = (0x0108ULL << 48) |
 		       (((uint64_t)uni_common_pc & 0xffffULL) << 15) |
 		       0x0520ULL;             /* BR uni_common_pc */
-	out_words[4] = PPU_INST_IDLE;
-	out_words[5] = PPU_INST_IDLE;
 	out_words[6] = PPU_INST_IDLE;
 	out_words[7] = PPU_INST_IDLE;
 	return 0;
