@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=prplmesh-helper
 PKG_VERSION:=1.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_LICENSE:=GPL-2.0-only
 PKG_MAINTAINER:=Fall <fallfx@outlook.com>
@@ -33,12 +33,14 @@ endef
 define Package/prplmesh-helper/config
 	if PACKAGE_prplmesh-helper
 		config PRPLMESH_HELPER_AUTO_ADOPT_ON_BOOT
-			bool "Auto-adopt as wired EasyMesh Agent on reset/boot when upstream 1905.1 is detected"
+			bool "Zero-touch wired EasyMesh Agent adoption on first boot after reset (WPS afterwards)"
 			default y
 			help
-			  When enabled, a reset/unconfigured router listens briefly on wired ports for
-			  upstream IEEE 1905.1 (ethertype 0x893a) Controller frames and automatically
-			  switches into wired-bridged EasyMesh Agent mode. Standalone boots without an
+			  On the first boot after a clean flash / factory reset (and until the user
+			  changes network/wireless/system config), the router listens briefly on wired
+			  ports for upstream IEEE 1905.1 (ethertype 0x893a) Controller frames and
+			  automatically switches into wired-bridged EasyMesh Agent mode. On every later
+			  boot adoption requires pressing the WPS button. Standalone boots without an
 			  upstream EasyMesh Controller remain untouched.
 	endif
 endef
@@ -57,6 +59,8 @@ define Package/prplmesh-helper/install
 	$(INSTALL_BIN) ./files/prplmesh-auto-adopt.init $(1)/etc/init.d/prplmesh-auto-adopt
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_DATA) ./files/99-prplmesh-auto-adopt.hotplug $(1)/etc/hotplug.d/iface/99-prplmesh-auto-adopt
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/button
+	$(INSTALL_BIN) ./files/55-prplmesh-wps.button $(1)/etc/hotplug.d/button/55-prplmesh-wps
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_DATA) ./files/95-prplmesh-auto-adopt.uci-defaults $(1)/etc/uci-defaults/95-prplmesh-auto-adopt
 ifeq ($(CONFIG_PRPLMESH_HELPER_AUTO_ADOPT_ON_BOOT),)

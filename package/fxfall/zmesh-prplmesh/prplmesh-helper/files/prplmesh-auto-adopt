@@ -1,10 +1,13 @@
 #!/bin/sh
 # shellcheck disable=SC3043 # OpenWrt ash supports local
 # Automatic wired EasyMesh Agent adoption for reset / unconfigured OpenWrt nodes.
-# Triggers ONLY when:
-#   1) Device is in factory/pending state (auto_adopt != 0, auto_adopt_state not in adopted/disabled,
-#      and not actively configured as a non-Agent controller), AND
-#   2) Upstream IEEE 1905.1 (ethertype 0x893a) frames from another node are detected on a wired port.
+# Zero-touch (boot|hotplug|check) triggers ONLY when:
+#   1) The first-boot window is open: /tmp marker armed by uci-defaults on the first boot after
+#      clean flash / factory reset, and user-facing config (network/wireless/system/shadow)
+#      unchanged since boot; any later boot or user change locks auto_adopt_state='disabled', AND
+#   2) auto_adopt != 0, auto_adopt_state not in adopted/disabled, no active non-Agent role, AND
+#   3) Upstream IEEE 1905.1 (ethertype 0x893a) frames from another node are detected on a wired port.
+# Outside that window only 'wps' (hardware WPS button = explicit user consent) may adopt.
 # Never modifies network/DHCP/wireless in standalone / non-sub-mesh mode when no upstream Mesh Controller exists.
 
 set -eu
@@ -12,6 +15,9 @@ set -eu
 MODE="${1:-check}"
 LOCK_DIR="/tmp/prplmesh-auto-adopt.lock"
 LOG_TAG="prplmesh-auto-adopt"
+WINDOW_FILE="/tmp/prplmesh-auto-adopt.window"
+SNAP_FILE="/tmp/prplmesh-auto-adopt.snap"
+WPS_WINDOW_SECS=120
 
 log() {
 	logger -t "$LOG_TAG" "$*" 2>/dev/null || true
@@ -27,6 +33,52 @@ acquire_lock() {
 		exit 0
 	fi
 	trap cleanup EXIT INT TERM
+}
+
+cfg_digest() {
+	cat /etc/config/network /etc/config/wireless /etc/config/system /etc/shadow 2>/dev/null | \
+		md5sum | cut -d' ' -f1
+}
+
+lock_window() {
+	rm -f "$WINDOW_FILE" "$SNAP_FILE"
+	if uci -q get prplmesh.config >/dev/null 2>&1; then
+		uci -q set prplmesh.config.auto_adopt_state='disabled'
+		uci -q commit prplmesh
+	fi
+	log "Zero-touch adoption window closed ($1); press WPS to adopt into an EasyMesh network."
+}
+
+# Zero-touch window: first boot after flash/reset only, and only until the user changes config.
+window_open() {
+	[ -e "$WINDOW_FILE" ] || return 1
+	# Baseline is taken by the init script; before it exists there is nothing to compare.
+	[ -s "$SNAP_FILE" ] || return 0
+	if [ "$(cat "$SNAP_FILE" 2>/dev/null)" != "$(cfg_digest)" ]; then
+		lock_window "user configuration changed"
+		return 1
+	fi
+	return 0
+}
+
+# Never steal a node that is actively Controller / ZMesh Controller / FTTR.
+yield_to_active_role() {
+	if [ "$(uci -q get prplmesh.config.enabled 2>/dev/null || echo 0)" = "1" ] && \
+	   [ "$(uci -q get prplmesh.config.management_mode 2>/dev/null || true)" != "Multi-AP-Agent" ]; then
+		return 0
+	fi
+	if [ "$(uci -q get zmesh.global.enabled 2>/dev/null || echo 0)" = "1" ] || \
+	   [ -S /var/run/zmesh/zmeshd.sock ] || \
+	   [ "$(cat /sys/class/net/fttr0/carrier 2>/dev/null || echo 0)" = "1" ] || \
+	   [ "$(uci -q get zmesh.global.fttr_slave 2>/dev/null || echo 0)" = "1" ] || \
+	   [ "$(uci -q get zte_mesh.global.fttr_slave 2>/dev/null || echo 0)" = "1" ]; then
+		return 0
+	fi
+	return 1
+}
+
+uptime_secs() {
+	cut -d. -f1 /proc/uptime 2>/dev/null || echo 0
 }
 
 find_brlan_device_idx() {
@@ -203,6 +255,7 @@ adopt_wired_agent() {
 	uci set prplmesh.config.auto_adopt='1'
 	uci set prplmesh.config.auto_adopt_state='adopted'
 	uci commit prplmesh
+	rm -f "$WINDOW_FILE" "$SNAP_FILE"
 
 	/usr/sbin/prplmesh-ctl agent wired --no-restart
 
@@ -227,6 +280,33 @@ force)
 	adopt_wired_agent "$hit"
 	exit 0
 	;;
+snapshot)
+	cfg_digest > "$SNAP_FILE"
+	exit 0
+	;;
+wps)
+	# Explicit user consent via WPS button: bypasses the first-boot window and the
+	# 'disabled' lock, but still honours hard opt-out and active roles.
+	acquire_lock
+	if [ "$(uci -q get prplmesh.config.auto_adopt 2>/dev/null || echo 1)" = "0" ]; then
+		exit 0
+	fi
+	[ "$(uci -q get prplmesh.config.auto_adopt_state 2>/dev/null || true)" = "adopted" ] && exit 0
+	yield_to_active_role && exit 0
+
+	deadline=$(( $(uptime_secs) + WPS_WINDOW_SECS ))
+	log "WPS pressed; listening ${WPS_WINDOW_SECS}s for upstream IEEE 1905.1 Controller on wired ports."
+	while :; do
+		if hit="$(detect_upstream_1905)"; then
+			log "WPS: detected upstream IEEE 1905.1 Controller on $hit; switching to wired EasyMesh Agent."
+			adopt_wired_agent "$hit"
+			exit 0
+		fi
+		[ "$(uptime_secs)" -lt "$deadline" ] || break
+		sleep 2
+	done
+	log "WPS: no upstream IEEE 1905.1 Controller detected; keeping current configuration."
+	;;
 boot|hotplug|check)
 	acquire_lock
 
@@ -243,20 +323,15 @@ boot|hotplug|check)
 		;;
 	esac
 
-	# Guard 3: actively enabled in non-Agent role (e.g. Controller)
-	if [ "$(uci -q get prplmesh.config.enabled 2>/dev/null || echo 0)" = "1" ] && \
-	   [ "$(uci -q get prplmesh.config.management_mode 2>/dev/null || true)" != "Multi-AP-Agent" ]; then
+	# Guard 3: zero-touch only within the first-boot-after-reset window
+	if [ ! -e "$WINDOW_FILE" ]; then
+		lock_window "not first boot after reset"
 		exit 0
 	fi
+	window_open || exit 0
 
-	# Guard 4: yield to active ZMesh Controller (zmeshd), FTTR Master (fttr0), or FTTR slave
-	if [ "$(uci -q get zmesh.global.enabled 2>/dev/null || echo 0)" = "1" ] || \
-	   [ -S /var/run/zmesh/zmeshd.sock ] || \
-	   [ "$(cat /sys/class/net/fttr0/carrier 2>/dev/null || echo 0)" = "1" ] || \
-	   [ "$(uci -q get zmesh.global.fttr_slave 2>/dev/null || echo 0)" = "1" ] || \
-	   [ "$(uci -q get zte_mesh.global.fttr_slave 2>/dev/null || echo 0)" = "1" ]; then
-		exit 0
-	fi
+	# Guard 4: actively Controller / ZMesh Controller / FTTR
+	yield_to_active_role && exit 0
 
 	# Give Ethernet PHYs a brief moment to complete link negotiation on cold boot.
 	[ "$MODE" = "boot" ] && sleep 3
@@ -269,7 +344,7 @@ boot|hotplug|check)
 	fi
 	;;
 *)
-	echo "Usage: $0 {boot|hotplug|check|force}"
+	echo "Usage: $0 {boot|hotplug|check|wps|force|snapshot}"
 	exit 1
 	;;
 esac

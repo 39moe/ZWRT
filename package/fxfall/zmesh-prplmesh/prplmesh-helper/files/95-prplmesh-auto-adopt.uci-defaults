@@ -1,2 +1,27 @@
 #!/bin/sh
 /etc/init.d/prplmesh-auto-adopt enable >/dev/null 2>&1 || true
+
+# Arm the one-shot zero-touch adoption window ONLY on the first boot after a
+# clean flash / factory reset. A keep-settings sysupgrade restores the old
+# overlay (dropbear host keys are generated later at START=19, prplmesh config
+# lives in the overlay), so such boots are treated as "already set up".
+if uci -q get prplmesh.config >/dev/null 2>&1; then
+	case "$(uci -q get prplmesh.config.auto_adopt_state 2>/dev/null || true)" in
+	adopted|disabled)
+		;;
+	*)
+		restored=0
+		for k in /etc/dropbear/dropbear_*_host_key; do
+			[ -s "$k" ] && restored=1 && break
+		done
+		[ -e /overlay/upper/etc/config/prplmesh ] && restored=1
+		if [ "$restored" = "1" ]; then
+			uci -q set prplmesh.config.auto_adopt_state='disabled'
+		else
+			uci -q set prplmesh.config.auto_adopt_state='pending'
+			: > /tmp/prplmesh-auto-adopt.window
+		fi
+		uci -q commit prplmesh
+		;;
+	esac
+fi

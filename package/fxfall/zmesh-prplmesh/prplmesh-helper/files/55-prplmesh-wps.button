@@ -1,0 +1,14 @@
+#!/bin/sh
+# shellcheck disable=SC2154 # ACTION/BUTTON/SEEN are provided by OpenWrt button hotplug
+# WPS button: explicit user consent for wired EasyMesh Agent adoption once the
+# first-boot zero-touch window is closed.
+[ "$ACTION" = "released" ] || exit 0
+case "$BUTTON" in
+	wps|WPS|BTN_0|reset_wps) ;;
+	*) exit 0 ;;
+esac
+# Long holds on combo reset/WPS keys belong to the (factory) reset handlers.
+[ "${SEEN:-0}" -lt 5 ] 2>/dev/null || exit 0
+[ -x /usr/sbin/prplmesh-auto-adopt ] || exit 0
+/usr/sbin/prplmesh-auto-adopt wps </dev/null >/dev/null 2>&1 &
+exit 0

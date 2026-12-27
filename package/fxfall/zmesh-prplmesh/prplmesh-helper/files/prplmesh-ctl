@@ -28,7 +28,10 @@ Usage:
       192.168.1.1/24, local DHCP enabled, prplMesh disabled, auto-adopt locked off).
 
   prplmesh-ctl auto-adopt [status|check|enable|disable]
-      Inspect or control automatic wired EasyMesh Agent adoption on reset/boot.
+      Inspect or control automatic wired EasyMesh Agent adoption. Zero-touch
+      adoption only runs on the first boot after flash/factory reset (until the
+      user changes config); afterwards press WPS to adopt. 'enable' re-arms the
+      zero-touch window for the current boot only; 'disable' also blocks WPS adoption.
 
   prplmesh-ctl status
       Show running prplMesh daemons, hostapd control sockets, and bml_conn_map topology.
@@ -392,6 +395,11 @@ auto-adopt)
 		echo "auto_adopt_state=$(uci -q get prplmesh.config.auto_adopt_state || echo pending)"
 		echo "management_mode=$(uci -q get prplmesh.config.management_mode || echo unset)"
 		echo "enabled=$(uci -q get prplmesh.config.enabled || echo 0)"
+		if [ -e /tmp/prplmesh-auto-adopt.window ]; then
+			echo "zero_touch_window=open"
+		else
+			echo "zero_touch_window=closed (WPS button required)"
+		fi
 		;;
 	check)
 		/usr/sbin/prplmesh-auto-adopt check
@@ -400,7 +408,10 @@ auto-adopt)
 		uci set prplmesh.config.auto_adopt='1'
 		uci set prplmesh.config.auto_adopt_state='pending'
 		uci commit prplmesh
-		echo "[OK] Auto-adopt enabled (state=pending)."
+		rm -f /tmp/prplmesh-auto-adopt.snap
+		: > /tmp/prplmesh-auto-adopt.window
+		/usr/sbin/prplmesh-auto-adopt snapshot >/dev/null 2>&1 || true
+		echo "[OK] Auto-adopt enabled (zero-touch window armed until next reboot or config change; WPS always allowed)."
 		;;
 	disable)
 		uci set prplmesh.config.auto_adopt='0'

@@ -2,6 +2,9 @@
 # shellcheck disable=SC2154 # ACTION is provided by OpenWrt hotplug
 
 [ "$ACTION" = "ifup" ] || exit 0
+# Zero-touch adoption is only armed during the first boot after flash / factory
+# reset (window marker created by uci-defaults). Afterwards only WPS may adopt.
+[ -e /tmp/prplmesh-auto-adopt.window ] || exit 0
 [ "$(uci -q get prplmesh.config.auto_adopt 2>/dev/null || echo 1)" = "0" ] && exit 0
 
 case "$(uci -q get prplmesh.config.auto_adopt_state 2>/dev/null || echo pending)" in
