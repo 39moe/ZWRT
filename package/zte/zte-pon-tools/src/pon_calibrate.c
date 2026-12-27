@@ -529,6 +529,35 @@ static enum bob_bin_chip bin_file_chip_family(const char *path)
 	return BOB_CHIP_UNKNOWN;
 }
 
+/*
+ * Detect ZTE uncalibrated GN28L96/GN28L97 default template blobs: Page 0x83
+ * APD temperature LUT (blob+0x3c0, 64 B = 32 big-endian u16 entries) is filled
+ * with a constant placeholder (e.g. 0x004a repeated 32 times) instead of a
+ * real factory-calibrated temperature ramp.
+ */
+static bool bin_file_apd_lut_is_flat(const char *path)
+{
+	enum bob_bin_chip chip = bin_file_chip_family(path);
+	uint8_t lut[64];
+	int fd;
+	ssize_t n;
+
+	if (chip != BOB_CHIP_GN28L96 && chip != BOB_CHIP_GN28L97)
+		return false;
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	n = pread(fd, lut, sizeof(lut), 0x3c0);
+	close(fd);
+	if (n != (ssize_t)sizeof(lut))
+		return false;
+	for (size_t i = 2U; i < sizeof(lut); i += 2U) {
+		if (lut[i] != lut[0] || lut[i + 1U] != lut[1])
+			return false;
+	}
+	return true;
+}
+
 static uint32_t calib_ieee_crc32_le(const uint8_t *buf, size_t len)
 {
 	uint32_t crc = 0xffffffffU;
@@ -1784,6 +1813,30 @@ static bool find_bin_in_mounts(const struct calib_mount *mounts, size_t nmnts,
 			factory_tgt.used_fallback = false;
 			factory_found = true;
 			break;
+		}
+	}
+	/*
+	 * Some GN28L96/GN28L97 boards ship both bob_GN28L96_gpon.bin and
+	 * bob_GN28L96_epon.bin in factory MTD, but only one mode's blob was
+	 * factory-calibrated while the other is an uncalibrated default template
+	 * (flat APD LUT, e.g. constant 00 4a across Page 0x83 0xc0..0xff).
+	 * Prefer the calibrated sibling blob over an uncalibrated template.
+	 */
+	if (factory_found && bin_file_apd_lut_is_flat(factory_tgt.src_path)) {
+		for (size_t m = 0; m < nmnts; m++) {
+			char alt_path[512];
+			if (mounts[m].is_override)
+				continue;
+			if (find_bin_calib_file(mounts[m].dir, !want_epon, true, filt,
+						false, BOB_CHIP_UNKNOWN,
+						alt_path, sizeof(alt_path)) &&
+			    !bin_file_apd_lut_is_flat(alt_path)) {
+				snprintf(factory_tgt.src_path, sizeof(factory_tgt.src_path),
+					 "%s", alt_path);
+				factory_tgt.mnt_idx = (int)m;
+				factory_tgt.used_fallback = true;
+				break;
+			}
 		}
 	}
 	if (!factory_found) {
