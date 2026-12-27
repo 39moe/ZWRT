@@ -221,9 +221,7 @@
  * HD3SS3212 SEL=HIGH routes Lane 1 straight to the SFP cage (sfp_port).
  */
 &nppt {
-	/* SFP / 2.5G shared uplink keeps netdev "lan5" and defaults to UCI wan via zte,default-wan. */
 	label = "lan5";
-	zte,default-wan;
 	phy-mode = "10gbase-r";
 	managed = "in-band-status";
 	sfp = <&sfp_port>;
@@ -236,7 +234,7 @@
  *  - LAN2 = swport 3 (SMAC3 / port@3 / PHY 0xd)
  *  - LAN3 = swport 0 (SMAC0 / port@0 / PHY 0xa)
  *  - LAN4 = swport 1 (SMAC1 / port@1 / PHY 0xb)
- *  - 2.5G = swport 5 (XMAC1 / &nppt  / RTL8221B PHY 0x1 / SFP -> lan5, default UCI wan)
+ *  - 2.5G = swport 5 (XMAC1 / &nppt  / RTL8221B PHY 0x1 / SFP -> lan5, br-lan)
  */
 &direct_ge_ports {
 	port@0 {
