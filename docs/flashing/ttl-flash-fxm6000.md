@@ -48,7 +48,7 @@
 
 ## 二、产物与编译
 
-CI 工作流 `build-cmcc-fxm6000.yml`（artifact 名称 `cmcc-fxm6000-artifacts`）产出：
+标准编译（见 [编译指南](../build-and-packages/build-guide.md)）默认同时产出以下两个镜像：
 
 | 用途 | 文件名 |
 | :--- | :--- |
@@ -67,7 +67,7 @@ make defconfig
 make -j$(nproc)
 ```
 
-产物位于 `bin/targets/zte/zx279133/`；CI 会校验两个产物均存在，并检查 sysupgrade tar 至少包含 `sysupgrade-*/`、`sysupgrade-*/kernel`、`sysupgrade-*/root`。
+产物位于 `bin/targets/zte/zx279133/`；`squashfs-sysupgrade.bin` 为标准 OpenWrt sysupgrade tar（内含 `sysupgrade-cmcc_fxm6000/kernel` 与 `sysupgrade-cmcc_fxm6000/root`）。
 
 ---
 
