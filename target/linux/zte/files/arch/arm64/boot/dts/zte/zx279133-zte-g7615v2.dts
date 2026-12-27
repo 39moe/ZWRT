@@ -52,13 +52,15 @@
  *              * FTTR downstream optical port (ZX279201 mini-OLT + UX3326 BoB
  *                with bob_ux3326.bin on I2C1 p0-8/p0-9 & reset ZX279201 GPIO 6)
  *                and VoIP POTS (tdm.ko / voip_codec.ko / dsp_dev.ko).
- *              * Front-panel LEDs: all 11 active-low GPIO LEDs probed on real
- *                hardware (power=gpio1.13, wps=gpio0.5, usb=gpio0.13,
- *                wlan=gpio1.6, phone=gpio1.10, los=gpio1.11, pon=gpio1.12,
- *                lan1..4=gpio4.2..5; note some BOM batches swap the power/wlan
- *                silkscreen between gpio1.13 and gpio1.6). Because p2-0 =
- *                gpio1.13 drives a front-panel LED on all batches, &mdio1
- *                (p2-0/p2-1) MUST stay disabled on G7615V2.
+ *              * Front-panel LEDs & buttons: 11 active-low GPIO LEDs
+ *                (power=gpio1.13, wps=gpio0.5, usb=gpio0.13, wlan=gpio1.6,
+ *                phone=gpio1.10, los=gpio1.11, net=gpio1.12, lan1..4=gpio4.2..5;
+ *                note some BOM batches swap the power/wlan silkscreen between
+ *                gpio1.13 and gpio1.6), PON registration LED on PWM3 (p0-13,
+ *                inverted), and physical buttons (reset=gpio1.9, wps=gpio0.0,
+ *                rfkill=gpio1.14). Because p2-0 = gpio1.13 and p2-1 = gpio1.14
+ *                are wired to front-panel LED/button, &mdio1 (p2-0/p2-1) MUST
+ *                stay disabled on G7615V2.
  */
 /dts-v1/;
 
