@@ -314,8 +314,8 @@ static void test_gn28l96_flat_apd_lut_fallback(void)
 	char tmpl[] = "/tmp/zte-flat-lut-XXXXXX";
 	char *root = mkdtemp(tmpl);
 	char dir_etc[256], dir_cfg[256], dir_var[256], dir_run[256], dir_lock[256];
-	char dir_m0[256], dir_m1[256], dir_ovr[256];
-	char st_path[300], uci_path[300], p_a[320], p_b[320], p_c[320], p_d[320];
+	char dir_m0[256], dir_m0_bob[256], dir_m1[256], dir_ovr[256];
+	char st_path[300], uci_path[300], p_a[320], p_b[320], p_c[320], p_d[320], p_e[320];
 	char state_buf[2048];
 	char *argv_cal[] = { "zte-pon-calibrate", "--bus", "0", NULL };
 
@@ -326,6 +326,7 @@ static void test_gn28l96_flat_apd_lut_fallback(void)
 	snprintf(dir_run, sizeof(dir_run), "%s/var/run", root);
 	snprintf(dir_lock, sizeof(dir_lock), "%s/var/lock", root);
 	snprintf(dir_m0, sizeof(dir_m0), "%s/m0", root);
+	snprintf(dir_m0_bob, sizeof(dir_m0_bob), "%s/m0/bob", root);
 	snprintf(dir_m1, sizeof(dir_m1), "%s/m1", root);
 	snprintf(dir_ovr, sizeof(dir_ovr), "%s/ovr", root);
 	assert(mkdir(dir_etc, 0755) == 0);
@@ -334,6 +335,7 @@ static void test_gn28l96_flat_apd_lut_fallback(void)
 	assert(mkdir(dir_run, 0755) == 0);
 	assert(mkdir(dir_lock, 0755) == 0);
 	assert(mkdir(dir_m0, 0755) == 0);
+	assert(mkdir(dir_m0_bob, 0755) == 0);
 	assert(mkdir(dir_m1, 0755) == 0);
 	assert(mkdir(dir_ovr, 0755) == 0);
 
@@ -422,6 +424,83 @@ static void test_gn28l96_flat_apd_lut_fallback(void)
 	read_file_all(st_path, state_buf, sizeof(state_buf));
 	assert(strstr(state_buf, "bob_GN28L95_epon.bin") != NULL);
 	assert(strstr(state_buf, "calib_mode_fallback=0\n") != NULL);
+	(void)unlink(p_a);
+	(void)unlink(p_b);
+
+	/*
+	 * Case 7: Single-mount same-mode shadowing: m0 has flat top-level
+	 * bob_GN28L96_epon.bin, calibrated bob/bob_GN28L96_epon.bin, and
+	 * calibrated bob_GN28L96_gpon.bin -> must pick same-mode bob/epon
+	 * (fallback=0), not sibling gpon.
+	 */
+	snprintf(p_a, sizeof(p_a), "%s/bob_GN28L96_epon.bin", dir_m0);
+	snprintf(p_b, sizeof(p_b), "%s/bob_GN28L96_gpon.bin", dir_m0);
+	snprintf(p_e, sizeof(p_e), "%s/bob_GN28L96_epon.bin", dir_m0_bob);
+	write_bosa_blob(p_a, "GN28L97", true, 0x004aU, true, true);
+	write_bosa_blob(p_b, "GN28L97", false, 0x00ddU, true, true);
+	write_bosa_blob(p_e, "GN28L97", false, 0x0130U, true, true);
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "bob/bob_GN28L96_epon.bin") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=0\n") != NULL);
+	(void)unlink(p_e);
+	(void)unlink(p_b);
+
+	/*
+	 * Case 8: Single-mount sibling-mode shadowing: m0 has flat
+	 * bob_GN28L96_epon.bin, flat bobdefault_gpon.bin, and calibrated
+	 * bob/bob_GN28L96_gpon.bin -> must skip flat bobdefault_gpon.bin
+	 * and pick calibrated bob/bob_GN28L96_gpon.bin (fallback=1).
+	 */
+	snprintf(p_b, sizeof(p_b), "%s/bobdefault_gpon.bin", dir_m0);
+	snprintf(p_e, sizeof(p_e), "%s/bob_GN28L96_gpon.bin", dir_m0_bob);
+	write_bosa_blob(p_b, "GN28L97", true, 0x004aU, true, false);
+	write_bosa_blob(p_e, "GN28L97", false, 0x00ddU, true, true);
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "bob/bob_GN28L96_gpon.bin") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=1\n") != NULL);
+	(void)unlink(p_b);
+
+	/*
+	 * Case 9: Corrupt-CRC 1028 B sibling blob must not hijack flat-LUT
+	 * fallback: m0 has flat bob_GN28L96_epon.bin, CRC-corrupt non-flat
+	 * bob_GN28L96_gpon.bin, and valid bob/bob_GN28L96_gpon.bin -> must
+	 * skip the corrupt file and select bob/bob_GN28L96_gpon.bin.
+	 */
+	snprintf(p_b, sizeof(p_b), "%s/bob_GN28L96_gpon.bin", dir_m0);
+	write_bosa_blob(p_b, "GN28L97", false, 0x00ddU, true, true);
+	{
+		FILE *cfp = fopen(p_b, "r+b");
+		uint8_t bad = 0;
+		assert(cfp != NULL);
+		assert(fseek(cfp, 1027L, SEEK_SET) == 0);
+		assert(fread(&bad, 1, 1, cfp) == 1U);
+		bad ^= 0xffU;
+		assert(fseek(cfp, 1027L, SEEK_SET) == 0);
+		assert(fwrite(&bad, 1, 1, cfp) == 1U);
+		fclose(cfp);
+	}
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "bob/bob_GN28L96_gpon.bin") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=1\n") != NULL);
+	(void)unlink(p_b);
+	(void)unlink(p_e);
+	(void)unlink(p_a);
+
+	/*
+	 * Case 10: Generic untagged calibrated bob.bin fallback when mode-tagged
+	 * bobdefault_epon.bin is flat (unknown PN).
+	 */
+	snprintf(p_a, sizeof(p_a), "%s/bobdefault_epon.bin", dir_m0);
+	snprintf(p_b, sizeof(p_b), "%s/bob.bin", dir_m0);
+	write_bosa_blob(p_a, "", true, 0x004aU, true, false);
+	write_bosa_blob(p_b, "GN28L97", false, 0x00ddU, true, true);
+	assert(zte_pon_calibrate_main(3, argv_cal) == 0);
+	read_file_all(st_path, state_buf, sizeof(state_buf));
+	assert(strstr(state_buf, "/m0/bob.bin\n") != NULL);
+	assert(strstr(state_buf, "calib_mode_fallback=1\n") != NULL);
 
 	unsetenv("ZTE_CALIB_MOCK_DIR");
 	unsetenv("ZTE_CORE_MOCK_ROOT");
@@ -431,6 +510,7 @@ static void test_gn28l96_flat_apd_lut_fallback(void)
 	(void)unlink(uci_path);
 	(void)rmdir(dir_ovr);
 	(void)rmdir(dir_m1);
+	(void)rmdir(dir_m0_bob);
 	(void)rmdir(dir_m0);
 	(void)rmdir(dir_lock);
 	(void)rmdir(dir_run);
