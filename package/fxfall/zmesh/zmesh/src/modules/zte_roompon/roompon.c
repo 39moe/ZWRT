@@ -186,8 +186,9 @@ static struct rp_cfg {
 	size_t n_extra;
 } cfg;
 
-/* Slave table kept across zmeshd restarts (own design, see state_save). */
+/* Slave table kept across zmeshd restarts and master reboots (own design, see state_save). */
 static char state_path[200];
+static char persist_path[200];
 
 /* ------------------------------------------------------------------ */
 /* state                                                               */
@@ -2091,12 +2092,100 @@ static void touch_slave(struct rp_slave *s, struct in_addr peer, struct in_addr 
  * The report holds the slave's secrets as sent (VrDat...): mode 0600.
  * Own design: the stock master never restarts its daemon on a save.
  */
+static void ensure_parent_dir(const char *path)
+{
+	char dir[256], *slash;
+
+	snprintf(dir, sizeof(dir), "%s", path);
+	slash = strrchr(dir, '/');
+	if (!slash || slash == dir)
+		return;
+	*slash = '\0';
+	(void)mkdir(dir, 0700);
+}
+
+static bool file_bytes_equal(const char *path, const char *buf, size_t len)
+{
+	struct stat st;
+	int fd;
+	char *old;
+	ssize_t n = 0;
+	bool same = false;
+
+	if (stat(path, &st) != 0 || (size_t)st.st_size != len)
+		return false;
+	if (len == 0)
+		return true;
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	old = malloc(len);
+	if (old) {
+		size_t got = 0;
+
+		while (got < len) {
+			n = read(fd, old + got, len - got);
+			if (n <= 0)
+				break;
+			got += (size_t)n;
+		}
+		same = (got == len && memcmp(old, buf, len) == 0);
+		free(old);
+	}
+	close(fd);
+	return same;
+}
+
+static void write_state_file(const char *path, json_object *arr, bool sync_flash)
+{
+	const char *txt;
+	size_t len;
+	char tmp[256];
+	int fd;
+
+	if (!path || !path[0])
+		return;
+	txt = json_object_to_json_string_ext(arr, JSON_C_TO_STRING_PLAIN);
+	if (!txt)
+		return;
+	len = strlen(txt);
+	if (sync_flash && file_bytes_equal(path, txt, len))
+		return;
+	ensure_parent_dir(path);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (fd >= 0) {
+		size_t off = 0;
+		bool ok = !fchmod(fd, 0600);
+
+		while (ok && off < len) {
+			ssize_t w = write(fd, txt + off, len - off);
+			if (w <= 0) {
+				if (w < 0 && errno == EINTR)
+					continue;
+				ok = false;
+				break;
+			}
+			off += (size_t)w;
+		}
+		if (ok && sync_flash)
+			(void)fsync(fd);
+		/* closed once, whatever close() returns */
+		if (close(fd))
+			ok = false;
+		if (ok && !rename(tmp, path))
+			tmp[0] = '\0';
+	}
+	if (tmp[0])
+		unlink(tmp);
+}
+
 static void state_save(void)
 {
 	json_object *arr = json_object_new_array();
+	json_object *parr = persist_path[0] ? json_object_new_array() : NULL;
 	struct rp_slave *s;
-	char tmp[256], ip[INET_ADDRSTRLEN];
-	int fd;
+	char ip[INET_ADDRSTRLEN];
 
 	list_for_each_entry(s, &slaves, list) {
 		json_object *e;
@@ -2121,29 +2210,48 @@ static void state_save(void)
 		if (s->br0)
 			json_object_object_add(e, "br0", json_object_get(s->br0));
 		json_object_array_add(arr, e);
-	}
-	snprintf(tmp, sizeof(tmp), "%s.tmp", state_path);
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-	if (fd >= 0) {
-		bool ok = !fchmod(fd, 0600) &&
-			  json_object_to_fd(fd, arr, JSON_C_TO_STRING_PLAIN) == 0;
 
-		/* closed once, whatever close() returns */
-		if (close(fd))
-			ok = false;
-		if (ok && !rename(tmp, state_path))
-			tmp[0] = '\0';
+		if (parr) {
+			/* Persistent copy omits reg_mono so monotonic drift never rewrites flash. */
+			json_object *pe = json_object_new_object();
+			json_object_object_add(pe, "mac", json_object_new_string(s->mac_str));
+			json_object_object_add(pe, "ip", json_object_new_string(
+				inet_ntop(AF_INET, &s->ip, ip, sizeof(ip)) ? ip : ""));
+			json_object_object_add(pe, "local", json_object_new_string(
+				inet_ntop(AF_INET, &s->local, ip, sizeof(ip)) ? ip : ""));
+			json_object_object_add(pe, "reg_time", json_object_new_int64((int64_t)s->reg_time));
+			if (s->mesh_given >= 0)
+				json_object_object_add(pe, "mesh_given", json_object_new_int(s->mesh_given));
+			if (s->cap_slave)
+				json_object_object_add(pe, "cap_slave", json_object_get(s->cap_slave));
+			if (s->cap_bin)
+				json_object_object_add(pe, "cap_bin", json_object_get(s->cap_bin));
+			if (s->br0)
+				json_object_object_add(pe, "br0", json_object_get(s->br0));
+			json_object_array_add(parr, pe);
+		}
 	}
-	if (tmp[0])
-		unlink(tmp);
+	write_state_file(state_path, arr, false);
+	if (parr) {
+		write_state_file(persist_path, parr, true);
+		json_object_put(parr);
+	}
 	json_object_put(arr);
 }
 
 static void state_load(void)
 {
-	int fd = open(state_path, O_RDONLY | O_CLOEXEC);
+	const char *load_path = state_path;
+	bool from_persist = false;
+	int fd = open(load_path, O_RDONLY | O_CLOEXEC);
 	json_object *arr;
 	size_t i, n;
+
+	if (fd < 0 && persist_path[0]) {
+		load_path = persist_path;
+		fd = open(load_path, O_RDONLY | O_CLOEXEC);
+		from_persist = (fd >= 0);
+	}
 
 	/*
 	 * A report nested as deep as a frame may be is deeper in this file:
@@ -2153,7 +2261,7 @@ static void state_load(void)
 	if (fd >= 0)
 		close(fd);
 	/* Older versions wrote it 0644; it holds the reports as received. */
-	(void)chmod(state_path, 0600);
+	(void)chmod(load_path, 0600);
 	if (!arr)
 		return;
 	if (!json_object_is_type(arr, json_type_array)) {
@@ -2179,12 +2287,14 @@ static void state_load(void)
 			s->reg_time = (time_t)json_object_get_int64(v);
 			/* the age on the monotonic clock, if the wall clock looks sane */
 			age = time(NULL) - s->reg_time;
-			if (s->reg_time > 0 && age >= 0 && age < mono())
+			if (!from_persist && s->reg_time > 0 && age >= 0 && age < mono())
 				s->reg_mono = mono() - age;
 		}
-		if (json_object_object_get_ex(e, "reg_mono", &v) &&
+		if (!from_persist && json_object_object_get_ex(e, "reg_mono", &v) &&
 		    json_object_get_int64(v) > 0 && json_object_get_int64(v) <= (int64_t)mono())
 			s->reg_mono = (time_t)json_object_get_int64(v);
+		if (from_persist && s->reg_mono <= 0)
+			s->reg_mono = mono();
 		/* absent in files of older versions: unknown, it is sent once */
 		if (json_object_object_get_ex(e, "mesh_given", &v))
 			s->mesh_given = json_object_get_int(v) != 0;
@@ -2198,9 +2308,12 @@ static void state_load(void)
 		/* registered, offline until the slave talks or answers again */
 		s->registered = true;
 		s->last_push = time(NULL);
-		rp_log(LOG_NOTICE, "restored stock slave %s at %s", s->mac_str, ip);
+		rp_log(LOG_NOTICE, "restored stock slave %s at %s%s", s->mac_str, ip,
+		       from_persist ? " (after reboot)" : "");
 	}
 	json_object_put(arr);
+	if (from_persist && n > 0)
+		state_save();
 }
 
 static json_object *build_cap_reply(void)
@@ -5180,9 +5293,17 @@ static void rp_maint(const struct zmesh_mod_host_api *host)
 	bool changed = false;
 
 	if (!run_dir[0]) {
+		const char *env_persist = getenv("ZMESH_ROOMPON_PERSIST_PATH");
+
 		snprintf(run_dir, sizeof(run_dir), "%s",
 			 host->run_dir && host->run_dir[0] ? host->run_dir : "/var/run/zmesh");
 		snprintf(state_path, sizeof(state_path), "%s/roompon.json", run_dir);
+		if (env_persist && env_persist[0])
+			snprintf(persist_path, sizeof(persist_path), "%s", env_persist);
+		else if (strcmp(run_dir, "/var/run/zmesh") == 0)
+			snprintf(persist_path, sizeof(persist_path), "/etc/zmesh/roompon.json");
+		else
+			persist_path[0] = '\0';
 	}
 	host_mesh_enabled = host->mesh_enabled;
 	upg_reap();
