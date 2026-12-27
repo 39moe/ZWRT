@@ -2094,13 +2094,20 @@ static void touch_slave(struct rp_slave *s, struct in_addr peer, struct in_addr 
  */
 static void ensure_parent_dir(const char *path)
 {
-	char dir[256], *slash;
+	char dir[256], *slash, *p;
 
 	snprintf(dir, sizeof(dir), "%s", path);
 	slash = strrchr(dir, '/');
 	if (!slash || slash == dir)
 		return;
 	*slash = '\0';
+	for (p = dir + 1; *p; p++) {
+		if (*p == '/') {
+			*p = '\0';
+			(void)mkdir(dir, 0700);
+			*p = '/';
+		}
+	}
 	(void)mkdir(dir, 0700);
 }
 
@@ -2245,7 +2252,7 @@ static void state_load(void)
 	bool from_persist = false;
 	int fd = open(load_path, O_RDONLY | O_CLOEXEC);
 	json_object *arr;
-	size_t i, n;
+	size_t i, n, loaded = 0;
 
 	if (fd < 0 && persist_path[0]) {
 		load_path = persist_path;
@@ -2272,12 +2279,12 @@ static void state_load(void)
 	for (i = 0; i < n; i++) {
 		json_object *e = json_object_array_get_idx(arr, i), *v;
 		const char *mac = jstr(e, "mac"), *ip = jstr(e, "ip"), *lo = jstr(e, "local");
+		struct in_addr addr;
 		struct rp_slave *s;
 
-		if (!mac || !ip || !(s = slave_get(mac)))
+		if (!mac || !ip || inet_pton(AF_INET, ip, &addr) != 1 || !(s = slave_get(mac)))
 			continue;
-		if (inet_pton(AF_INET, ip, &s->ip) != 1)
-			continue;
+		s->ip = addr;
 		s->peer = s->ip;
 		if (lo)
 			(void)inet_pton(AF_INET, lo, &s->local);
@@ -2308,11 +2315,12 @@ static void state_load(void)
 		/* registered, offline until the slave talks or answers again */
 		s->registered = true;
 		s->last_push = time(NULL);
+		loaded++;
 		rp_log(LOG_NOTICE, "restored stock slave %s at %s%s", s->mac_str, ip,
 		       from_persist ? " (after reboot)" : "");
 	}
 	json_object_put(arr);
-	if (from_persist && n > 0)
+	if (from_persist && loaded > 0)
 		state_save();
 }
 
@@ -6091,4 +6099,7 @@ void zte_roompon_shutdown(void)
 	for (size_t i = 0; i < cfg.n_extra; i++)
 		free(cfg.extra[i].body);
 	cfg.n_extra = 0;
+	run_dir[0] = '\0';
+	state_path[0] = '\0';
+	persist_path[0] = '\0';
 }
