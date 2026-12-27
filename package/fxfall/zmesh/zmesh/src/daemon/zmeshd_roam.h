@@ -77,6 +77,7 @@ struct zmesh_sta_track_entry {
 	/* M4: Two-phase Soft->Hard BTM & 45s->120s->1800s exponential backoff state */
 	uint64_t cooldown_until_ms;
 	uint8_t  reject_streak;
+	bool     reject_from_weak;
 	uint64_t critical_low_since_ms;
 	bool     btm_inflight;
 	bool     btm_was_hard;
