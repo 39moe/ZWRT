@@ -78,6 +78,8 @@ u8 nnp_wifi_132_rx_vport_for_band(const struct nnp_kmod_priv *vpriv,
 void nnp_wifi_dbg_record_rx(struct nnp_kmod_priv *vpriv, u8 q, u32 w1,
 			    u32 m3, const void *pkt, u16 len);
 struct seq_file;
+void nnp_wifi_accel_get_summary(const struct nnp_kmod_priv *vpriv,
+				bool *enabled, u32 *peers);
 void nnp_wifi_dbg_dump(const struct nnp_kmod_priv *vpriv, struct seq_file *m);
 
 /* nnp_xlate_offload.c (ABI 2.4 NAT46/NAT64 Cross-AF Control Plane) */

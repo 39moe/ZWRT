@@ -74,6 +74,7 @@ struct zte_flow_sta {
 	s8  rssi;
 	u8  link_flags;
 	u8  cpu_fallback;
+	u8  fb_weak;
 	u16 bss_vid12;
 	int vap_ifindex;
 };
@@ -108,8 +109,12 @@ struct zte_flow_ctx {
 	u64 fail[ZTE_FLOW_FAIL_MAX];
 	u64 sta_flushes;
 	u64 flows_cpu_ctrl;		/* V2-1: DNS/DHCP/NTP/mDNS/SIP/STUN kept on CPU */
-	u64 flows_cpu_elephant;		/* V2-1: short flows (<64 pkts & <32KiB) deferred */
+	u64 flows_cpu_elephant;		/* V2-1: short flows (<8 pkts & <4KiB) deferred */
 	u64 flows_cpu_sta_fb;		/* V2-1: weak-STA / PS / TWT kept on CPU */
+	u64 sta_fb_events;		/* V2-1: transitions into dynamic HW->CPU fallback */
+	u64 sta_fb_ps;			/* V2-1: fallback transitions with PS flag */
+	u64 sta_fb_twt;			/* V2-1: fallback transitions with TWT flag */
+	u64 sta_fb_weak;		/* V2-1: fallback transitions with WEAK_LINK flag */
 	u64 sta_fb_flushes;		/* V2-1: dynamic HW->CPU fallback flushes */
 	u64 hw_rx_fwd;			/* Wi-Fi ingress pkts fwd by NPU */
 	u64 hw_tx_flow_pkts;		/* Wi-Fi egress pkts fwd by NPU */
@@ -305,7 +310,7 @@ static bool zte_flow_below_elephant_gate(const struct flow_offload *flow)
 	       (u64)atomic64_read(&cnt[IP_CT_DIR_REPLY].packets);
 	bytes = (u64)atomic64_read(&cnt[IP_CT_DIR_ORIGINAL].bytes) +
 		(u64)atomic64_read(&cnt[IP_CT_DIR_REPLY].bytes);
-	return pkts < 64ULL && bytes < 32768ULL;
+	return pkts < 8ULL && bytes < 4096ULL;
 }
 
 static int zte_flow_replace(struct flow_cls_offload *f)
@@ -358,7 +363,7 @@ static int zte_flow_replace(struct flow_cls_offload *f)
 		return -EOPNOTSUPP;
 	}
 	flow = zte_flow_from_tuple(t);
-	/* V2-1b: Elephant gate (<64 pkts & <32 KiB) defers until flow warms up */
+	/* V2-1b: Elephant gate (<8 pkts & <4 KiB) defers until flow warms up */
 	if (zte_flow_below_elephant_gate(flow)) {
 		dev_put(idev);
 		spin_lock_bh(&g_flow.lock);
@@ -676,22 +681,35 @@ void zte_nnp_wed_flow_sta_meta(const struct zte_wed_sta_meta_msg *meta)
 		/*
 		 * Debounced CPU fallback: `mt76` sets `PS`/`TWT` only after
 		 * >=1s RX-idle sleep and `WEAK_LINK` after >=2s sustained
-		 * smoothed RSSI < -75 dBm (recover >= -72 dBm).
+		 * smoothed RSSI < -75 dBm (recover >= -72 dBm). Keep the
+		 * -72 dBm exit hysteresis scoped to weak-link fallback so a
+		 * -73..-74 dBm STA waking from brief PS is not trapped on CPU.
 		 */
+		if (lf & ZTE_WED_STA_FLAG_WEAK_LINK)
+			s->fb_weak = 1U;
 		if (lf & (ZTE_WED_STA_FLAG_PS | ZTE_WED_STA_FLAG_TWT |
 			  ZTE_WED_STA_FLAG_WEAK_LINK)) {
 			want_fb = true;
-		} else if (s->cpu_fallback && s->rssi < -72 && s->rssi < 0) {
+		} else if (s->cpu_fallback && s->fb_weak &&
+			   s->rssi < -72 && s->rssi < 0) {
 			want_fb = true;
 		} else {
 			want_fb = false;
 		}
 		if (want_fb && !s->cpu_fallback) {
 			s->cpu_fallback = 1U;
+			g_flow.sta_fb_events++;
+			if (lf & ZTE_WED_STA_FLAG_PS)
+				g_flow.sta_fb_ps++;
+			if (lf & ZTE_WED_STA_FLAG_TWT)
+				g_flow.sta_fb_twt++;
+			if (lf & ZTE_WED_STA_FLAG_WEAK_LINK)
+				g_flow.sta_fb_weak++;
 			g_flow.sta_fb_flushes +=
 				zte_flow_teardown_locked(-1, meta->wcid);
-		} else if (!want_fb && s->cpu_fallback) {
+		} else if (!want_fb) {
 			s->cpu_fallback = 0U;
+			s->fb_weak = 0U;
 		}
 	}
 	if (meta->wcid > g_flow.sta_hi)
@@ -892,9 +910,11 @@ static int zte_flow_dbg_show(struct seq_file *m, void *v)
 		   g_flow.flows_seen, g_flow.flows_prepared, g_flow.flows_added,
 		   g_flow.flows_removed, g_flow.flows_failed,
 		   g_flow.sta_flushes);
-	seq_printf(m, "cpu_first: ctrl=%llu elephant=%llu sta_fb=%llu fb_flushes=%llu\n",
+	seq_printf(m, "cpu_first: ctrl=%llu elephant=%llu sta_fb=%llu fb_events=%llu (ps=%llu twt=%llu weak=%llu) fb_flushes=%llu\n",
 		   g_flow.flows_cpu_ctrl, g_flow.flows_cpu_elephant,
-		   g_flow.flows_cpu_sta_fb, g_flow.sta_fb_flushes);
+		   g_flow.flows_cpu_sta_fb, g_flow.sta_fb_events,
+		   g_flow.sta_fb_ps, g_flow.sta_fb_twt, g_flow.sta_fb_weak,
+		   g_flow.sta_fb_flushes);
 	seq_puts(m, "fail:");
 	for (i = 0U; i < ZTE_FLOW_FAIL_MAX; ++i)
 		seq_printf(m, " %s=%llu", zte_flow_fail_names[i],

@@ -809,7 +809,8 @@ static int zte_nnp_woe_rx_napi_poll(struct napi_struct *napi, int budget)
 			continue;
 		work += zte_rx_flush_pend_band(w, bc);
 		if (!w->is_zx279132 || w->ext_rx_spa_active)
-			work += zte_nnp_woe_rx_poll_band(bc, (u32)budget);
+			work += zte_nnp_woe_rx_poll_band(
+				bc, max_t(u32, (u32)budget * 4U, 256U));
 	}
 
 	spin_lock_irqsave(&w->rx_slab_lock, flags);
@@ -908,7 +909,7 @@ void zte_nnp_woe_rx_recycle_work_fn(struct work_struct *work)
 		if (bc->attached && bc->started && bc->rx_seeded) {
 			any_active = true;
 			(void)zte_rx_flush_pend_band(w, bc);
-			(void)zte_nnp_woe_rx_poll_band(bc, 256U);
+			(void)zte_nnp_woe_rx_poll_band(bc, 512U);
 		}
 	}
 	if (any_active && !READ_ONCE(w->ser_in_progress)) {

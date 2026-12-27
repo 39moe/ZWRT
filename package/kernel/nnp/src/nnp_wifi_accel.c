@@ -129,6 +129,7 @@ struct nnp_wifi_vport_state {
 	int ifindex;
 	u16 free_ring_cons;
 	u16 pad0;
+	u32 free_ring_zero_skips;
 };
 
 #define NNP_WIFI_MAX_VAPS		16U
@@ -1875,7 +1876,7 @@ int nnp_wifi_tm_free_ring_poll(u8 band_idx, u32 *out_pas, u32 budget)
 	void __iomem *idm;
 	__be32 __iomem *ring_base;
 	unsigned long flags;
-	u32 hw_pending, to_pop, popped = 0U;
+	u32 hw_pending, to_pop, consumed = 0U, popped = 0U;
 	u16 cons;
 
 	if (!out_pas || band_idx >= NNP_WIFI_MAX_BANDS)
@@ -1898,28 +1899,45 @@ int nnp_wifi_tm_free_ring_poll(u8 band_idx, u32 *out_pas, u32 budget)
 
 	spin_lock_irqsave(&st->free_ring_lock, flags);
 	hw_pending = readl(idm + cnt_regs[band_idx]) & 0xffffU;
+	dma_rmb();
 	to_pop = min_t(u32, hw_pending, budget);
 	cons = st->vports[band_idx].free_ring_cons;
 
-	while (popped < to_pop) {
+	while (consumed < to_pop) {
 		u32 pa = be32_to_cpu((__force __be32)__raw_readl(&ring_base[cons]));
 
-		if (!pa)
-			break;
+		if (unlikely(!pa)) {
+			/*
+			 * Guard against transient DMA visibility lag first; if
+			 * still 0, hardware emitted a null/non-slab release entry
+			 * and we MUST advance & ACK past it so FREE_RING never
+			 * head-of-line deadlocks (Slot A zx279133-idm parity).
+			 */
+			udelay(1);
+			dma_rmb();
+			pa = be32_to_cpu((__force __be32)__raw_readl(&ring_base[cons]));
+			if (!pa) {
+				st->vports[band_idx].free_ring_zero_skips++;
+				cons = (cons + 1U) & NNP_IDM_FREE_RING_MASK;
+				consumed++;
+				continue;
+			}
+		}
 		__raw_writel(0U, &ring_base[cons]);
 		out_pas[popped++] = pa;
 		cons = (cons + 1U) & NNP_IDM_FREE_RING_MASK;
+		consumed++;
 	}
 	st->vports[band_idx].free_ring_cons = cons;
-	if (popped > 0U) {
+	if (consumed > 0U) {
 		wmb();
 		if (band_idx == 0U)
-			writel(popped & 0xffffU, idm + NNP_IDM_FREE23_ACK_REG);
+			writel(consumed & 0xffffU, idm + NNP_IDM_FREE23_ACK_REG);
 		else if (band_idx == 1U)
-			writel((popped & 0xffffU) << 16,
+			writel((consumed & 0xffffU) << 16,
 			       idm + NNP_IDM_FREE23_ACK_REG);
 		else
-			writel(popped & 0xffffU, idm + NNP_IDM_FREE4_ACK_REG);
+			writel(consumed & 0xffffU, idm + NNP_IDM_FREE4_ACK_REG);
 	}
 	spin_unlock_irqrestore(&st->free_ring_lock, flags);
 	return (int)popped;
@@ -2973,6 +2991,29 @@ void nnp_wifi_dbg_record_rx(struct nnp_kmod_priv *vpriv, u8 q, u32 w1,
 	}
 }
 
+void nnp_wifi_accel_get_summary(const struct nnp_kmod_priv *vpriv,
+				bool *enabled, u32 *peers)
+{
+	const struct nnp_wifi_accel_state *st;
+	unsigned int i;
+	u32 cnt = 0U;
+
+	if (enabled)
+		*enabled = false;
+	if (peers)
+		*peers = 0U;
+	if (!vpriv || !vpriv->wifi_accel)
+		return;
+	st = vpriv->wifi_accel;
+	if (enabled)
+		*enabled = st->hw_datapath_active;
+	for (i = 0U; i < NNP_WIFI_MAX_PEERS; ++i)
+		if (st->peers[i].occupied)
+			cnt++;
+	if (peers)
+		*peers = cnt;
+}
+
 void nnp_wifi_dbg_dump(const struct nnp_kmod_priv *vpriv, struct seq_file *m)
 {
 	const struct nnp_wifi_accel_state *st;
@@ -3003,13 +3044,23 @@ void nnp_wifi_dbg_dump(const struct nnp_kmod_priv *vpriv, struct seq_file *m)
 		   st->last_nl_dw[0], st->last_nl_dw[1],
 		   st->last_nl_dw[2], st->last_nl_dw[3]);
 	for (i = 0U; i < NNP_WIFI_MAX_BANDS; ++i) {
+		static const u32 cnt_regs[NNP_WIFI_MAX_BANDS] = {
+			NNP_IDM_FREE2_CNT_REG, NNP_IDM_FREE3_CNT_REG,
+			NNP_IDM_FREE4_CNT_REG,
+		};
+		u32 free_cnt = 0U;
+
 		if (!st->vports[i].registered)
 			continue;
+		if (vpriv->base.nppt_base && (!vpriv->base.is_zx279132 || i < 2U))
+			free_cnt = readl(vpriv->base.nppt_base + NNP_IDM_BASE +
+					 cnt_regs[i]) & 0xffffU;
 		seq_printf(m,
-			   "  band[%u]: hw_port=%u chip_gen=%u rx_offload=%u ifindex=%d free_cons=%u\n",
+			   "  band[%u]: hw_port=%u chip_gen=%u rx_offload=%u ifindex=%d free_cons=%u free_cnt=%u zero_skips=%u\n",
 			   i, st->vports[i].hw_port, st->vports[i].chip_gen,
 			   st->vports[i].rx_offload_en, st->vports[i].ifindex,
-			   st->vports[i].free_ring_cons);
+			   st->vports[i].free_ring_cons, free_cnt,
+			   st->vports[i].free_ring_zero_skips);
 	}
 	if (!vpriv->base.is_zx279132 && vpriv->base.nppt_base) {
 		void __iomem *nppt = vpriv->base.nppt_base;

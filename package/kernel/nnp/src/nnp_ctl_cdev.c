@@ -2016,10 +2016,29 @@ static int nnp_dbg_woe_show(struct seq_file *m, void *v)
 	}
 
 	mutex_lock(&g_nnp_ctl_lock);
-	seq_printf(m, "ops=%s enabled=%u hw_stas=%u\n",
-		   (ctl->woe_ops && ctl->woe_ops->name) ? ctl->woe_ops->name : "none",
-		   ctl->woe_enabled ? 1U : 0U,
-		   vpriv->v2_drv ? vpriv->v2_drv->woe_stas_installed : 0U);
+	{
+		bool wa_en = false;
+		u32 wa_peers = 0U;
+		const char *ops_name;
+		u32 en_val, stas_val;
+
+		nnp_wifi_accel_get_summary(vpriv, &wa_en, &wa_peers);
+		if (ctl->woe_ops && ctl->woe_ops->name) {
+			ops_name = ctl->woe_ops->name;
+			en_val = ctl->woe_enabled ? 1U : 0U;
+			stas_val = vpriv->v2_drv ? vpriv->v2_drv->woe_stas_installed : 0U;
+		} else if (wa_en) {
+			ops_name = "wifi-accel";
+			en_val = 1U;
+			stas_val = wa_peers;
+		} else {
+			ops_name = "none";
+			en_val = 0U;
+			stas_val = vpriv->v2_drv ? vpriv->v2_drv->woe_stas_installed : 0U;
+		}
+		seq_printf(m, "ops=%s enabled=%u hw_stas=%u\n",
+			   ops_name, en_val, stas_val);
+	}
 	for (i = 0U; i < NNP_CTL_WOE_MAX_VPORTS; ++i) {
 		if (!ctl->woe_vports[i].active)
 			continue;

@@ -17,7 +17,15 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
 ---
 --- a/include/net/netfilter/nf_flow_table.h
 +++ b/include/net/netfilter/nf_flow_table.h
-@@ -308,6 +308,8 @@
+@@ -32,6 +32,7 @@
+ 	struct flow_dissector_key_basic			basic;
+ 	struct flow_dissector_key_vlan			vlan;
+ 	struct flow_dissector_key_vlan			cvlan;
++	struct flow_dissector_key_pppoe			pppoe;
+ 	union {
+ 		struct flow_dissector_key_ipv4_addrs	ipv4;
+ 		struct flow_dissector_key_ipv6_addrs	ipv6;
+@@ -308,6 +309,8 @@
  	bool sqm_hw_probe;
  	bool sqm_web_probe;
  	bool sqm_ack_demote;
@@ -26,7 +34,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  #endif
  };
  
-@@ -515,13 +517,21 @@
+@@ -515,13 +518,21 @@
  
  int nf_flow_table_offload_init(void);
  void nf_flow_table_offload_exit(void);
@@ -52,7 +60,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	switch (proto) {
  	case htons(PPP_IP):
  		return htons(ETH_P_IP);
-@@ -532,14 +542,25 @@
+@@ -532,14 +543,25 @@
  	return 0;
  }
  
@@ -583,7 +591,101 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	switch (proto) {
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -271,6 +271,10 @@
+@@ -19,6 +19,7 @@
+ #include <net/netfilter/nf_conntrack_tuple.h>
+ #include <linux/if_arp.h>
+ #include <linux/if_vlan.h>
++#include <linux/ppp_defs.h>
+ 
+ #define NF_FLOW_RULE_ACTION_MAX	32
+ #define NF_FLOW_HW_RETRY_MAX_SHIFT 5
+@@ -110,7 +111,8 @@
+ 	struct nf_flow_key *mask = &match->mask;
+ 	struct nf_flow_key *key = &match->key;
+ 	struct ip_tunnel_info *tun_info;
+-	bool vlan_encap = false;
++	bool vlan_encap = false, pppoe_encap = false;
++	int i;
+ 
+ 	NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_META, meta);
+ 	NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_CONTROL, control);
+@@ -132,32 +134,49 @@
+ 
+ 	mask->meta.ingress_ifindex = 0xffffffff;
+ 
+-	if (tuple->encap_num > 0 && !(tuple->in_vlan_ingress & BIT(0)) &&
+-	    tuple->encap[0].proto == htons(ETH_P_8021Q)) {
+-		NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_VLAN, vlan);
+-		match->dissector.used_keys |= BIT_ULL(FLOW_DISSECTOR_KEY_VLAN);
+-		nf_flow_rule_vlan_match(&key->vlan, &mask->vlan,
+-					tuple->encap[0].id,
+-					tuple->encap[0].proto);
+-		vlan_encap = true;
+-	}
+-
+-	if (tuple->encap_num > 1 && !(tuple->in_vlan_ingress & BIT(1)) &&
+-	    tuple->encap[1].proto == htons(ETH_P_8021Q)) {
+-		if (vlan_encap) {
+-			NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_CVLAN,
+-					  cvlan);
+-			match->dissector.used_keys |= BIT_ULL(FLOW_DISSECTOR_KEY_CVLAN);
+-			nf_flow_rule_vlan_match(&key->cvlan, &mask->cvlan,
+-						tuple->encap[1].id,
+-						tuple->encap[1].proto);
+-		} else {
+-			NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_VLAN,
+-					  vlan);
+-			match->dissector.used_keys |= BIT_ULL(FLOW_DISSECTOR_KEY_VLAN);
+-			nf_flow_rule_vlan_match(&key->vlan, &mask->vlan,
+-						tuple->encap[1].id,
+-						tuple->encap[1].proto);
++	for (i = 0; i < tuple->encap_num; i++) {
++		if (tuple->in_vlan_ingress & BIT(i))
++			continue;
++
++		if (tuple->encap[i].proto == htons(ETH_P_8021Q)) {
++			if (vlan_encap) {
++				NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_CVLAN,
++						  cvlan);
++				match->dissector.used_keys |=
++					BIT_ULL(FLOW_DISSECTOR_KEY_CVLAN);
++				nf_flow_rule_vlan_match(&key->cvlan,
++							&mask->cvlan,
++							tuple->encap[i].id,
++							tuple->encap[i].proto);
++			} else {
++				NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_VLAN,
++						  vlan);
++				match->dissector.used_keys |=
++					BIT_ULL(FLOW_DISSECTOR_KEY_VLAN);
++				nf_flow_rule_vlan_match(&key->vlan,
++							&mask->vlan,
++							tuple->encap[i].id,
++							tuple->encap[i].proto);
++				vlan_encap = true;
++			}
++		} else if (tuple->encap[i].proto == htons(ETH_P_PPP_SES) &&
++			   !pppoe_encap) {
++			NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_PPPOE,
++					  pppoe);
++			match->dissector.used_keys |=
++				BIT_ULL(FLOW_DISSECTOR_KEY_PPPOE);
++			key->pppoe.session_id = htons(tuple->encap[i].id);
++			mask->pppoe.session_id = htons(0xffff);
++			key->pppoe.type = htons(ETH_P_PPP_SES);
++			mask->pppoe.type = htons(0xffff);
++			if (tuple->l3proto == AF_INET) {
++				key->pppoe.ppp_proto = htons(PPP_IP);
++				mask->pppoe.ppp_proto = htons(0xffff);
++			} else if (tuple->l3proto == AF_INET6) {
++				key->pppoe.ppp_proto = htons(PPP_IPV6);
++				mask->pppoe.ppp_proto = htons(0xffff);
++			}
++			pppoe_encap = true;
+ 		}
+ 	}
+ 
+@@ -271,6 +290,10 @@
  		dev = dev_get_by_index(net, other_tuple->iifidx);
  		if (!dev)
  			return -ENOENT;
@@ -594,7 +696,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  		addr = dev->dev_addr;
  		break;
-@@ -323,6 +327,10 @@
+@@ -323,6 +346,10 @@
  		other_tuple = &flow->tuplehash[!dir].tuple;
  		daddr = &other_tuple->src_v4;
  		dst_cache = this_tuple->dst_cache;
@@ -605,7 +707,8 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		n = dst_neigh_lookup(dst_cache, daddr);
  		if (!n)
  			return -ENOENT;
-@@ -751,15 +759,18 @@
+@@ -750,15 +777,18 @@
+ {
  	const struct flow_offload_tuple *other_tuple;
  	const struct flow_offload_tuple *tuple;
 -	int i;
@@ -627,8 +730,20 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  	tuple = &flow->tuplehash[dir].tuple;
  
- 	for (i = 0; i < tuple->encap_num; i++) {
-@@ -1236,7 +1247,7 @@
+@@ -1164,6 +1194,12 @@
+ 			/* Cached only until this flow is destroyed/re-admitted. */
+ 			WRITE_ONCE(hw->state, NF_FLOW_HW_UNSUPPORTED);
+ 			WRITE_ONCE(hw->retry_at, 0);
++		} else if (result->error == -EAGAIN) {
++			/* Fast bounded backoff (250ms..2s) for transient deferrals. */
++			WRITE_ONCE(hw->state, NF_FLOW_HW_RETRY);
++			delay = max_t(u32, msecs_to_jiffies(250), 1U) <<
++				min_t(u8, hw->failures - 1, 3);
++			WRITE_ONCE(hw->retry_at, nf_flowtable_time_stamp + delay);
+ 		} else {
+ 			WRITE_ONCE(hw->state, NF_FLOW_HW_RETRY);
+ 			delay = HZ << (hw->failures - 1);
+@@ -1236,7 +1272,7 @@
  		.error = -ENODEV,
  		.reason = "no hardware offload callback",
  	};
@@ -637,7 +752,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	int err, i = 0;
  
  	nf_flow_offload_init(&cls_flow, proto, priority, cmd,
-@@ -1291,11 +1302,16 @@
+@@ -1291,11 +1327,16 @@
  		if (err < 0) {
  			/*
  			 * One transiently unavailable backend must not be hidden
@@ -656,7 +771,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  				strscpy(failure.reason,
  					extack._msg ?: nf_flow_hw_error_message(err),
  					sizeof(failure.reason));
-@@ -1859,6 +1875,8 @@
+@@ -1859,6 +1900,8 @@
  #ifdef CONFIG_NF_FLOW_TABLE_SQM
  		if (READ_ONCE(flow->sqm_hw_probe))
  			interval = min_t(u64, interval, HZ);
