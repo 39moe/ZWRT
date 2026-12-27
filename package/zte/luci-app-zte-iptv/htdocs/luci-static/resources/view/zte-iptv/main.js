@@ -855,6 +855,66 @@ return view.extend({
 		});
 	},
 
+	applyPlaylistPreset: function() {
+		var self = this;
+		uci.set('zte_msd', 'main', 'playlist_auth_host', '222.68.208.73:7001');
+		uci.set('zte_msd', 'main', 'playlist_interval', '900');
+		if (!this.msdMap)
+			return Promise.resolve();
+		return this.msdMap.load().then(function() {
+			return self.msdMap.renderContents();
+		}).then(function() {
+			syncUiChangesIndicator();
+			ui.addTimeLimitedNotification(null, E('p',
+				_('已填入上海电信 EPG 预设（认证服务器 222.68.208.73:7001、刷新间隔 900 秒）。请填写机顶盒真实 UserID（必填，伪造会返回 2001 用户不存在）、SN 与 MAC（建议真实，非空即可；MAC 需合法格式）并启用播放列表获取后保存。')), 5000, 'notice');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p',
+				_('填入播放列表预设失败：%s').format(err && err.message ? err.message : String(err))), 'warning');
+		});
+	},
+
+	handlePlaylistRefresh: function() {
+		var self = this;
+		if (this.busyAction)
+			return Promise.resolve();
+		this.busyAction = true;
+		ui.showModal(_('正在拉取上海电信 IPTV 播放列表'), [
+			E('p', { 'class': 'spinning' }, _('正在通过 B 面认证链获取频道表并生成 playlist.m3u，请稍候...'))
+		], 'cbi-modal');
+		var saveP = Promise.resolve();
+		if (this.msdMap) {
+			saveP = this.msdMap.save().then(function() {
+				return commitPackageUci('zte_msd');
+			});
+		}
+		return saveP.then(function() {
+			syncUiChangesIndicator();
+			return execIptvCtl('playlist-refresh');
+		}).then(function() {
+			ui.hideModal();
+			self.busyAction = false;
+			return self.refreshStatus(false).then(function() {
+				var st = self.statusData || {};
+				var pl = (st.playlist && st.playlist.status) || {};
+				if (pl.ok === false && pl.last_error) {
+					ui.addNotification(null, E('p',
+						_('播放列表已保存，但拉取失败：%s').format(pl.last_error)), 'warning');
+				} else {
+					ui.addTimeLimitedNotification(null, E('p',
+						_('播放列表已刷新：%d 个频道。M3U：%s').format(
+							pl.channel_count || 0, (st.playlist && st.playlist.m3u_url) || '')), 5000, 'notice');
+				}
+			});
+		}).catch(function(err) {
+			ui.hideModal();
+			self.busyAction = false;
+			syncUiChangesIndicator();
+			self.refreshStatus(false).catch(function() {});
+			ui.addNotification(null, E('p',
+				_('拉取播放列表失败：%s').format(err && err.message ? err.message : String(err))), 'warning');
+		});
+	},
+
 	renderOltHintBar: function(st) {
 		var self = this;
 		var pon = (st && st.pon) || {};
@@ -1228,6 +1288,71 @@ return view.extend({
 		var ucastIf = d.ucast_iface || 'any';
 		var hasSepIgmp = !!(d.igmp_iface && d.igmp_iface !== d.mcast_iface);
 
+		var playlist = (st && st.playlist) || {};
+		var plInstalled = playlist.installed === true ||
+			(playlist.installed == null && (playlist.enabled || !!playlist.m3u_url));
+		var plStatus = playlist.status || {};
+		var plUrl = plStatus.m3u_url || playlist.m3u_url || (baseUrl + '/playlist.m3u');
+		var plTone = 'muted';
+		var plBadge = _('未启用');
+		if (playlist.enabled) {
+			if (plStatus.ok === true) {
+				plTone = 'ok';
+				plBadge = _('已更新 · %d 个频道').format(plStatus.channel_count || 0);
+			} else if (plStatus.last_error) {
+				plTone = 'warn';
+				plBadge = _('拉取失败');
+			} else {
+				plTone = 'warn';
+				plBadge = _('等待首次拉取');
+			}
+		}
+		var plLines = [];
+		if (plStatus.last_error)
+			plLines.push(_('最近错误：%s').format(plStatus.last_error));
+		if (Number(plStatus.last_success) > 0)
+			plLines.push(_('最近成功：%s').format(new Date(Number(plStatus.last_success) * 1000).toLocaleString()));
+		if (plStatus.epg_host || plStatus.framecode)
+			plLines.push(_('EPG：%s · %s').format(plStatus.epg_host || '-', plStatus.framecode || '-'));
+		if (!plLines.length)
+			plLines.push(_('尚未拉取，请确认已在「播放列表获取」中填写机顶盒参数并点击「立即刷新播放列表」。'));
+
+		var playlistBlock = '';
+		if (plInstalled)
+			playlistBlock = E('div', { 'class': 'ziptv-tile', 'style': 'margin-top:12px;' }, [
+			E('div', { 'class': 'ziptv-tile-label' }, _('播放列表（上海电信 EPG → M3U）')),
+			E('div', { 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0;' }, [
+				E('span', { 'class': 'ziptv-pill ziptv-pill-' + plTone }, plBadge),
+				E('a', {
+					'href': plUrl,
+					'target': '_blank',
+					'rel': 'noopener noreferrer',
+					'style': 'font-family:monospace;font-weight:600;'
+				}, plUrl),
+				(msd.running ? E('a', {
+					'href': baseUrl + '/',
+					'target': '_blank',
+					'rel': 'noopener noreferrer'
+				}, _('打开频道页 /')) : '')
+			]),
+			E('div', { 'style': 'font-size:12px;opacity:0.85;line-height:1.6;' }, plLines.map(function(line) {
+				return E('div', {}, line);
+			})),
+			E('div', { 'style': 'margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-action',
+					'click': ui.createHandlerFn(self, function() { return self.handlePlaylistRefresh(); })
+				}, _('立即刷新播放列表')),
+				E('a', {
+					'class': 'btn cbi-button cbi-button-neutral',
+					'href': plUrl,
+					'download': 'playlist.m3u',
+					'style': 'text-decoration:none;'
+				}, _('下载 M3U'))
+			])
+		]);
+
 		return E('div', { 'class': 'ziptv-status-card' }, [
 			E('div', { 'class': 'ziptv-header' }, [
 				E('div', { 'class': 'ziptv-title-row' }, [
@@ -1293,7 +1418,8 @@ return view.extend({
 					E('th', {}, _('Port')), E('th', {}, _('Status'))
 				])),
 				E('tbody', {}, extraRows)
-			]) : ''
+			]) : '',
+			playlistBlock
 		]);
 	},
 
@@ -2097,6 +2223,11 @@ return view.extend({
 
 		s.tab('hub', _('监听与 MSD 环形缓冲'));
 		s.tab('fcc_rtsp', _('FCC 秒切台与 RTSP 回看'));
+		var playlistState = (st && st.playlist) || {};
+		var plInstalled = playlistState.installed === true ||
+			(playlistState.installed == null && (playlistState.enabled || !!playlistState.m3u_url));
+		if (plInstalled)
+			s.tab('playlist', _('播放列表获取'));
 
 		var o;
 		o = s.taboption('hub', form.DummyValue, '_msd_live_preset', _('电脑观看 IPTV 直播（仅直播预设）'));
@@ -2224,6 +2355,80 @@ return view.extend({
 		o = s.taboption('fcc_rtsp', form.Value, 'token', _('HTTP 播放鉴权密钥（可选）'),
 			_('设置后访问播放与监控路径需附带鉴权参数，防止外网扫端口盗刷带宽。'));
 		o.placeholder = _('留空表示局域网免密播放');
+
+		/* ---- Shanghai Telecom EPG playlist fetcher (optional extension package) ---- */
+		if (plInstalled) {
+		o = s.taboption('playlist', form.DummyValue, '_playlist_guide', _('上海电信 EPG 播放列表'));
+		o.renderWidget = function() {
+			return E('div', { 'style': 'padding:10px 12px;border-radius:6px;background:rgba(37,99,235,0.08);font-size:13px;line-height:1.65;' }, [
+				E('div', {}, _('此功能由可选扩展包 zte-iptv-epg-shanghai 提供（Apache-2.0，独立于 GPL-2.0-only 的 zte-iptv-msd 核心包）。启用后，后台守护进程会通过 B 面临时 macvlan 完成上海电信 4kLogAuth → ottauth → EPG 频道表认证，解析频道名与组播地址，自动生成 M3U 播放列表（条目地址为 http://<光猫主 LAN IP>:<端口>/rtp/<组播IP>:<端口>）。')),
+				E('div', {}, _('播放器可直接打开：http://<光猫主 LAN IP>:<端口>/playlist.m3u（备用 /iptv.m3u），或访问 http://<光猫主 LAN IP>:<端口>/ 查看频道列表、网页播放器与 M3U 下载入口。若在「FCC 秒切台与 RTSP 回看」中设置了播放鉴权 token，访问 4022 页面/M3U/播放器时需附带 ?token=...（页面会自动把 token 透传给 M3U、mpegts.min.js 与播放流）。')),
+				E('div', { 'style': 'margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button cbi-button-action',
+						'click': function() { self.applyPlaylistPreset(); }
+					}, _('一键填入上海电信预设')),
+					E('small', { 'style': 'opacity:0.8;' }, _('认证服务器 222.68.208.73:7001 · 刷新间隔 900 秒（0=仅手动）；请填写机顶盒真实 UserID（必填）、SN 与 MAC（建议真实，非空即可）；预设不包含真实凭证'))
+				])
+			]);
+		};
+
+		o = s.taboption('playlist', form.Flag, 'playlist_enabled', _('启用播放列表自动获取'),
+			_('启用后随 zte-iptv-msd 服务启动后台定时刷新；关闭后不再自动拉取并清理旧播放列表。若需刷新间隔为 0（仅手动），可保持启用并填 0。'));
+		o.default = '0';
+
+		o = s.taboption('playlist', form.Value, 'playlist_userid', _('机顶盒 UserID'),
+			_('必须填写机顶盒真实 IPTV 业务账号，不能伪造，否则 ottauth 返回 2001「用户不存在」。通常形如 12345678@etv1，不是宽带账号。'));
+		o.placeholder = '12345678@etv1';
+
+		o = s.taboption('playlist', form.Value, 'playlist_sn', _('机顶盒序列号 (SN / STBID)'),
+			_('必须非空。实测上海电信只要求 SN 非空：可填机顶盒真实 SN / STBID（建议，可在系统信息中查看），也可填随机非空值。'));
+		o.placeholder = '12345678901234567890';
+
+		o = s.taboption('playlist', form.Value, 'playlist_mac', _('机顶盒 MAC 地址'),
+			_('必须非空且符合 MAC 格式。实测可填随机合法 MAC，建议填写真实 MAC（可填机顶盒背面标签 MAC）。'));
+		o.placeholder = 'AA:BB:CC:DD:EE:FF';
+		o.validate = function(section_id, value) {
+			if (!value)
+				return true;
+			return /^[0-9A-Fa-f]{2}([:-]?[0-9A-Fa-f]{2}){5}$/.test(value) ? true : _('请输入 12 位十六进制 MAC 地址（如 AA:BB:CC:DD:EE:FF）');
+		};
+
+		o = s.taboption('playlist', form.Value, 'playlist_auth_host', _('认证服务器 (Auth Host)'),
+			_('上海电信 4kLogAuth / ottauth 认证入口地址，格式 IP:端口；默认/预设 222.68.208.73:7001（可点击上方预设按钮填入）。'));
+		o.default = '222.68.208.73:7001';
+		o.placeholder = '222.68.208.73:7001';
+		o.rmempty = false;
+
+		o = s.taboption('playlist', form.Value, 'playlist_interval', _('自动刷新间隔（秒）'),
+			_('自动刷新间隔，单位秒；建议/预设 900 秒，0 表示仅手动刷新。小于 60 秒按 60 秒处理以避免频繁请求认证服务器。首次启用或修改参数后，请点击下方「启用并应用单播转换」使配置生效。'));
+		o.datatype = 'uinteger';
+		o.default = '900';
+		o.placeholder = '900';
+		o.rmempty = false;
+
+		o = s.taboption('playlist', form.DummyValue, '_playlist_actions', _('立即拉取 / M3U 地址'));
+		o.renderWidget = function() {
+			var st = self.statusData || {};
+			var pl = st.playlist || {};
+			var m3u = (pl.status && pl.status.m3u_url) || pl.m3u_url || (getRouterStreamOrigin(st.msd) + '/playlist.m3u');
+			return E('div', {}, [
+				E('div', { 'style': 'margin-bottom:6px;' }, [
+					E('span', {}, _('当前 M3U 地址：')),
+					E('a', { 'href': m3u, 'target': '_blank', 'rel': 'noopener noreferrer', 'style': 'font-family:monospace;' }, m3u)
+				]),
+				E('div', { 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button cbi-button-action',
+						'click': function() { self.handlePlaylistRefresh(); }
+					}, _('立即刷新播放列表')),
+					E('small', { 'style': 'opacity:0.8;' }, _('会先保存当前 MSD 表单并立即拉取一次；详细状态与错误见页面顶部状态卡片'))
+				])
+			]);
+		};
+		}
 
 		var extra = m.section(form.TypedSection, 'extra', _('Additional multicast networks'),
 			_('These receivers follow the main service switch and listen only on the LAN IPv4 address. Configure isolation and multicast rules yourself for existing interfaces. For dedicated ports and VLANs, applying changes creates the required interfaces and firewall rules or removes them when you disable or delete a receiver. Additional receivers do not support FCC or RTSP.'));

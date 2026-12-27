@@ -305,7 +305,7 @@ start_main() {
 	local auto_mcast=0 auto_ucast=0 igmp_ver="0" eff_igmp_dev=""
 	local profile ring_kb precache_kb rcvbuf_kb max_cli drop_slow rejoin
 	local en_fcc def_fcc fcc_tmo en_rtsp rtsp_ua token bind_cpu
-	local bind_addr="0.0.0.0" lan_ip iptv_ip
+	local bind_addr="0.0.0.0" lan_ip iptv_ip pl_enabled=0
 
 	config_get port main port "4022"
 	config_get bind_scope main bind_scope "all"
@@ -442,6 +442,18 @@ start_main() {
 	procd_set_param limits nofile="65535 65535"
 	procd_set_param respawn 3600 3 5
 	procd_close_instance
+
+	config_get_bool pl_enabled main playlist_enabled 0
+	# Optional playlist extension (zte-iptv-epg-shanghai) hook: only start it
+	# when its scripts are actually installed.
+	if [ "$pl_enabled" -eq 1 ] && [ -x /usr/libexec/zte-iptv-playlist ] && [ -f /usr/libexec/zte-iptv-playlist.uc ]; then
+		procd_open_instance "playlist"
+		procd_set_param command /usr/libexec/zte-iptv-playlist daemon
+		procd_set_param respawn 3600 3 5
+		procd_close_instance
+	else
+		rm -f "$STATE_DIR/playlist.m3u" "$STATE_DIR/playlist.status.json" 2>/dev/null || true
+	fi
 }
 
 service_started() {
@@ -451,5 +463,12 @@ service_started() {
 
 stop_service() {
 	remove_fw4_input_hook
-	rm -rf "$STATE_DIR"
+	[ -x /usr/libexec/zte-iptv-playlist ] && /usr/libexec/zte-iptv-playlist cleanup >/dev/null 2>&1 || true
+	# Keep the last valid playlist across service restarts so manual-refresh mode
+	# (playlist_interval=0) still serves it; wipe everything when MSD is disabled.
+	if [ "$(uci -q get zte_msd.main.enabled 2>/dev/null || echo 0)" = "1" ]; then
+		rm -f "$STATE_DIR/status.json" "$STATE_DIR/status.json.tmp" 2>/dev/null || true
+	else
+		rm -rf "$STATE_DIR"
+	fi
 }

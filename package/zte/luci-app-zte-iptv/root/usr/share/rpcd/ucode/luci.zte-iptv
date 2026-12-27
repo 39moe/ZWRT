@@ -681,6 +681,9 @@ function emit_status() {
 	const msd_def_fcc = (msd_s.default_fcc != null) ? ('' + msd_s.default_fcc) : '';
 	const msd_rtsp = ('' + (msd_s.enable_rtsp ?? '1')) == '1';
 	const msd_has_tok = length('' + (msd_s.token ?? '')) > 0;
+	const pl_installed = !!access('/usr/libexec/zte-iptv-playlist', 'x') && !!access('/usr/libexec/zte-iptv-playlist.uc', 'r');
+	const pl_enabled = ('' + (msd_s.playlist_enabled ?? '0')) == '1';
+	const pl_status = pl_installed ? read_json_file_or_null('/var/run/zte-iptv-msd/playlist.status.json') : null;
 
 	let all_ports = [];
 	for (let p in full_pool)
@@ -769,6 +772,12 @@ function emit_status() {
 			url_lan: `http://${main_lan_ip}:${msd_port}`,
 			url_iptv: `http://${lan_ip}:${msd_port}`,
 			daemon: msd_daemon
+		},
+		playlist: {
+			installed: pl_installed,
+			enabled: pl_enabled,
+			m3u_url: `http://${main_lan_ip}:${msd_port}/playlist.m3u`,
+			status: pl_status
 		},
 		pon: get_pon_snapshot()
 	};

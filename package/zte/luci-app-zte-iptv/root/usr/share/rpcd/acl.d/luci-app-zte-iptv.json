@@ -75,6 +75,9 @@
 				],
 				"/usr/sbin/zte-iptv-ctl disable-all": [
 					"exec"
+				],
+				"/usr/sbin/zte-iptv-ctl playlist-refresh": [
+					"exec"
 				]
 			}
 		}

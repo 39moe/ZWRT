@@ -49,6 +49,11 @@
 #define TX_CHUNK_MAX		(128U * 1024U)
 #define HTTP_REQ_MAX		2048
 #define HTTP_HDR_OUT_MAX	1024
+#define PLAYLIST_PATH		"/var/run/zte-iptv-msd/playlist.m3u"
+#define PLAYER_HTML_PATH	"/usr/share/zte-iptv-msd/player.html"
+#define MPEGTS_JS_PATH		"/usr/share/zte-iptv-msd/mpegts.min.js"
+#define EXT_PLAYLIST_SCRIPT	"/usr/libexec/zte-iptv-playlist"
+#define EXT_PLAYLIST_FETCHER	"/usr/libexec/zte-iptv-playlist.uc"
 #define RTSP_BUF_MAX		8192
 #define RTSP_RING_SIZE		(512U * 1024U)
 
@@ -1796,6 +1801,81 @@ static void json_append_escaped(char *buf, size_t cap, size_t *pos, const char *
 	}
 }
 
+static bool ext_playlist_installed(void)
+{
+	return access(EXT_PLAYLIST_SCRIPT, X_OK) == 0 &&
+	       access(EXT_PLAYLIST_FETCHER, R_OK) == 0;
+}
+
+static bool ext_player_installed(void)
+{
+	return access(PLAYER_HTML_PATH, R_OK) == 0 &&
+	       access(MPEGTS_JS_PATH, R_OK) == 0;
+}
+
+static char *read_file_alloc(const char *path, size_t *out_len, size_t max_len)
+{
+	FILE *fp = fopen(path, "rb");
+	if (!fp)
+		return NULL;
+	if (fseek(fp, 0, SEEK_END) != 0) {
+		fclose(fp);
+		return NULL;
+	}
+	long sz = ftell(fp);
+	if (sz <= 0 || (size_t)sz > max_len) {
+		fclose(fp);
+		return NULL;
+	}
+	rewind(fp);
+	char *buf = malloc((size_t)sz + 1U);
+	if (!buf) {
+		fclose(fp);
+		return NULL;
+	}
+	size_t n = fread(buf, 1U, (size_t)sz, fp);
+	fclose(fp);
+	if (n == 0) {
+		free(buf);
+		return NULL;
+	}
+	buf[n] = '\0';
+	*out_len = n;
+	return buf;
+}
+
+static bool line_contains(const char *s, size_t len, const char *needle)
+{
+	size_t nlen = strlen(needle);
+	if (nlen == 0 || nlen > len)
+		return false;
+	for (size_t i = 0; i + nlen <= len; i++) {
+		if (memcmp(s + i, needle, nlen) == 0)
+			return true;
+	}
+	return false;
+}
+
+static void url_encode_append(char *out, size_t cap, size_t *pos, const char *s)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+		unsigned char ch = *p;
+		if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') ||
+		    (ch >= 'a' && ch <= 'z') || ch == '-' || ch == '_' ||
+		    ch == '.' || ch == '~') {
+			if (*pos + 1U < cap)
+				out[(*pos)++] = (char)ch;
+		} else if (*pos + 3U < cap) {
+			out[(*pos)++] = '%';
+			out[(*pos)++] = hex[(ch >> 4) & 0x0fU];
+			out[(*pos)++] = hex[ch & 0x0fU];
+		}
+	}
+	if (cap > 0 && *pos < cap)
+		out[*pos] = '\0';
+}
+
 static char *render_status_payload(struct msd_ctx *ctx, bool as_html, size_t *out_len)
 {
 	size_t cap = 16384U;
@@ -1869,13 +1949,34 @@ static char *render_status_payload(struct msd_ctx *ctx, bool as_html, size_t *ou
 		}
 		buf_appendf(buf, cap, &pos, "]}\n");
 	} else {
+		bool has_pl = ext_playlist_installed();
+		bool has_player = ext_player_installed();
+		const char *pl_css = has_pl
+			? ".m3u{margin:14px 0;padding:12px 14px;border:1px solid #b6d4fe;border-radius:8px;background:#eef5ff;line-height:1.7}"
+			  ".m3u a{font-weight:600}.chlist{margin-top:8px;font-size:13px;color:#444}"
+			  ".chlist a{display:inline-block;margin:2px 6px 2px 0;padding:2px 6px;border:1px solid #d0d7de;border-radius:4px;text-decoration:none}"
+			: "";
 		buf_appendf(buf, cap, &pos,
 			"<!doctype html><html><head><meta charset='utf-8'>"
 			"<title>zte-iptv-msd Status</title>"
 			"<style>body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px}"
 			"table{width:100%%;border-collapse:collapse;margin-top:12px}"
-			"th,td{border:1px solid #ddd;padding:8px;text-align:left;font-size:14px}</style></head><body>"
-			"<h2>zte-iptv-msd Stream Hub</h2>"
+			"th,td{border:1px solid #ddd;padding:8px;text-align:left;font-size:14px}"
+			"%s</style></head><body>"
+			"<h2>zte-iptv-msd Stream Hub</h2>", pl_css);
+		if (has_pl) {
+			buf_appendf(buf, cap, &pos,
+				"<div class='m3u'><b>IPTV 播放列表 / M3U：</b> "
+				"<a href='/playlist.m3u' data-token-url='/playlist.m3u'>/playlist.m3u</a>"
+				" &nbsp;<small>备用：<a href='/iptv.m3u' data-token-url='/iptv.m3u'>/iptv.m3u</a>"
+				" · 可在 PotPlayer / VLC 中打开或下载</small>"
+				"<div id='chlist' class='chlist'>正在加载频道列表...</div>"
+				"<div style='font-size:12px;color:#555;margin-top:6px'>%s</div></div>",
+				has_player
+					? "点击频道可在浏览器网页播放器打开（需支持 H.264/MSE；4K HEVC 可能无法解码，请用 PotPlayer / VLC）。"
+					: "点击频道可直接打开单播流（请在 PotPlayer / VLC 中播放）。");
+		}
+		buf_appendf(buf, cap, &pos,
 			"<p>Uptime: %" PRIu64 "s &middot; Multicast IF: <b>%s</b> &middot; IGMP IF: <b>%s</b> &middot; Unicast/FCC IF: <b>%s</b> "
 			"&middot; Active Channels: <b>%d</b> &middot; Clients: <b>%d</b> &middot; Bitrate: <b>%.2f Mbps</b></p>"
 			"<table><tr><th>Channel / Target</th><th>State</th><th>Clients</th><th>Bitrate</th><th>Transferred</th></tr>",
@@ -1897,7 +1998,35 @@ static char *render_status_payload(struct msd_ctx *ctx, bool as_html, size_t *ou
 				h->client_count, (double)h->bitrate_kbps / 1000.0,
 				(double)h->total_bytes / 1048576.0);
 		}
-		buf_appendf(buf, cap, &pos, "</table></body></html>\n");
+		buf_appendf(buf, cap, &pos, "</table>");
+		if (has_pl) {
+			buf_appendf(buf, cap, &pos, "%s",
+				"<script>(function(){"
+				"function P(n){try{return new URLSearchParams(window.location.search).get(n)||'';}catch(e){return '';}}"
+				"var T=P('token')||P('r2h-token')||'';"
+				"function W(u){if(!T)return u;if(/[?&](token|r2h-token)=/.test(u))return u;"
+				"return u+(u.indexOf('?')>=0?'&':'?')+'token='+encodeURIComponent(T);}"
+				"var L=document.querySelectorAll('[data-token-url]');"
+				"for(var i=0;i<L.length;i++)L[i].setAttribute('href',W(L[i].getAttribute('data-token-url')));");
+			buf_appendf(buf, cap, &pos, "var C=%d;", has_player ? 1 : 0);
+			buf_appendf(buf, cap, &pos, "%s",
+				"fetch(W('/playlist.m3u')).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})"
+				".then(function(t){var b=document.getElementById('chlist');if(!b)return;b.textContent='';"
+				"var ls=t.split(/\\r?\\n/),name='',n=0;"
+				"for(var i=0;i<ls.length;i++){var l=ls[i];"
+				"if(l.indexOf('#EXTINF')===0){var p=l.lastIndexOf(',');name=p>=0?l.substring(p+1):'';}"
+				"else if(l.indexOf('http://')===0||l.indexOf('https://')===0){n++;"
+				"var x=l.indexOf('/rtp/');if(x<0)x=l.indexOf('/udp/');var s=x>=0?l.substring(x):l;"
+				"var a=document.createElement('a');"
+				"a.href=C?W('/player?url='+encodeURIComponent(s)+'&name='+encodeURIComponent(name||s)):W(s);"
+				"a.target='_blank';a.rel='noopener noreferrer';"
+				"a.title=C?'在浏览器网页播放器中打开':'直接打开单播流';a.textContent=name||s;b.appendChild(a);name='';}}"
+				"if(!n)b.textContent='playlist.m3u 尚未生成，请在插件「单播转换 → 播放列表获取」中刷新。';"
+				"}).catch(function(e){var b=document.getElementById('chlist');"
+				"if(b)b.textContent='playlist.m3u 尚未生成或加载失败'+(e&&e.message?'（'+e.message+'）':'');});"
+				"})();</script>");
+		}
+		buf_appendf(buf, cap, &pos, "</body></html>\n");
 	}
 
 	*out_len = pos;
@@ -2073,6 +2202,17 @@ static void flush_client_stream(struct http_client *c)
 	ep_update_client(c, EPOLLIN | EPOLLRDHUP);
 }
 
+static int hex_val(char c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
 static bool extract_query_param(const char *query, const char *key,
 				char *out, size_t out_sz)
 {
@@ -2085,10 +2225,22 @@ static bool extract_query_param(const char *query, const char *key,
 			p += klen + 1U;
 			const char *amp = strchr(p, '&');
 			size_t vlen = amp ? (size_t)(amp - p) : strlen(p);
-			if (vlen >= out_sz)
-				vlen = out_sz - 1U;
-			memcpy(out, p, vlen);
-			out[vlen] = '\0';
+			size_t i = 0, o = 0;
+			while (i < vlen && o + 1U < out_sz) {
+				char ch = p[i++];
+				if (ch == '%' && i + 1U < vlen) {
+					int hi = hex_val(p[i]);
+					int lo = hex_val(p[i + 1U]);
+					if (hi >= 0 && lo >= 0) {
+						ch = (char)((hi << 4) | lo);
+						i += 2U;
+					}
+				}
+				if (ch == '\0')
+					break;
+				out[o++] = ch;
+			}
+			out[o] = '\0';
 			return true;
 		}
 		const char *amp = strchr(p, '&');
@@ -2122,6 +2274,132 @@ static bool parse_ip_port(const char *s, struct in_addr *ip_out, uint16_t *port_
 	return true;
 }
 
+static bool serve_static_file(struct http_client *c, const char *file_path,
+			      const char *content_type, const char *cache_control,
+			      size_t max_len, bool is_head)
+{
+	size_t len = 0;
+	char *body = read_file_alloc(file_path, &len, max_len);
+	if (!body)
+		return false;
+	c->static_body = body;
+	c->static_len = is_head ? 0 : len;
+	c->static_sent = 0;
+	c->mode = CLI_STATIC_RESP;
+	c->hdr_sent = 0;
+	c->hdr_len = (size_t)snprintf(c->hdr_buf, sizeof(c->hdr_buf),
+		"HTTP/1.1 200 OK\r\n"
+		"Server: zte-iptv-msd/1.0\r\n"
+		"Content-Type: %s\r\n"
+		"Cache-Control: %s\r\n"
+		"Connection: close\r\n"
+		"Content-Length: %zu\r\n\r\n",
+		content_type, cache_control, len);
+	flush_client_stream(c);
+	return true;
+}
+
+static bool serve_playlist(struct http_client *c, bool is_head)
+{
+	size_t plen = 0;
+	char *pbody = read_file_alloc(PLAYLIST_PATH, &plen, 4U * 1024U * 1024U);
+	if (!pbody)
+		return false;
+
+	char *body = pbody;
+	size_t blen = plen;
+
+	if (c->ctx->token[0]) {
+		char etok[288] = "";
+		size_t tpos = 0;
+		url_encode_append(etok, sizeof(etok), &tpos, c->ctx->token);
+
+		size_t lines = 0;
+		const char *p = pbody;
+		while (*p) {
+			const char *eol = strchr(p, '\n');
+			size_t len = eol ? (size_t)(eol - p) : strlen(p);
+			if ((len >= 7U && strncmp(p, "http://", 7U) == 0) ||
+			    (len >= 8U && strncmp(p, "https://", 8U) == 0)) {
+				if ((line_contains(p, len, "/rtp/") ||
+				     line_contains(p, len, "/udp/") ||
+				     line_contains(p, len, "/fcc/")) &&
+				    !line_contains(p, len, "token=") &&
+				    !line_contains(p, len, "r2h-token="))
+					lines++;
+			}
+			if (!eol)
+				break;
+			p = eol + 1;
+		}
+		/* "?token=" / "&token=" is 7 bytes plus the encoded token */
+		size_t add = 7U + strlen(etok);
+		if (lines > 0 && lines < (SIZE_MAX - plen - 1U) / add) {
+			size_t cap = plen + lines * add + 1U;
+			if (cap <= 16U * 1024U * 1024U) {
+				char *out = malloc(cap);
+				if (!out) {
+					free(pbody);
+					return false;
+				}
+				size_t opos = 0;
+				p = pbody;
+				while (*p) {
+					const char *eol = strchr(p, '\n');
+					size_t len = eol ? (size_t)(eol - p) : strlen(p);
+					bool rewrite = false;
+					if ((len >= 7U && strncmp(p, "http://", 7U) == 0) ||
+					    (len >= 8U && strncmp(p, "https://", 8U) == 0)) {
+						if ((line_contains(p, len, "/rtp/") ||
+						     line_contains(p, len, "/udp/") ||
+						     line_contains(p, len, "/fcc/")) &&
+						    !line_contains(p, len, "token=") &&
+						    !line_contains(p, len, "r2h-token="))
+							rewrite = true;
+					}
+					memcpy(out + opos, p, len);
+					opos += len;
+					if (rewrite) {
+						const char *sep = line_contains(p, len, "?") ? "&token=" : "?token=";
+						size_t slen = strlen(sep);
+						memcpy(out + opos, sep, slen);
+						opos += slen;
+						memcpy(out + opos, etok, strlen(etok));
+						opos += strlen(etok);
+					}
+					if (eol) {
+						out[opos++] = '\n';
+						p = eol + 1;
+					} else {
+						break;
+					}
+				}
+				out[opos] = '\0';
+				free(pbody);
+				body = out;
+				blen = opos;
+			}
+		}
+	}
+
+	c->static_body = body;
+	c->static_len = is_head ? 0 : blen;
+	c->static_sent = 0;
+	c->mode = CLI_STATIC_RESP;
+	c->hdr_sent = 0;
+	c->hdr_len = (size_t)snprintf(c->hdr_buf, sizeof(c->hdr_buf),
+		"HTTP/1.1 200 OK\r\n"
+		"Server: zte-iptv-msd/1.0\r\n"
+		"Content-Type: audio/x-mpegurl; charset=utf-8\r\n"
+		"Content-Disposition: inline; filename=\"playlist.m3u\"\r\n"
+		"Cache-Control: no-store\r\n"
+		"Connection: close\r\n"
+		"Content-Length: %zu\r\n\r\n",
+		blen);
+	flush_client_stream(c);
+	return true;
+}
+
 static void handle_http_request(struct http_client *c)
 {
 	char method[16] = "", url[1024] = "";
@@ -2152,8 +2430,9 @@ static void handle_http_request(struct http_client *c)
 		}
 	}
 
-	if (strcmp(path, "/status") == 0 || strcmp(path, "/status.json") == 0) {
-		bool html = (strcmp(path, "/status") == 0);
+	if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0 ||
+	    strcmp(path, "/status") == 0 || strcmp(path, "/status.json") == 0) {
+		bool html = (strcmp(path, "/status.json") != 0);
 		size_t blen = 0;
 		c->static_body = render_status_payload(c->ctx, html, &blen);
 		if (!c->static_body) {
@@ -2172,6 +2451,32 @@ static void handle_http_request(struct http_client *c)
 			"Connection: close\r\n\r\n",
 			html ? "text/html" : "application/json", blen);
 		flush_client_stream(c);
+		return;
+	}
+
+	if (strcmp(path, "/playlist.m3u") == 0 || strcmp(path, "/iptv.m3u") == 0) {
+		if (!ext_playlist_installed()) {
+			send_http_error(c, 404, "Playlist extension not installed. Install zte-iptv-epg-shanghai.\n");
+			return;
+		}
+		if (!serve_playlist(c, is_head))
+			send_http_error(c, 404, "Playlist not ready. Configure it in luci-app-zte-iptv.\n");
+		return;
+	}
+
+	if (strcmp(path, "/player") == 0 || strcmp(path, "/player.html") == 0) {
+		if (!ext_player_installed() ||
+		    !serve_static_file(c, PLAYER_HTML_PATH, "text/html; charset=utf-8",
+				       "no-store", 4U * 1024U * 1024U, is_head))
+			send_http_error(c, 404, "Player page not installed. Install zte-iptv-epg-shanghai.\n");
+		return;
+	}
+
+	if (strcmp(path, "/mpegts.min.js") == 0) {
+		if (!ext_player_installed() ||
+		    !serve_static_file(c, MPEGTS_JS_PATH, "application/javascript; charset=utf-8",
+				       "public, max-age=86400", 4U * 1024U * 1024U, is_head))
+			send_http_error(c, 404, "mpegts.js not installed. Install zte-iptv-epg-shanghai.\n");
 		return;
 	}
 

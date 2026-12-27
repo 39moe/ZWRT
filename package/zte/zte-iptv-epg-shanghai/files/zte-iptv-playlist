@@ -1,0 +1,262 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Shanghai Telecom IPTV playlist fetcher supervisor for zte-iptv-msd
+# (optional zte-iptv-epg-shanghai extension package).
+# Uses a temporary B-plane macvlan + one-shot DHCP so EPG auth traffic goes
+# through the IPTV gateway without touching the set-top box.
+
+WORKDIR="/var/run/zte-iptv-msd"
+LOCK="$WORKDIR/playlist.lock"
+UCODE="/usr/libexec/zte-iptv-playlist.uc"
+BP_IF=""
+BP_PARENT=""
+BP_SCRIPT="/usr/libexec/zte-iptv-bplane.sh"
+BP_MAC="02:5a:54:45:85:01"
+
+umask 077
+
+uc_run() {
+	ucode "$UCODE" "$@"
+}
+
+resolve_br_interface() {
+	local target base sec name
+	target="$(uci -q get network.lan.device 2>/dev/null || true)"
+	[ -n "$target" ] || target="br-lan"
+	base="${target%%.*}"
+	if [ -d "/sys/class/net/$target/bridge" ]; then
+		printf '%s' "$target"
+		return 0
+	fi
+	sec="$(uci -q show network 2>/dev/null | awk -v target="$target" -v base="$base" '
+		function flush_sec() {
+			if (cur == "" || cur_type != "bridge")
+				return
+			if (cur_name == target && exact == "")
+				exact = cur
+			else if (base != target && cur_name == base && fallback == "")
+				fallback = cur
+		}
+		{
+			line = $0
+			eq = index(line, "=")
+			if (eq == 0 || substr(line, 1, 8) != "network.")
+				next
+			lhs = substr(line, 1, eq - 1)
+			val = substr(line, eq + 1)
+			rest = substr(lhs, 9)
+			dot = index(rest, ".")
+			if (dot == 0) {
+				flush_sec()
+				cur = (val == "device") ? rest : ""
+				cur_name = ""
+				cur_type = ""
+				next
+			}
+			opt_sec = substr(rest, 1, dot - 1)
+			opt = substr(rest, dot + 1)
+			if (cur != "" && opt_sec == cur) {
+				v = val
+				gsub(/^'\''|'\''$/, "", v)
+				gsub(/^"|"$/, "", v)
+				if (opt == "name")
+					cur_name = v
+				else if (opt == "type")
+					cur_type = v
+			}
+		}
+		END {
+			flush_sec()
+			if (exact != "")
+				print exact
+			else if (fallback != "")
+				print fallback
+		}
+	' 2>/dev/null || true)"
+	if [ -n "$sec" ]; then
+		name="$(uci -q get "network.${sec}.name" 2>/dev/null || true)"
+		if [ -n "$name" ] && [ -d "/sys/class/net/$name" ]; then
+			printf '%s' "$name"
+			return 0
+		fi
+	fi
+	if [ -d "/sys/class/net/$base/bridge" ]; then
+		printf '%s' "$base"
+		return 0
+	fi
+	return 1
+}
+
+# Resolve the hybrid B-plane CPU VLAN interface from UCI instead of hardcoding
+# the default VLAN bridge name: follow network.lan.device and the bridge section
+# fallback used by zte-iptv-ctl find_br_lan_section() (#634), then append
+# zte_iptv.main.vlan_id.
+resolve_bp_parent() {
+	local vid br target base
+	vid="$(uci -q get zte_iptv.main.vlan_id 2>/dev/null || true)"
+	case "$vid" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$vid" -ge 1 ] && [ "$vid" -le 4094 ] || return 1
+	vlan_id="$vid"
+	BP_IF="bp${vid}"
+	br="$(resolve_br_interface || true)"
+	if [ -n "$br" ] && [ -d "/sys/class/net/${br}.${vid}" ]; then
+		BP_PARENT="${br}.${vid}"
+		return 0
+	fi
+	target="$(uci -q get network.lan.device 2>/dev/null || true)"
+	if [ -n "$target" ]; then
+		base="${target%%.*}"
+		if [ -d "/sys/class/net/${base}.${vid}" ]; then
+			BP_PARENT="${base}.${vid}"
+			return 0
+		fi
+	fi
+	if [ -d "/sys/class/net/br-lan.${vid}" ]; then
+		BP_PARENT="br-lan.${vid}"
+		return 0
+	fi
+	return 1
+}
+
+cleanup_temp() {
+	rm -f "$WORKDIR/.playlist.http.body" "$WORKDIR/.playlist.cookies" \
+		"$WORKDIR/.playlist.aes.in" "$WORKDIR/playlist.m3u.tmp" \
+		"$WORKDIR/playlist.status.json.tmp" 2>/dev/null || true
+}
+
+cleanup_bplane() {
+	local vid
+	if [ -z "$BP_IF" ]; then
+		vid="$(uci -q get zte_iptv.main.vlan_id 2>/dev/null || true)"
+		case "$vid" in
+			''|*[!0-9]*) BP_IF="bp85" ;;
+			*) BP_IF="bp${vid}" ;;
+		esac
+	fi
+	ip link del dev "$BP_IF" 2>/dev/null || true
+	[ "$BP_IF" = "bp85" ] || ip link del dev bp85 2>/dev/null || true
+	return 0
+}
+
+cleanup_all() {
+	cleanup_bplane
+	cleanup_temp
+}
+
+fail_msg() {
+	uc_run set-error "$1" >/dev/null 2>&1 || true
+	logger -t zte-iptv-playlist -p daemon.warn "$1" 2>/dev/null || true
+	return 1
+}
+
+setup_bplane() {
+	if ! resolve_bp_parent || [ ! -d "/sys/class/net/$BP_PARENT" ]; then
+		fail_msg "未找到可用的 B 面混合口父接口（请确认 A+B 混合口与 MSD 已启用）"
+		return 1
+	fi
+	cleanup_bplane
+	if ! ip link add link "$BP_PARENT" name "$BP_IF" address "$BP_MAC" type macvlan mode bridge 2>/dev/null; then
+		fail_msg "无法创建 B 面 macvlan 接口 ${BP_IF}（父接口 ${BP_PARENT}）"
+		return 1
+	fi
+	ip link set dev "$BP_IF" up 2>/dev/null || true
+	if ! udhcpc -i "$BP_IF" -n -q -t 3 -T 2 -s "$BP_SCRIPT" >/dev/null 2>&1; then
+		cleanup_bplane
+		fail_msg "B 面 DHCP 失败（无法获取 30.150.x.x 地址）"
+		return 1
+	fi
+	if ! ip -4 -o addr show dev "$BP_IF" 2>/dev/null | grep -q 'inet '; then
+		cleanup_bplane
+		fail_msg "B 面 DHCP 未配置 IP"
+		return 1
+	fi
+	return 0
+}
+
+do_fetch() {
+	mkdir -p "$WORKDIR"
+	trap 'cleanup_all' EXIT INT TERM
+	if ! setup_bplane; then
+		cleanup_all
+		trap - EXIT INT TERM
+		return 1
+	fi
+	ucode "$UCODE" fetch
+	local rc=$?
+	cleanup_all
+	trap - EXIT INT TERM
+	return "$rc"
+}
+
+run_locked() {
+	(
+		flock 9 || exit 1
+		do_fetch
+	) 9>"$LOCK"
+}
+
+cmd_daemon() {
+	local next=0 interval=900 now rem enabled
+	mkdir -p "$WORKDIR"
+	while :; do
+		enabled="$(uci -q get zte_msd.main.playlist_enabled 2>/dev/null || echo 0)"
+		if [ "$enabled" != "1" ]; then
+			cleanup_bplane
+			sleep 30
+			continue
+		fi
+		interval="$(uci -q get zte_msd.main.playlist_interval 2>/dev/null || echo 900)"
+		case "$interval" in
+			''|*[!0-9]*) interval=900 ;;
+		esac
+		if [ "$interval" -gt 0 ] && [ "$interval" -lt 60 ]; then
+			interval=60
+		fi
+		# 0 means manual refresh only: the daemon never fetches on its own.
+		if [ "$interval" -le 0 ]; then
+			next=0
+			sleep 30
+			continue
+		fi
+		now="$(date +%s)"
+		[ "$next" -gt 0 ] || next="$now"
+		if [ "$now" -ge "$next" ]; then
+			if run_locked; then
+				next=$(( $(date +%s) + interval ))
+			else
+				next=$(( $(date +%s) + 60 ))
+			fi
+		fi
+		now="$(date +%s)"
+		rem=$((next - now))
+		[ "$rem" -gt 30 ] && rem=30
+		[ "$rem" -lt 5 ] && rem=5
+		sleep "$rem"
+	done
+}
+
+case "${1:-refresh}" in
+	refresh)
+		mkdir -p "$WORKDIR"
+		run_locked
+		;;
+	daemon)
+		cmd_daemon
+		;;
+	cleanup)
+		cleanup_all
+		rm -f "$LOCK" 2>/dev/null || true
+		;;
+	status)
+		uc_run status
+		;;
+	last-error)
+		uc_run last-error
+		;;
+	*)
+		echo "Usage: $0 {refresh|daemon|cleanup|status|last-error}" >&2
+		exit 2
+		;;
+esac
