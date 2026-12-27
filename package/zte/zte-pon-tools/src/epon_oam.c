@@ -2043,6 +2043,7 @@ void zte_oam_process_frame(struct zte_pond_ctx *ctx, const uint8_t *buf, size_t 
 				ctx->oam_remote_stable_ms = 0;
 				ctx->datapath_dirty = true;
 				ctx->datapath_due_ms = zte_mono_ms();
+				oam_update_olt_identity(ctx, peer_local);
 				snprintf(ctx->backend_state,
 					 sizeof(ctx->backend_state),
 					 "oam_discovery");
