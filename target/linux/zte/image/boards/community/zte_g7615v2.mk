@@ -26,6 +26,7 @@ define Device/zte_g7615v2
   KERNEL_SIZE := 16384k
   DEVICE_PACKAGES += \
 	kmod-zte-zx279201 \
+	kmod-leds-pwm \
 	kmod-mt7915e \
 	kmod-mt7916-firmware \
 	wpad-openssl \
