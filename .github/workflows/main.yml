@@ -227,9 +227,7 @@ jobs:
 
           # ========== 固定内置 ==========
           want miniupnpd
-          want luci-app-ttyd
           want luci-app-upnp
-          add_pkg luci-i18n-ttyd-zh-cn
           add_pkg luci-i18n-upnp-zh-cn
 
           # ========== 你要求默认加入的插件 ==========
