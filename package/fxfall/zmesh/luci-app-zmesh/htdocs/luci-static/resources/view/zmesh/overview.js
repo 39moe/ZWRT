@@ -5,6 +5,7 @@
 'require poll';
 'require ui';
 'require zmesh.api as api';
+'require zmesh.floorplan as floorplan';
 
 return view.extend({
 	busy: false,
@@ -725,6 +726,508 @@ return view.extend({
 		]);
 	},
 
+	openFloorplanPicker: function(container, data) {
+		var self = this;
+		var activeId = floorplan.getPlanId();
+		var templates = floorplan.listTemplates();
+		var custom = floorplan.getCustomPlan();
+		var statusEl = E('div', { 'class': 'zmesh-fp-upload-status' });
+		var fileInput = E('input', {
+			'type': 'file',
+			'accept': 'image/png,image/jpeg,image/webp,image/gif',
+			'class': 'zmesh-fp-file',
+			'style': 'display:none;'
+		});
+		var uploadBusy = false;
+
+		function applyPlan(id, clearPos) {
+			floorplan.setPlanId(id);
+			if (clearPos)
+				floorplan.clearDevicePositions(id);
+			floorplan.setLayoutMode('floorplan');
+			ui.hideModal();
+			self.mountContent(container, data);
+		}
+
+		var cards = templates.map(function(tpl) {
+			var active = (activeId === tpl.id);
+			return E('button', {
+				'type': 'button',
+				'class': 'zmesh-fp-card' + (active ? ' is-active' : ''),
+				'data-plan-id': tpl.id,
+				'aria-pressed': active ? 'true' : 'false',
+				'click': function() { applyPlan(tpl.id, false); }
+			}, [
+				E('div', { 'class': 'zmesh-fp-card-preview' }, [ floorplan.buildPreviewForId(tpl.id) ]),
+				E('div', { 'class': 'zmesh-fp-card-meta' }, [
+					E('div', { 'class': 'zmesh-fp-card-name' }, [ _(tpl.name) ]),
+					E('div', { 'class': 'zmesh-fp-card-sub' }, [ _(tpl.subtitle) ])
+				]),
+				E('div', { 'class': 'zmesh-fp-card-badge' }, [ Math.round(tpl.area) + ' m²' ])
+			]);
+		});
+
+		var uploadTile = E('button', {
+			'type': 'button',
+			'class': 'zmesh-fp-card zmesh-fp-upload-card',
+			'id': 'zmesh-fp-upload-btn',
+			'click': function() {
+				if (!uploadBusy)
+					fileInput.click();
+			}
+		}, [
+			E('div', { 'class': 'zmesh-fp-upload-plus' }, [ '+' ]),
+			E('div', { 'class': 'zmesh-fp-card-name' }, [ custom ? _('Replace Custom Image') : _('Upload Custom Floor Plan') ]),
+			E('div', { 'class': 'zmesh-fp-card-sub' }, [ _('PNG / JPEG / WebP · kept only in this browser') ])
+		]);
+
+		fileInput.addEventListener('change', function() {
+			var f = fileInput.files && fileInput.files[0];
+			if (!f || uploadBusy)
+				return;
+			uploadBusy = true;
+			statusEl.textContent = _('Processing image...');
+			statusEl.className = 'zmesh-fp-upload-status';
+			floorplan.importImageFile(f).then(function(res) {
+				floorplan.saveCustomPlan(res.dataUrl, res.name, res.width, res.height);
+				uploadBusy = false;
+				applyPlan('custom', false);
+			}).catch(function(err) {
+				uploadBusy = false;
+				statusEl.textContent = (err && err.message) ? err.message : _('Failed to import the selected image.');
+				statusEl.className = 'zmesh-fp-upload-status is-error';
+				fileInput.value = '';
+			});
+		});
+
+		var customCards = [];
+		if (custom) {
+			var activeCustom = (activeId === 'custom');
+			customCards.push(E('button', {
+				'type': 'button',
+				'class': 'zmesh-fp-card' + (activeCustom ? ' is-active' : ''),
+				'data-plan-id': 'custom',
+				'aria-pressed': activeCustom ? 'true' : 'false',
+				'click': function() { applyPlan('custom', false); }
+			}, [
+				E('div', { 'class': 'zmesh-fp-card-preview' }, [ floorplan.buildPreviewForId('custom') ]),
+				E('div', { 'class': 'zmesh-fp-card-meta' }, [
+					E('div', { 'class': 'zmesh-fp-card-name' }, [ custom.name ]),
+					E('div', { 'class': 'zmesh-fp-card-sub' }, [ _('Custom image · stored locally') ])
+				])
+			]));
+		}
+
+		var removeBtn = custom ? E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-remove-custom',
+			'click': function() {
+				floorplan.clearCustomPlan();
+				ui.hideModal();
+				self.mountContent(container, data);
+			}
+		}, _('Remove Custom Image')) : '';
+
+		var body = E('div', { 'class': 'zmesh-modal zmesh-fp-picker' }, [
+			E('div', { 'class': 'zmesh-fp-picker-head' }, [
+				E('div', { 'class': 'zmesh-fp-picker-title' }, _('Built-in Floor Plans')),
+				E('div', { 'class': 'zmesh-sub' }, _('Original templates drawn by ZMesh. Click a plan to apply it and place devices into rooms automatically; drag devices afterwards to fine-tune.'))
+			]),
+			E('div', { 'class': 'zmesh-fp-grid' }, cards),
+			E('div', { 'class': 'zmesh-fp-picker-head', 'style': 'margin-top:18px;' }, [
+				E('div', { 'class': 'zmesh-fp-picker-title' }, _('Custom Floor Plan')),
+				E('div', { 'class': 'zmesh-sub' }, _('Upload your own floor plan image. It is resized in this browser and kept only in this browser (never uploaded to the router). Please make sure you have the right to use the image.'))
+			]),
+			E('div', { 'class': 'zmesh-fp-grid zmesh-fp-grid-custom' }, [ uploadTile ].concat(customCards)),
+			fileInput,
+			statusEl,
+			E('div', { 'class': 'zmesh-fp-picker-foot' }, [
+				removeBtn,
+				E('button', { 'type': 'button', 'class': 'zmesh-btn', 'click': ui.hideModal }, _('Close'))
+			])
+		]);
+		ui.showModal([ _('Choose Floor Plan') ], [ body ], 'cbi-modal', 'zmesh-fp-picker-modal');
+	},
+
+	openFloorplanEditor: function(container, data) {
+		var self = this;
+		var planId = floorplan.getPlanId();
+		var draft = floorplan.getEditableRooms(planId);
+		var lastEditedId = draft.length ? draft[draft.length - 1].id : null;
+		var statusEl = E('div', { 'class': 'zmesh-fp-editor-status' });
+		var stage = E('div', { 'class': 'zmesh-fp-editor-stage' });
+		var listEl = E('div', { 'class': 'zmesh-fp-room-list' });
+		var totalEl = E('div', { 'class': 'zmesh-fp-editor-total' });
+		var planName = floorplan.getActivePlan().name;
+		var rowRefs = {};
+		var dragState = null;
+
+		function fmt(v) {
+			var n = Math.round(Number(v) * 100) / 100;
+			return isFinite(n) ? String(n) : '';
+		}
+		function findRoom(id) {
+			for (var i = 0; i < draft.length; i++) {
+				if (draft[i].id === id)
+					return draft[i];
+			}
+			return null;
+		}
+		function totalArea() {
+			return draft.reduce(function(s, r) { return s + Number(r.mw) * Number(r.mh); }, 0);
+		}
+		function refreshPreview() {
+			var dragging = !!(dragState && dragState.active);
+			var svg = floorplan.buildEditorPreviewSvg(draft, planId, {
+				skipResolve: dragging,
+				transform: dragging ? dragState.tr : null
+			});
+			dom.content(stage, svg);
+			if (!dragging) {
+				floorplan.attachEditorRoomDrag(svg, {
+					onStart: function(rid) {
+						var rm = findRoom(rid);
+						if (!rm)
+							return;
+						dragState = {
+							active: true,
+							rid: rid,
+							tr: floorplan.editableLayoutTransformForRooms(draft, planId),
+							startMx: rm.mx,
+							startMy: rm.my,
+							moved: false
+						};
+					},
+					onMove: function(rid, dxSvg, dySvg) {
+						if (!dragState || dragState.rid !== rid)
+							return;
+						dragState.moved = true;
+						var scale = Math.max(1, dragState.tr.scale);
+						var nmx = Math.round((dragState.startMx + dxSvg / scale) * 100) / 100;
+						var nmy = Math.round((dragState.startMy + dySvg / scale) * 100) / 100;
+						draft = draft.map(function(r) {
+							if (r.id !== rid)
+								return r;
+							var c = Object.assign({}, r);
+							c.mx = nmx;
+							c.my = nmy;
+							return c;
+						});
+						clearStatus();
+						refreshPreview();
+					},
+					onEnd: function(rid, moved) {
+						if (dragState && dragState.moved) {
+							draft = floorplan.resolveDraftRooms(draft, rid);
+							lastEditedId = rid;
+							setStatus(_('Room moved. Save to apply.'), false);
+						}
+						dragState = null;
+						refreshPreview();
+					}
+				});
+			}
+			totalEl.textContent = (_('Rooms:') + ' ') + draft.length + ' · ' + _('Total area:') + ' ' + fmt(totalArea()) + ' m²';
+		}
+		function clearStatus() {
+			statusEl.textContent = '';
+			statusEl.className = 'zmesh-fp-editor-status';
+		}
+		function setStatus(msg, isErr) {
+			statusEl.textContent = msg;
+			statusEl.className = 'zmesh-fp-editor-status' + (isErr ? ' is-error' : '');
+		}
+		function syncRow(rm) {
+			var refs = rowRefs[rm.id];
+			if (!refs)
+				return;
+			refs.w.value = fmt(rm.mw);
+			refs.h.value = fmt(rm.mh);
+			refs.a.value = fmt(rm.mw * rm.mh);
+		}
+
+		function buildList() {
+			rowRefs = {};
+			listEl.textContent = '';
+			draft.forEach(function(rm, idx) {
+				var nameInput = E('input', {
+					'type': 'text', 'class': 'zmesh-input zmesh-input-sm zmesh-fp-r-name',
+					'maxlength': '40', 'value': floorplan.roomDisplayName(rm), 'placeholder': _('Room name'),
+					'aria-label': _('Room name')
+				});
+				var wInput = E('input', {
+					'type': 'number', 'class': 'zmesh-input zmesh-input-sm zmesh-fp-r-w',
+					'min': '0.8', 'max': '40', 'step': '0.1', 'value': fmt(rm.mw),
+					'aria-label': _('Width (m)')
+				});
+				var hInput = E('input', {
+					'type': 'number', 'class': 'zmesh-input zmesh-input-sm zmesh-fp-r-h',
+					'min': '0.8', 'max': '40', 'step': '0.1', 'value': fmt(rm.mh),
+					'aria-label': _('Length (m)')
+				});
+				var aInput = E('input', {
+					'type': 'number', 'class': 'zmesh-input zmesh-input-sm zmesh-fp-r-a',
+					'min': '0.64', 'max': '1600', 'step': '0.1', 'value': fmt(rm.mw * rm.mh),
+					'aria-label': _('Area (m²)')
+				});
+				var rid = rm.id;
+				rowRefs[rid] = { w: wInput, h: hInput, a: aInput, name: nameInput };
+
+				nameInput.addEventListener('input', function() {
+					draft = floorplan.applyRoomChange(draft, rid, { name: nameInput.value }, planId);
+					lastEditedId = rid;
+					clearStatus();
+					refreshPreview();
+				});
+				function applyDim(key, input) {
+					var v = parseFloat(input.value);
+					if (!isFinite(v) || v <= 0)
+						return;
+					var patch = {};
+					patch[key] = v;
+					draft = floorplan.applyRoomChange(draft, rid, patch, planId);
+					lastEditedId = rid;
+					var cur = findRoom(rid);
+					if (cur)
+						syncRow(cur);
+					clearStatus();
+					refreshPreview();
+				}
+				wInput.addEventListener('input', function() { applyDim('mw', wInput); });
+				hInput.addEventListener('input', function() { applyDim('mh', hInput); });
+				aInput.addEventListener('input', function() {
+					var v = parseFloat(aInput.value);
+					if (!isFinite(v) || v <= 0)
+						return;
+					draft = floorplan.applyRoomChange(draft, rid, { area: v }, planId);
+					lastEditedId = rid;
+					var cur = findRoom(rid);
+					if (cur)
+						syncRow(cur);
+					clearStatus();
+					refreshPreview();
+				});
+				function normalizeInput(input, field) {
+					var cur = findRoom(rid);
+					if (!cur)
+						return;
+					if (field === 'name')
+						input.value = floorplan.roomDisplayName(cur);
+					else if (field === 'w')
+						input.value = fmt(cur.mw);
+					else if (field === 'h')
+						input.value = fmt(cur.mh);
+					else
+						input.value = fmt(cur.mw * cur.mh);
+				}
+				nameInput.addEventListener('blur', function() { normalizeInput(nameInput, 'name'); });
+				wInput.addEventListener('blur', function() { normalizeInput(wInput, 'w'); });
+				hInput.addEventListener('blur', function() { normalizeInput(hInput, 'h'); });
+				aInput.addEventListener('blur', function() { normalizeInput(aInput, 'a'); });
+
+				var delBtn = E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-r-del',
+					'disabled': draft.length <= 1 ? 'disabled' : null,
+					'title': _('Delete room'),
+					'aria-label': _('Delete room'),
+					'click': function() {
+						if (draft.length <= 1) {
+							setStatus(_('At least one room must remain.'), true);
+							return;
+						}
+						draft = draft.filter(function(r) { return r.id !== rid; });
+						if (lastEditedId === rid)
+							lastEditedId = draft.length ? draft[0].id : null;
+						clearStatus();
+						buildList();
+						refreshPreview();
+					}
+				}, _('Delete'));
+
+				listEl.appendChild(E('div', { 'class': 'zmesh-fp-room-row', 'data-room-id': rid }, [
+					E('div', { 'class': 'zmesh-fp-row-head' }, [
+						E('span', { 'class': 'zmesh-fp-row-idx' }, String(idx + 1)),
+						nameInput,
+						delBtn
+					]),
+					E('div', { 'class': 'zmesh-fp-row-dims' }, [
+						E('label', { 'class': 'zmesh-fp-field' }, [
+							E('span', {}, _('Width (m)')),
+							wInput
+						]),
+						E('label', { 'class': 'zmesh-fp-field' }, [
+							E('span', {}, _('Length (m)')),
+							hInput
+						]),
+						E('label', { 'class': 'zmesh-fp-field' }, [
+							E('span', {}, _('Area (m²)')),
+							aInput
+						])
+					])
+				]));
+			});
+		}
+
+		function addRoom() {
+			draft = floorplan.addDraftRoom(draft, planId);
+			var added = draft[draft.length - 1];
+			lastEditedId = added.id;
+			setStatus(_('Room added. Edit its name and dimensions, then save.'), false);
+			buildList();
+			refreshPreview();
+			var refs = rowRefs[added.id];
+			if (refs && refs.name) {
+				try {
+					refs.name.focus();
+					refs.name.select();
+				} catch (e) {}
+			}
+		}
+
+		function autoArrange() {
+			draft = floorplan.autoArrangeDraftRooms(draft, planId);
+			setStatus(_('Rooms arranged automatically. Save to apply.'), false);
+			refreshPreview();
+		}
+
+		function save() {
+			if (!draft.length) {
+				setStatus(_('At least one room must remain.'), true);
+				return;
+			}
+			try {
+				var res = floorplan.saveEditableRooms(planId, draft, lastEditedId);
+				if (res && res.ok === false) {
+					setStatus(res.error || _('Failed to save floor plan changes.'), true);
+					return;
+				}
+			} catch (err) {
+				setStatus((err && err.message) ? err.message : _('Failed to save floor plan changes.'), true);
+				return;
+			}
+			ui.hideModal();
+			self.mountContent(container, data);
+			ui.addTimeLimitedNotification(null, E('p', {}, _('Floor plan rooms saved')), 3000, 'notice');
+		}
+
+		var addBtn = E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-add-btn',
+			'click': addRoom
+		}, _('Add Room'));
+		var arrangeBtn = E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-arrange-btn',
+			'click': autoArrange
+		}, _('Auto Arrange'));
+		var resetBtn = (planId !== 'custom' && floorplan.hasPlanEdits(planId)) ? E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-reset-btn',
+			'click': function() {
+				floorplan.resetPlanEdits(planId);
+				ui.hideModal();
+				self.mountContent(container, data);
+				ui.addTimeLimitedNotification(null, E('p', {}, _('Floor plan restored to its default layout')), 3000, 'notice');
+			}
+		}, _('Restore Default Layout')) : '';
+		var cancelBtn = E('button', { 'type': 'button', 'class': 'zmesh-btn', 'click': ui.hideModal }, _('Cancel'));
+		var saveBtn = E('button', { 'type': 'button', 'class': 'zmesh-btn zmesh-btn-primary zmesh-fp-save-btn', 'click': save }, _('Save'));
+
+		var body = E('div', { 'class': 'zmesh-modal zmesh-fp-editor' }, [
+			E('div', { 'class': 'zmesh-fp-editor-grid' }, [
+				E('div', { 'class': 'zmesh-fp-editor-left' }, [
+					E('div', { 'class': 'zmesh-fp-editor-planname' }, planName),
+					stage,
+					totalEl,
+					E('div', { 'class': 'zmesh-fp-editor-note' }, _('Drag a room in the preview to reposition it; network devices stay in place. Changing width/length or area updates the room shape in real time; other rooms move aside automatically and the whole plan is rescaled to fit. Custom room names are saved and displayed as typed.'))
+				]),
+				E('div', { 'class': 'zmesh-fp-editor-right' }, [
+					E('div', { 'class': 'zmesh-fp-editor-tools' }, [ addBtn, arrangeBtn ]),
+					listEl,
+					statusEl
+				])
+			]),
+			E('div', { 'class': 'zmesh-fp-editor-foot' }, [
+				E('div', { 'class': 'zmesh-fp-editor-foot-left' }, [ resetBtn ]),
+				E('div', { 'class': 'zmesh-fp-editor-foot-right' }, [ cancelBtn, saveBtn ])
+			])
+		]);
+		buildList();
+		refreshPreview();
+		ui.showModal([ _('Edit Floor Plan Rooms') ], [ body ], 'cbi-modal', 'zmesh-fp-editor-modal');
+	},
+
+	addFloorplanRoom: function(container, data, nx, ny, openEditor) {
+		var self = this;
+		var planId = floorplan.getPlanId();
+		try {
+			var res = floorplan.addRoomAtPosition(planId, nx, ny);
+			if (res && res.ok === false)
+				throw new Error(_('Failed to save floor plan changes.'));
+			ui.hideModal();
+			self.mountContent(container, data);
+			ui.addTimeLimitedNotification(null, E('p', {}, _('Room added. Drag it to reposition or edit its name and dimensions.')), 3000, 'notice');
+			if (openEditor)
+				self.openFloorplanEditor(container, data);
+		} catch (err) {
+			ui.addTimeLimitedNotification(null, E('p', {}, (err && err.message) ? err.message : _('Failed to save floor plan changes.')), 4000, 'danger');
+		}
+	},
+
+	openRoomActionModal: function(container, data, roomId, nx, ny) {
+		var self = this;
+		var planId = floorplan.getPlanId();
+		var rooms = floorplan.getEditableRooms(planId);
+		var rm = null;
+		for (var i = 0; i < rooms.length; i++) {
+			if (rooms[i].id === roomId) {
+				rm = rooms[i];
+				break;
+			}
+		}
+		var title = rm ? (floorplan.roomDisplayName(rm) || _('Room')) : _('Room Actions');
+		function refresh() {
+			ui.hideModal();
+			self.mountContent(container, data);
+		}
+		var body = E('div', { 'class': 'zmesh-room-actions' }, [
+			E('div', { 'class': 'zmesh-sub' }, _('Drag a room to move it; network devices stay in place.')),
+			E('div', { 'class': 'zmesh-room-actions-btns' }, [
+				rm ? E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-primary',
+					'click': function() {
+						ui.hideModal();
+						self.openFloorplanEditor(container, data);
+					}
+				}, _('Edit Room')) : '',
+				E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn' + (rm ? '' : ' zmesh-btn-primary'),
+					'click': function() { self.addFloorplanRoom(container, data, nx, ny, true); }
+				}, rm ? _('Add Room Here') : _('Add Room')),
+				(rm && rooms.length > 1) ? E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-danger',
+					'click': function() {
+						try {
+							var res = floorplan.removeEditableRoom(planId, roomId);
+							if (res && res.ok === false)
+								throw new Error(_('At least one room must remain.'));
+							refresh();
+							ui.addTimeLimitedNotification(null, E('p', {}, _('Room removed')), 3000, 'notice');
+						} catch (err) {
+							ui.addTimeLimitedNotification(null, E('p', {}, (err && err.message) ? err.message : _('Failed to save floor plan changes.')), 4000, 'danger');
+						}
+					}
+				}, _('Delete Room')) : '',
+				E('button', { 'type': 'button', 'class': 'zmesh-btn', 'click': ui.hideModal }, _('Cancel'))
+			])
+		]);
+		ui.showModal([ title ], [ body ], 'cbi-modal', 'zmesh-room-actions-modal');
+	},
+
 	renderContent: function(data, container) {
 		var self = this;
 		var d = data || {};
@@ -925,8 +1428,117 @@ return view.extend({
 			]),
 
 			isEnabled ? (function() {
-				var topoSvg = api.renderMeshTopologySvg(nodes, function(n) { self.showNodeDetailModal(n, container, nodes); });
-				var topoWrap = E('div', { 'class': 'zmesh-topo-wrap' }, [ topoSvg ]);
+				var topoStyle = api.getTopoStyle();
+				var layoutMode = floorplan.getLayoutMode();
+				var isFloorplan = (layoutMode === 'floorplan');
+				var activePlan = floorplan.getActivePlan();
+				var topoSvg = api.renderMeshTopologySvg(nodes, function(n) { self.showNodeDetailModal(n, container, nodes); }, {
+					style: topoStyle, layout: layoutMode, plan: activePlan,
+					onRoomMoved: function(roomId, dxPx, dyPx) {
+						try {
+							var res = floorplan.translateEditableRoom(activePlan.id, roomId, dxPx, dyPx);
+							if (res && res.ok === false)
+								throw new Error(_('Failed to save floor plan changes.'));
+							self.mountContent(container, d);
+						} catch (err) {
+							ui.addTimeLimitedNotification(null, E('p', {}, (err && err.message) ? err.message : _('Failed to save floor plan changes.')), 4000, 'danger');
+							self.mountContent(container, d);
+						}
+					},
+					onRoomAction: function(roomId, nx, ny) {
+						self.openRoomActionModal(container, d, roomId, nx, ny);
+					}
+				});
+				var topoWrap = E('div', { 'class': 'zmesh-topo-wrap' + (topoStyle === 'modern' ? ' zmesh-topo-modern-wrap' : '') + (isFloorplan ? ' zmesh-fp-wrap' : '') }, [ topoSvg ]);
+				var layoutSwitch = E('div', { 'class': 'zmesh-style-switch zmesh-layout-switch', 'role': 'group', 'aria-label': _('Layout Mode') }, [
+					E('button', {
+						'type': 'button',
+						'class': 'zmesh-style-btn zmesh-layout-btn' + (!isFloorplan ? ' is-active' : ''),
+						'data-layout': 'topology',
+						'aria-pressed': !isFloorplan ? 'true' : 'false',
+						'click': function() {
+							if (floorplan.getLayoutMode() === 'topology')
+								return;
+							floorplan.setLayoutMode('topology');
+							self.topoExpanded = false;
+							self.topoCustomHeight = '';
+							self.mountContent(container, d);
+						}
+					}, _('Topology')),
+					E('button', {
+						'type': 'button',
+						'class': 'zmesh-style-btn zmesh-layout-btn' + (isFloorplan ? ' is-active' : ''),
+						'data-layout': 'floorplan',
+						'aria-pressed': isFloorplan ? 'true' : 'false',
+						'click': function() {
+							if (floorplan.getLayoutMode() === 'floorplan')
+								return;
+							floorplan.setLayoutMode('floorplan');
+							self.topoExpanded = false;
+							self.topoCustomHeight = '';
+							self.mountContent(container, d);
+						}
+					}, _('Floor Plan'))
+				]);
+				var topoStyleSwitch = E('div', { 'class': 'zmesh-style-switch', 'role': 'group', 'aria-label': _('Topology Style') }, [
+					E('button', {
+						'type': 'button',
+						'class': 'zmesh-style-btn' + (topoStyle === 'classic' ? ' is-active' : ''),
+						'aria-pressed': topoStyle === 'classic' ? 'true' : 'false',
+						'click': function() {
+							if (api.getTopoStyle() === 'classic')
+								return;
+							api.setTopoStyle('classic');
+							self.mountContent(container, d);
+						}
+					}, _('Classic')),
+					E('button', {
+						'type': 'button',
+						'class': 'zmesh-style-btn' + (topoStyle === 'modern' ? ' is-active' : ''),
+						'aria-pressed': topoStyle === 'modern' ? 'true' : 'false',
+						'click': function() {
+							if (api.getTopoStyle() === 'modern')
+								return;
+							api.setTopoStyle('modern');
+							self.mountContent(container, d);
+						}
+					}, _('Modern'))
+				]);
+				var planBtn = isFloorplan ? E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-plan-btn',
+					'title': _('Choose a built-in floor plan or upload a custom image'),
+					'click': function() { self.openFloorplanPicker(container, d); }
+				}, [ _('Floor Plan:') + ' ' + activePlan.name ]) : '';
+				var topoEditBtn = isFloorplan ? E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-edit-btn',
+					'title': _('Edit room names, areas and dimensions, or add rooms'),
+					'click': function() { self.openFloorplanEditor(container, d); }
+				}, _('Edit Rooms')) : '';
+				var topoAddRoomBtn = isFloorplan ? E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-add-room-btn',
+					'title': _('Add a room to this floor plan without moving network devices'),
+					'click': function() { self.addFloorplanRoom(container, d, 0.5, 0.5, false); }
+				}, _('Add Room')) : '';
+				var topoResetBtn = isFloorplan ? E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-topo-reset zmesh-fp-auto-btn',
+					'title': _('Place all devices automatically into rooms of the selected floor plan'),
+					'click': function() {
+						floorplan.clearDevicePositions(activePlan.id);
+						self.mountContent(container, d);
+					}
+				}, _('Auto Arrange')) : E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-topo-reset',
+					'title': _('Restore the default automatically arranged layout'),
+					'click': function() {
+						api.clearTopoPositions(api.getTopoStyle());
+						self.mountContent(container, d);
+					}
+				}, _('Reset Layout'));
 				var topoToggleBtn = E('button', {
 					'type': 'button',
 					'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-topo-toggle',
@@ -941,23 +1553,51 @@ return view.extend({
 						self.syncTopoWrapUi(topoWrap, topoSvg, topoToggleBtn, topoWrap.clientWidth || (container ? container.clientWidth : 0));
 					}
 				}, _('Expand View'));
+				var legendItems = [
+					[ 'is-root', _('Controller') ],
+					[ 'is-online', _('Online node') ],
+					[ 'is-offline', _('Offline node') ],
+					[ 'is-client', _('Client') ]
+				].map(function(it) {
+					return E('span', { 'class': 'zmesh-topo-legend-item' }, [
+						E('span', { 'class': 'zmesh-legend-dot ' + it[0] }),
+						E('span', {}, [ it[1] ])
+					]);
+				});
+				var topoSub = isFloorplan ?
+					_('Drag devices into rooms, or drag a room to rearrange the layout; rooms and devices move independently. Long-press a room for room actions. Positions are saved per floor plan in this browser.') :
+					_('Shows each node link type and rate; click any node to inspect ports, LEDs, and connected clients. Drag any node to rearrange; links follow automatically.');
 				self.syncTopoWrapUi(topoWrap, topoSvg, topoToggleBtn, container ? container.clientWidth : 0);
-				return E('div', { 'class': 'zmesh-card' }, [
-					E('div', { 'class': 'zmesh-head' }, [
+				return E('div', { 'class': 'zmesh-card zmesh-topo-card' + (isFloorplan ? ' zmesh-fp-card-mode' : '') }, [
+					E('div', { 'class': 'zmesh-head zmesh-topo-head' }, [
 						E('div', {}, [
 							E('h3', { 'class': 'zmesh-title' }, _('Network Topology')),
-							E('div', { 'class': 'zmesh-sub' }, _('Shows each node link type and rate; click any node to inspect ports, LEDs, and connected clients'))
+							E('div', { 'class': 'zmesh-sub' }, topoSub)
 						]),
-						E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;' }, [
+						E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end;' }, [
 							d.l2_ready ? api.pill('accent', _('IEEE 1905.1 Ready')) : '',
 							d.lldp_ready ? api.pill('cyan', _('LLDP Neighbor Discovery')) : '',
 							topoToggleBtn
 						])
 					]),
+					E('div', { 'class': 'zmesh-topo-toolbar' }, [
+						E('div', { 'class': 'zmesh-topo-tools' }, [
+							layoutSwitch,
+							topoStyleSwitch,
+							planBtn,
+							topoEditBtn,
+							topoAddRoomBtn,
+							topoResetBtn
+						]),
+						E('div', { 'class': 'zmesh-topo-legend' }, legendItems.concat([
+							E('span', { 'class': 'zmesh-topo-legend-hint' },
+								isFloorplan ? _('Drag a device or an empty room area; long-press a room to edit, add or remove rooms.') :
+								_('Hover a node to highlight its links; drag to adjust the layout.'))
+						]))
+					]),
 					topoWrap
 				]);
 			})() : '',
-
 			isEnabled ? self.renderRoamingEngineCard(d, container) : '',
 			isEnabled ? self.renderGlobalClientsCard(d, container) : '',
 
@@ -1025,12 +1665,12 @@ return view.extend({
 	},
 
 	refresh: function(container) {
-		if (this.busy || (Date.now() - this.topoLastResizeAt) < 1200)
+		if (this.busy || api.isTopoDragging() || (Date.now() - this.topoLastResizeAt) < 1200)
 			return Promise.resolve();
 		var self = this;
 		var seq = ++this.refreshSeq;
 		return api.getDashboard().then(function(d) {
-			if (seq === self.refreshSeq && !self.busy && (Date.now() - self.topoLastResizeAt) >= 1200)
+			if (seq === self.refreshSeq && !self.busy && !api.isTopoDragging() && (Date.now() - self.topoLastResizeAt) >= 1200)
 				self.mountContent(container, d);
 		});
 	},

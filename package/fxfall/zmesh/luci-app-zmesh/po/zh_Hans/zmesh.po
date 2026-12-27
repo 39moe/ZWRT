@@ -1813,9 +1813,6 @@ msgstr "源 BSSID"
 msgid "Target BSSID"
 msgstr "目标 BSSID"
 
-msgid "Signal"
-msgstr "信号"
-
 msgid "No recent roaming or BTM steering events recorded yet."
 msgstr "暂无近期漫游迁移或 802.11v 引导记录。"
 
@@ -2079,3 +2076,333 @@ msgstr "名单为空"
 
 msgid "Wi-Fi 7 MLO networks on this unit do not use the list: a blocked client can still connect there"
 msgstr "本机的 Wi-Fi 7 MLO 网络不使用名单：被拦截的终端仍能连上它"
+
+msgid "Topology Style"
+msgstr "拓扑风格"
+
+msgid "Classic"
+msgstr "经典"
+
+msgid "Modern"
+msgstr "现代"
+
+msgid "Reset Layout"
+msgstr "重置布局"
+
+msgid "Restore the default automatically arranged layout"
+msgstr "恢复默认自动排列布局"
+
+msgid "Shows each node link type and rate; click any node to inspect ports, LEDs, and connected clients. Drag any node to rearrange; links follow automatically."
+msgstr "展示各节点链路类型与速率；点击任意节点查看端口、指示灯与终端。拖动节点可自由调整布局，连线自动跟随。"
+
+msgid "The selected file is not a supported image."
+msgstr "所选文件不是受支持的图片格式。"
+
+msgid "Could not save the floor plan: browser storage is full. Try a smaller image."
+msgstr "无法保存户型图：浏览器存储空间已满，请尝试使用更小的图片。"
+
+msgid "Unable to read the selected image."
+msgstr "无法读取所选图片。"
+
+msgid "Unable to decode the selected image."
+msgstr "无法解码所选图片。"
+
+msgid "No image file selected."
+msgstr "未选择图片文件。"
+
+msgid "Please choose an image file (PNG, JPEG or WebP)."
+msgstr "请选择图片文件（PNG、JPEG 或 WebP）。"
+
+msgid "Image is too large (max 15 MB)."
+msgstr "图片过大（最大 15 MB）。"
+
+msgid "The selected image has no usable dimensions."
+msgstr "所选图片尺寸无效。"
+
+msgid "Canvas rendering is not available in this browser."
+msgstr "当前浏览器不支持 Canvas 渲染。"
+
+msgid "Image is still too large after compression. Please use a simpler or smaller floor plan image."
+msgstr "压缩后图片仍然过大，请使用更简单或更小的户型图。"
+
+msgid "Custom Floor Plan"
+msgstr "自定义户型图"
+
+msgid "Studio"
+msgstr "开间"
+
+msgid "Open-plan · 1 room"
+msgstr "开放式单间"
+
+msgid "1-Bedroom"
+msgstr "一室一厅"
+
+msgid "1 bedroom · 1 living room"
+msgstr "一室一厅"
+
+msgid "2-Bedroom"
+msgstr "两室一厅"
+
+msgid "2 bedrooms · 1 living room"
+msgstr "两室一厅"
+
+msgid "3-Bedroom"
+msgstr "三室两厅"
+
+msgid "3 bedrooms · 2 halls"
+msgstr "三室两厅"
+
+msgid "4-Bedroom"
+msgstr "四室两厅"
+
+msgid "4 bedrooms · 2 halls · 2 baths"
+msgstr "四室两厅两卫"
+
+msgid "Duplex"
+msgstr "复式双层"
+
+msgid "Two floors · living + 3 rooms"
+msgstr "复式两层 · 客餐厅 + 三房"
+
+msgid "Living & Sleeping"
+msgstr "起居/睡眠区"
+
+msgid "Kitchen"
+msgstr "厨房"
+
+msgid "Bathroom"
+msgstr "卫生间"
+
+msgid "Balcony"
+msgstr "阳台"
+
+msgid "Entry"
+msgstr "玄关"
+
+msgid "Living Room"
+msgstr "客厅"
+
+msgid "Bedroom"
+msgstr "卧室"
+
+msgid "Master Bedroom"
+msgstr "主卧"
+
+msgid "Second Bedroom"
+msgstr "次卧"
+
+msgid "Dining"
+msgstr "餐厅"
+
+msgid "Kids Room"
+msgstr "儿童房"
+
+msgid "Guest Bedroom"
+msgstr "客房"
+
+msgid "Shared Bath"
+msgstr "公卫"
+
+msgid "Hallway"
+msgstr "过道"
+
+msgid "Master Bath"
+msgstr "主卫"
+
+msgid "Floor 1"
+msgstr "一层"
+
+msgid "Floor 2"
+msgstr "二层"
+
+msgid "Guest Bath"
+msgstr "客卫"
+
+msgid "Stairs & Entry"
+msgstr "楼梯/玄关"
+
+msgid "Study"
+msgstr "书房"
+
+msgid "Terrace"
+msgstr "露台"
+
+msgid "Needs pairing"
+msgstr "待配网"
+
+msgid "Online node"
+msgstr "在线节点"
+
+msgid "Offline node"
+msgstr "离线节点"
+
+msgid "Choose Floor Plan"
+msgstr "选择户型图"
+
+msgid "Built-in Floor Plans"
+msgstr "内置户型图"
+
+msgid "Original templates drawn by ZMesh. Click a plan to apply it and place devices into rooms automatically; drag devices afterwards to fine-tune."
+msgstr "由 ZMesh 原创绘制的户型模板。点击即可一键应用并自动将设备放入各房间，之后可拖动微调。"
+
+msgid "Upload your own floor plan image. It is resized in this browser and kept only in this browser (never uploaded to the router). Please make sure you have the right to use the image."
+msgstr "上传您自己的户型图。图片仅在当前浏览器内压缩并保存（不会上传到路由器），请确保您有权使用该图片。"
+
+msgid "Replace Custom Image"
+msgstr "更换自定义图片"
+
+msgid "Upload Custom Floor Plan"
+msgstr "上传自定义户型图"
+
+msgid "PNG / JPEG / WebP · kept only in this browser"
+msgstr "支持 PNG / JPEG / WebP · 仅保存在本机浏览器"
+
+msgid "Processing image..."
+msgstr "正在处理图片..."
+
+msgid "Failed to import the selected image."
+msgstr "导入所选图片失败。"
+
+msgid "Custom image · stored locally"
+msgstr "自定义图片 · 仅保存在本机"
+
+msgid "Remove Custom Image"
+msgstr "移除自定义图片"
+
+msgid "Layout Mode"
+msgstr "布局模式"
+
+msgid "Topology"
+msgstr "拓扑图"
+
+msgid "Floor Plan"
+msgstr "户型图"
+
+msgid "Floor Plan:"
+msgstr "户型图："
+
+msgid "Auto Arrange"
+msgstr "自动布置"
+
+msgid "Place all devices automatically into rooms of the selected floor plan"
+msgstr "按房间自动放置全部设备"
+
+msgid "Choose a built-in floor plan or upload a custom image"
+msgstr "选择内置户型图或上传自定义图片"
+
+msgid "Drag devices onto rooms or any position; links, client positions and room labels adjust automatically. Positions are saved per floor plan in this browser."
+msgstr "可将设备拖入任意房间或位置；连线、终端位置与房间标签会自动调整。位置按户型图保存在本机浏览器。"
+
+msgid "Drag a device into a room to update its location; clients follow their AP unless moved individually."
+msgstr "拖动设备到房间即可更新位置；终端默认跟随所属 AP，单独拖动后会固定。"
+
+msgid "Hover a node to highlight its links; drag to adjust the layout."
+msgstr "悬停节点可高亮相关连线；拖动可调整布局。"
+
+msgid "Edit Rooms"
+msgstr "编辑房间"
+
+msgid "Edit room names, areas and dimensions, or add rooms"
+msgstr "修改房间名称、面积与尺寸，或新增房间"
+
+msgid "Edit Floor Plan Rooms"
+msgstr "编辑户型房间"
+
+msgid "Room name"
+msgstr "房间名称"
+
+msgid "Width (m)"
+msgstr "宽 (m)"
+
+msgid "Length (m)"
+msgstr "长 (m)"
+
+msgid "Area (m²)"
+msgstr "面积 (m²)"
+
+msgid "Delete room"
+msgstr "删除房间"
+
+msgid "At least one room must remain."
+msgstr "至少需要保留一个房间。"
+
+msgid "Room added. Edit its name and dimensions, then save."
+msgstr "已新增房间。请修改名称与尺寸后保存。"
+
+msgid "Rooms arranged automatically. Save to apply."
+msgstr "已自动排布房间，保存后生效。"
+
+msgid "Failed to save floor plan changes."
+msgstr "保存户型修改失败。"
+
+msgid "Floor plan rooms saved"
+msgstr "户型房间已保存"
+
+msgid "Restore Default Layout"
+msgstr "恢复默认户型"
+
+msgid "Floor plan restored to its default layout"
+msgstr "已恢复默认户型布局"
+
+msgid "Rooms:"
+msgstr "房间数："
+
+msgid "Total area:"
+msgstr "总面积："
+
+msgid "Drag a room in the preview to reposition it; network devices stay in place. Changing width/length or area updates the room shape in real time; other rooms move aside automatically and the whole plan is rescaled to fit. Custom room names are saved and displayed as typed."
+msgstr "在预览中拖动房间即可调整位置，网络设备保持原位不受影响；修改宽/长或面积时房间图形实时更新，其他房间会自动避让，整体户型自适应缩放；自定义房间名称会按输入内容保存并显示。"
+
+msgid "Room moved. Save to apply."
+msgstr "房间已移动，保存后生效。"
+
+msgid "Room"
+msgstr "房间"
+
+msgid "New Room"
+msgstr "新房间"
+
+msgid "Unable to save floor plan edits: browser storage is full."
+msgstr "无法保存户型修改：浏览器存储空间已满。"
+
+msgid "ubus Unreachable"
+msgstr "ubus 无法连接"
+
+msgid "Add Room"
+msgstr "新增房间"
+
+msgid "Add Room Here"
+msgstr "在此新增房间"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Delete Room"
+msgstr "删除房间"
+
+msgid "Edit Room"
+msgstr "编辑房间"
+
+msgid "Room Actions"
+msgstr "房间操作"
+
+msgid "Room added. Drag it to reposition or edit its name and dimensions."
+msgstr "已新增房间。可拖动调整位置，或编辑名称与尺寸。"
+
+msgid "Room removed"
+msgstr "已删除房间"
+
+msgid "Add a room to this floor plan without moving network devices"
+msgstr "在当前户型中新增房间，不影响网络设备位置"
+
+msgid "Drag a room to move it; network devices stay in place."
+msgstr "拖动房间可调整位置；网络设备保持原位不受影响。"
+
+msgid "Drag a device or an empty room area; long-press a room to edit, add or remove rooms."
+msgstr "拖动设备或房间空白处；长按房间可编辑、新增或删除房间。"
+
+msgid "Drag devices into rooms, or drag a room to rearrange the layout; rooms and devices move independently. Long-press a room for room actions. Positions are saved per floor plan in this browser."
+msgstr "可将设备拖入房间，也可拖动房间调整布局；房间与设备互不干扰。长按房间可打开房间操作菜单。位置按户型分别保存在本浏览器中。"
+
+msgid "Save"
+msgstr "保存"

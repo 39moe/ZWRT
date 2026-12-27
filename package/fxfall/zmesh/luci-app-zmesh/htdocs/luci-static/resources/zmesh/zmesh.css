@@ -20,6 +20,24 @@
 	--zmesh-cyan-soft: rgba(2, 132, 199, 0.12);
 	--zmesh-radius: 12px;
 	--zmesh-radius-sm: 8px;
+	--zmesh-fp-board: #e8eef6;
+	--zmesh-fp-floor: #ffffff;
+	--zmesh-fp-wall: #cbd5e1;
+	--zmesh-fp-outline: #94a3b8;
+	--zmesh-fp-window: #bae6fd;
+	--zmesh-fp-window-line: #38bdf8;
+	--zmesh-fp-door: #94a3b8;
+	--zmesh-fp-door-gap: #ffffff;
+	--zmesh-fp-furn: rgba(100, 116, 139, 0.14);
+	--zmesh-fp-furn-soft: rgba(100, 116, 139, 0.10);
+	--zmesh-fp-furn-line: rgba(100, 116, 139, 0.32);
+	--zmesh-fp-label: #334155;
+	--zmesh-fp-area: #94a3b8;
+	--zmesh-fp-level: #64748b;
+	--zmesh-fp-tint0: rgba(59, 130, 246, 0.055);
+	--zmesh-fp-tint1: rgba(16, 185, 129, 0.055);
+	--zmesh-fp-tint2: rgba(245, 158, 11, 0.065);
+	--zmesh-fp-tint3: rgba(139, 92, 246, 0.055);
 	--zmesh-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	color: var(--zmesh-text);
 }
@@ -48,6 +66,24 @@ body.dark .zmesh-modal {
 	--zmesh-purple-soft: rgba(192, 132, 252, 0.16);
 	--zmesh-cyan: #38bdf8;
 	--zmesh-cyan-soft: rgba(56, 189, 248, 0.16);
+	--zmesh-fp-board: #0b1220;
+	--zmesh-fp-floor: #111827;
+	--zmesh-fp-wall: #334155;
+	--zmesh-fp-outline: #475569;
+	--zmesh-fp-window: #0c4a6e;
+	--zmesh-fp-window-line: #38bdf8;
+	--zmesh-fp-door: #64748b;
+	--zmesh-fp-door-gap: #111827;
+	--zmesh-fp-furn: rgba(148, 163, 184, 0.14);
+	--zmesh-fp-furn-soft: rgba(148, 163, 184, 0.09);
+	--zmesh-fp-furn-line: rgba(148, 163, 184, 0.28);
+	--zmesh-fp-label: #e2e8f0;
+	--zmesh-fp-area: #94a3b8;
+	--zmesh-fp-level: #94a3b8;
+	--zmesh-fp-tint0: rgba(96, 165, 250, 0.10);
+	--zmesh-fp-tint1: rgba(52, 211, 153, 0.09);
+	--zmesh-fp-tint2: rgba(251, 191, 36, 0.09);
+	--zmesh-fp-tint3: rgba(192, 132, 252, 0.10);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -71,6 +107,24 @@ body.dark .zmesh-modal {
 		--zmesh-purple-soft: rgba(192, 132, 252, 0.16);
 		--zmesh-cyan: #38bdf8;
 		--zmesh-cyan-soft: rgba(56, 189, 248, 0.16);
+		--zmesh-fp-board: #0b1220;
+		--zmesh-fp-floor: #111827;
+		--zmesh-fp-wall: #334155;
+		--zmesh-fp-outline: #475569;
+		--zmesh-fp-window: #0c4a6e;
+		--zmesh-fp-window-line: #38bdf8;
+		--zmesh-fp-door: #64748b;
+		--zmesh-fp-door-gap: #111827;
+		--zmesh-fp-furn: rgba(148, 163, 184, 0.14);
+		--zmesh-fp-furn-soft: rgba(148, 163, 184, 0.09);
+		--zmesh-fp-furn-line: rgba(148, 163, 184, 0.28);
+		--zmesh-fp-label: #e2e8f0;
+		--zmesh-fp-area: #94a3b8;
+		--zmesh-fp-level: #94a3b8;
+		--zmesh-fp-tint0: rgba(96, 165, 250, 0.10);
+		--zmesh-fp-tint1: rgba(52, 211, 153, 0.09);
+		--zmesh-fp-tint2: rgba(251, 191, 36, 0.09);
+		--zmesh-fp-tint3: rgba(192, 132, 252, 0.10);
 	}
 }
 
@@ -739,4 +793,871 @@ body.dark .zmesh-modal {
 	font-size: 11.5px;
 	color: var(--zmesh-muted, #64748b);
 	line-height: 1.4;
+}
+
+
+/* ---- Topology style switch + drag affordances (v1.1.0-r6) ---- */
+.zmesh-style-switch {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px;
+	gap: 2px;
+	border-radius: 999px;
+	background: var(--zmesh-surface-alt);
+	border: 1px solid var(--zmesh-border);
+	box-sizing: border-box;
+}
+
+.zmesh-style-btn {
+	appearance: none;
+	-webkit-appearance: none;
+	border: 0;
+	background: transparent;
+	color: var(--zmesh-muted);
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.3;
+	padding: 4px 12px;
+	min-height: 26px;
+	border-radius: 999px;
+	cursor: pointer;
+	transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+	white-space: nowrap;
+}
+
+.zmesh-style-btn:hover {
+	color: var(--zmesh-text);
+}
+
+.zmesh-style-btn.is-active {
+	background: var(--zmesh-surface);
+	color: var(--zmesh-accent);
+	box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14);
+}
+
+.zmesh-style-btn:focus-visible {
+	outline: 2px solid var(--zmesh-accent);
+	outline-offset: 1px;
+}
+
+.zmesh-topo-reset {
+	opacity: 0.9;
+}
+
+.zmesh-topo-wrap {
+	position: relative;
+	transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.zmesh-topo-modern-wrap {
+	background:
+		radial-gradient(circle at 12% 0%, var(--zmesh-accent-soft), transparent 46%),
+		linear-gradient(180deg, var(--zmesh-surface-alt), var(--zmesh-surface));
+	border-color: var(--zmesh-border);
+	padding: 18px;
+}
+
+.zmesh-topo-svg .zmesh-topo-node {
+	cursor: grab;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.zmesh-topo-svg .zmesh-topo-node:hover {
+	filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.10));
+}
+
+.zmesh-topo-svg .zmesh-topo-node.is-dragging {
+	cursor: grabbing;
+	opacity: 0.94;
+	filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.18));
+}
+
+.zmesh-topo-svg {
+	animation: zmesh-topo-fade 0.22s ease;
+}
+
+.zmesh-topo-svg .zmesh-tedge-main,
+.zmesh-topo-svg .zmesh-tedge-cli {
+	transition: stroke-opacity 0.16s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.zmesh-topo-svg { animation: none; }
+	.zmesh-style-btn { transition: none; }
+}
+
+@keyframes zmesh-topo-fade {
+	from { opacity: 0.35; }
+	to { opacity: 1; }
+}
+
+@media (max-width: 560px) {
+	.zmesh-topo-head {
+		align-items: flex-start;
+	}
+	.zmesh-style-btn {
+		padding: 4px 10px;
+		font-size: 11px;
+	}
+	.zmesh-topo-modern-wrap {
+		padding: 12px;
+	}
+}
+
+
+/* ---- Topology modernization & floor plans (v1.1.0-r25) ---- */
+.zmesh-topo-toolbar {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0 0 10px;
+}
+
+.zmesh-topo-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.zmesh-fp-plan-btn {
+	display: inline-flex !important;
+	align-items: center;
+	gap: 5px;
+	border-radius: 999px !important;
+	padding: 4px 12px !important;
+	min-height: 28px !important;
+	font-size: 11.5px !important;
+	font-weight: 600 !important;
+	line-height: 1.3 !important;
+	border: 1px solid var(--zmesh-border) !important;
+	background: var(--zmesh-surface) !important;
+	color: var(--zmesh-text) !important;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+}
+
+.zmesh-fp-plan-btn::after {
+	content: "";
+	width: 0;
+	height: 0;
+	border-left: 3.5px solid transparent;
+	border-right: 3.5px solid transparent;
+	border-top: 4px solid currentColor;
+	opacity: 0.55;
+	margin-left: 1px;
+}
+
+.zmesh-fp-plan-btn:hover {
+	border-color: var(--zmesh-accent) !important;
+	color: var(--zmesh-accent) !important;
+}
+
+.zmesh-topo-legend {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	font-size: 11.5px;
+	color: var(--zmesh-muted);
+	line-height: 1.4;
+}
+
+.zmesh-topo-legend-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	white-space: nowrap;
+}
+
+.zmesh-legend-dot {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	display: inline-block;
+	box-sizing: border-box;
+	flex: 0 0 9px;
+}
+
+.zmesh-legend-dot.is-root { background: var(--zmesh-accent); box-shadow: 0 0 0 2px var(--zmesh-accent-soft); }
+.zmesh-legend-dot.is-online { background: var(--zmesh-ok); }
+.zmesh-legend-dot.is-offline { background: transparent; border: 2px solid var(--zmesh-muted); }
+.zmesh-legend-dot.is-client { background: var(--zmesh-purple); border-radius: 3px; }
+
+.zmesh-topo-legend-hint {
+	margin-left: auto;
+	font-size: 11px;
+	opacity: 0.86;
+}
+
+.zmesh-topo-svg .zmesh-topo-node,
+.zmesh-topo-svg .zmesh-tedge-main,
+.zmesh-topo-svg .zmesh-tedge-cli,
+.zmesh-topo-svg .zmesh-tedge-glow,
+.zmesh-topo-svg .zmesh-tedge-flow {
+	transition: opacity 0.18s ease, filter 0.18s ease, stroke-opacity 0.18s ease;
+}
+
+.zmesh-topo-svg.has-focus .zmesh-topo-node { opacity: 0.28; }
+.zmesh-topo-svg.has-focus .zmesh-topo-node.is-focus { opacity: 1; }
+.zmesh-topo-svg.has-focus .zmesh-tedge-main,
+.zmesh-topo-svg.has-focus .zmesh-tedge-cli,
+.zmesh-topo-svg.has-focus .zmesh-tedge-glow,
+.zmesh-topo-svg.has-focus .zmesh-tedge-flow { opacity: 0.12; }
+.zmesh-topo-svg.has-focus .zmesh-tedge-main.is-focus,
+.zmesh-topo-svg.has-focus .zmesh-tedge-cli.is-focus,
+.zmesh-topo-svg.has-focus .zmesh-tedge-glow.is-focus,
+.zmesh-topo-svg.has-focus .zmesh-tedge-flow.is-focus { opacity: 1; }
+.zmesh-topo-svg.has-focus rect.is-dimmed,
+.zmesh-topo-svg.has-focus text.is-dimmed { opacity: 0.12; }
+
+.zmesh-topo-svg .zmesh-tedge-flow {
+	stroke-dasharray: 2 10;
+	stroke-dashoffset: 0;
+	opacity: 0.9;
+	pointer-events: none;
+	animation: zmesh-flow 1.5s linear infinite;
+}
+
+.zmesh-topo-svg .zmesh-status-pulse {
+	opacity: 0.35;
+	pointer-events: none;
+	transform-box: fill-box;
+	transform-origin: center;
+	animation: zmesh-pulse 2.4s ease-out infinite;
+}
+
+@keyframes zmesh-flow {
+	to { stroke-dashoffset: -24; }
+}
+
+@keyframes zmesh-pulse {
+	0% { transform: scale(0.85); opacity: 0.45; }
+	70% { transform: scale(2.3); opacity: 0; }
+	100% { transform: scale(2.3); opacity: 0; }
+}
+
+/* ---- Floor plan artwork ---- */
+.zmesh-topo-modern-wrap.zmesh-fp-wrap,
+.zmesh-fp-wrap {
+	background:
+		radial-gradient(circle at 16% 0%, var(--zmesh-accent-soft), transparent 42%),
+		linear-gradient(180deg, var(--zmesh-surface-alt), var(--zmesh-surface));
+	border-color: var(--zmesh-border);
+	padding: 16px;
+}
+
+.zmesh-fp-svg {
+	border-radius: 16px;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.zmesh-fp-art { pointer-events: none; }
+.zmesh-fp-board { fill: var(--zmesh-fp-board); }
+.zmesh-fp-floor { fill: var(--zmesh-fp-floor); }
+.zmesh-fp-customimg { pointer-events: none; }
+
+.zmesh-fp-wall {
+	fill: none;
+	stroke: var(--zmesh-fp-wall);
+	stroke-width: 7;
+	stroke-linejoin: round;
+}
+
+.zmesh-fp-outline {
+	fill: none;
+	stroke: var(--zmesh-fp-outline);
+	stroke-width: 10;
+	stroke-linejoin: round;
+}
+
+.zmesh-fp-tone0 { fill: var(--zmesh-fp-tint0); }
+.zmesh-fp-tone1 { fill: var(--zmesh-fp-tint1); }
+.zmesh-fp-tone2 { fill: var(--zmesh-fp-tint2); }
+.zmesh-fp-tone3 { fill: var(--zmesh-fp-tint3); }
+
+.zmesh-fp-window {
+	fill: var(--zmesh-fp-window);
+	stroke: var(--zmesh-fp-window-line);
+	stroke-width: 1.4;
+}
+
+.zmesh-fp-window-line {
+	stroke: var(--zmesh-fp-window-line);
+	stroke-width: 1;
+	opacity: 0.6;
+}
+
+.zmesh-fp-door-gap { fill: var(--zmesh-fp-door-gap); }
+
+.zmesh-fp-door {
+	fill: none;
+	stroke: var(--zmesh-fp-door);
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	opacity: 0.75;
+}
+
+.zmesh-fp-furn {
+	fill: var(--zmesh-fp-furn);
+	stroke: var(--zmesh-fp-furn-line);
+	stroke-width: 1;
+}
+
+.zmesh-fp-furn-soft {
+	fill: var(--zmesh-fp-furn-soft);
+	stroke: var(--zmesh-fp-furn-line);
+	stroke-width: 1;
+}
+
+.zmesh-fp-furn-line {
+	fill: none;
+	stroke: var(--zmesh-fp-furn-line);
+	stroke-width: 1.4;
+	opacity: 0.7;
+}
+
+.zmesh-fp-label {
+	fill: var(--zmesh-fp-label);
+	font-weight: 700;
+	pointer-events: none;
+	paint-order: stroke;
+	stroke: var(--zmesh-fp-floor);
+	stroke-width: 3px;
+	stroke-linejoin: round;
+}
+
+.zmesh-fp-area {
+	fill: var(--zmesh-fp-area);
+	pointer-events: none;
+	paint-order: stroke;
+	stroke: var(--zmesh-fp-floor);
+	stroke-width: 2.5px;
+	stroke-linejoin: round;
+}
+
+.zmesh-fp-overlay-room {
+	fill-opacity: 0.52;
+}
+
+.zmesh-fp-overlay-room.is-drop-target {
+	fill: var(--zmesh-accent-soft);
+	fill-opacity: 0.78;
+}
+
+.zmesh-fp-overlay-wall {
+	fill: none;
+	stroke: var(--zmesh-accent);
+	stroke-opacity: 0.72;
+	stroke-width: 3.5;
+	stroke-linejoin: round;
+	pointer-events: none;
+}
+
+.zmesh-fp-level {
+	fill: var(--zmesh-fp-level);
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	opacity: 0.85;
+	pointer-events: none;
+}
+
+.zmesh-fp-rooms { pointer-events: none; }
+
+.zmesh-fp-roomhit {
+	fill: transparent;
+	stroke: transparent;
+	stroke-width: 3;
+	pointer-events: all;
+	transition: fill 0.16s ease, stroke 0.16s ease;
+}
+
+.zmesh-fp-roomfill {
+	transition: fill 0.16s ease;
+}
+
+.zmesh-fp-roomhit.is-drop-target {
+	fill: var(--zmesh-accent-soft);
+	stroke: var(--zmesh-accent);
+	stroke-opacity: 0.6;
+}
+
+.zmesh-fp-roomhit.is-dragging {
+	fill: var(--zmesh-accent-soft);
+	fill-opacity: 0.35;
+	stroke: var(--zmesh-accent);
+	stroke-opacity: 0.9;
+	stroke-dasharray: 8 5;
+}
+
+.zmesh-fp-roomhit.is-longpress {
+	stroke: var(--zmesh-accent);
+	stroke-opacity: 0.95;
+	stroke-width: 5;
+}
+
+.zmesh-fp-room-drag-ghost {
+	fill: var(--zmesh-accent-soft);
+	fill-opacity: 0.28;
+	stroke: var(--zmesh-accent);
+	stroke-width: 3;
+	stroke-dasharray: 7 5;
+	pointer-events: none;
+}
+
+.zmesh-fp-svg.is-room-dragging .zmesh-fp-roomfill {
+	opacity: 0.82;
+}
+
+.zmesh-fp-roomfill.is-drop-target {
+	fill: var(--zmesh-accent-soft);
+}
+
+/* ---- Room actions modal ---- */
+#modal_overlay > .modal.zmesh-room-actions-modal {
+	width: min(440px, 92vw);
+	max-width: 440px;
+}
+
+.zmesh-room-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 4px 2px;
+}
+
+.zmesh-room-actions-btns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+/* ---- Floor plan picker modal ---- */
+#modal_overlay > .modal.zmesh-fp-picker-modal {
+	width: min(920px, 95vw);
+	max-width: 920px;
+}
+
+.zmesh-fp-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: min(78vh, 760px);
+	overflow-y: auto;
+	padding: 2px 2px 4px;
+}
+
+.zmesh-fp-picker-title {
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--zmesh-text);
+	margin-bottom: 2px;
+}
+
+.zmesh-fp-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+	gap: 12px;
+	margin-top: 10px;
+}
+
+.zmesh-fp-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	padding: 8px;
+	border-radius: 14px;
+	border: 1.5px solid var(--zmesh-border);
+	background: var(--zmesh-surface-alt);
+	color: var(--zmesh-text);
+	cursor: pointer;
+	text-align: left;
+	font: inherit;
+	min-height: 0;
+	box-shadow: none;
+	transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.zmesh-fp-card:hover {
+	transform: translateY(-2px);
+	border-color: var(--zmesh-accent);
+	box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
+
+.zmesh-fp-card:focus-visible {
+	outline: 2px solid var(--zmesh-accent);
+	outline-offset: 2px;
+}
+
+.zmesh-fp-card.is-active {
+	border-color: var(--zmesh-accent);
+	box-shadow: 0 0 0 2px var(--zmesh-accent-soft);
+	background: var(--zmesh-surface);
+}
+
+.zmesh-fp-card-preview {
+	border-radius: 10px;
+	overflow: hidden;
+	background: var(--zmesh-fp-board);
+	border: 1px solid var(--zmesh-border);
+	aspect-ratio: 1000 / 680;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.zmesh-fp-preview-svg {
+	width: 100%;
+	height: 100%;
+	display: block;
+}
+
+.zmesh-fp-card-meta {
+	min-width: 0;
+	padding: 0 2px;
+}
+
+.zmesh-fp-card-name {
+	font-size: 12.5px;
+	font-weight: 700;
+	color: var(--zmesh-text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.zmesh-fp-card-sub {
+	font-size: 10.5px;
+	color: var(--zmesh-muted);
+	line-height: 1.4;
+	margin-top: 1px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.zmesh-fp-card-badge {
+	position: absolute;
+	top: 13px;
+	right: 13px;
+	font-size: 10px;
+	font-weight: 700;
+	padding: 2px 7px;
+	border-radius: 999px;
+	background: var(--zmesh-surface);
+	color: var(--zmesh-text-sec, var(--zmesh-muted));
+	border: 1px solid var(--zmesh-border);
+	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.zmesh-fp-upload-card {
+	border-style: dashed;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	min-height: 172px;
+	background: var(--zmesh-surface);
+}
+
+.zmesh-fp-upload-plus {
+	width: 38px;
+	height: 38px;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 24px;
+	font-weight: 300;
+	line-height: 1;
+	color: var(--zmesh-accent);
+	background: var(--zmesh-accent-soft);
+	border: 1px dashed var(--zmesh-accent);
+	margin-bottom: 2px;
+}
+
+.zmesh-fp-upload-card .zmesh-fp-card-sub {
+	white-space: normal;
+}
+
+.zmesh-fp-upload-status {
+	font-size: 12px;
+	color: var(--zmesh-muted);
+	min-height: 16px;
+	margin-top: 6px;
+}
+
+.zmesh-fp-upload-status.is-error {
+	color: var(--zmesh-err);
+}
+
+.zmesh-fp-picker-foot {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	margin-top: 14px;
+	padding: 12px 2px 4px;
+	border-top: 1px solid var(--zmesh-border);
+	position: sticky;
+	bottom: 0;
+	background: var(--zmesh-surface);
+	z-index: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.zmesh-topo-svg .zmesh-tedge-flow,
+	.zmesh-topo-svg .zmesh-status-pulse { animation: none; }
+	.zmesh-fp-card { transition: none; }
+}
+
+@media (max-width: 640px) {
+	.zmesh-topo-legend-hint { margin-left: 0; flex-basis: 100%; }
+	.zmesh-fp-wrap { padding: 10px; }
+	.zmesh-fp-wrap .zmesh-fp-svg { --zmesh-topo-w: 780px !important; max-width: none; }
+	.zmesh-fp-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px; }
+	.zmesh-fp-card-sub { white-space: normal; }
+	.zmesh-fp-upload-card { min-height: 140px; }
+}
+
+
+/* ---- Floor plan room editor ---- */
+#modal_overlay > .modal.zmesh-fp-editor-modal {
+	width: min(1060px, 96vw);
+	max-width: 1060px;
+}
+
+.zmesh-fp-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-height: 80vh;
+}
+
+.zmesh-fp-editor-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1.24fr) minmax(320px, 0.76fr);
+	gap: 16px;
+	min-height: 0;
+	align-items: start;
+}
+
+.zmesh-fp-editor-left {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	position: sticky;
+	top: 0;
+}
+
+.zmesh-fp-editor-planname {
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--zmesh-text);
+}
+
+.zmesh-fp-editor-stage {
+	background: var(--zmesh-fp-board);
+	border: 1px solid var(--zmesh-border);
+	border-radius: 14px;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 220px;
+}
+
+.zmesh-fp-editor-stage .zmesh-fp-preview-svg {
+	width: 100%;
+	height: auto;
+	display: block;
+}
+
+.zmesh-fp-editor-hit {
+	fill: transparent;
+	stroke: transparent;
+	stroke-width: 4;
+	cursor: grab;
+	touch-action: none;
+	transition: fill 0.14s ease, stroke 0.14s ease;
+}
+
+.zmesh-fp-editor-hit:hover {
+	fill: var(--zmesh-accent-soft);
+	stroke: var(--zmesh-accent);
+	stroke-opacity: 0.55;
+}
+
+.zmesh-fp-editor-hit.is-dragging {
+	cursor: grabbing;
+	fill: var(--zmesh-accent-soft);
+	stroke: var(--zmesh-accent);
+	stroke-opacity: 0.85;
+}
+
+.zmesh-fp-editor-total {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--zmesh-text-sec, var(--zmesh-text));
+	font-variant-numeric: tabular-nums;
+}
+
+.zmesh-fp-editor-note {
+	font-size: 11px;
+	line-height: 1.55;
+	color: var(--zmesh-muted);
+}
+
+.zmesh-fp-editor-right {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+	min-height: 0;
+}
+
+.zmesh-fp-editor-tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+
+.zmesh-fp-room-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	overflow-y: auto;
+	max-height: min(54vh, 520px);
+	padding: 2px 3px 2px 2px;
+}
+
+.zmesh-fp-room-row {
+	background: var(--zmesh-surface-alt);
+	border: 1px solid var(--zmesh-border);
+	border-radius: 11px;
+	padding: 8px 9px;
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+}
+
+.zmesh-fp-row-head {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+}
+
+.zmesh-fp-row-idx {
+	flex: 0 0 auto;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 10.5px;
+	font-weight: 700;
+	color: var(--zmesh-muted);
+	background: var(--zmesh-surface);
+	border: 1px solid var(--zmesh-border);
+	font-variant-numeric: tabular-nums;
+}
+
+.zmesh-fp-room-row .zmesh-fp-r-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 32px !important;
+	min-height: 30px !important;
+	font-size: 12.5px !important;
+	font-weight: 600;
+}
+
+.zmesh-fp-room-row .zmesh-fp-r-del {
+	flex: 0 0 auto;
+	color: var(--zmesh-err) !important;
+	border-color: var(--zmesh-err) !important;
+	background: var(--zmesh-surface) !important;
+	padding: 4px 9px !important;
+	min-height: 28px !important;
+	font-size: 11px !important;
+}
+
+.zmesh-fp-room-row .zmesh-fp-r-del[disabled] {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.zmesh-fp-row-dims {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 6px;
+}
+
+.zmesh-fp-field {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	font-size: 10.5px;
+	color: var(--zmesh-muted);
+	min-width: 0;
+}
+
+.zmesh-fp-field input {
+	width: 100%;
+	box-sizing: border-box;
+	height: 30px !important;
+	min-height: 28px !important;
+	margin: 0 !important;
+	padding: 3px 6px !important;
+	font-size: 12px !important;
+	font-variant-numeric: tabular-nums;
+}
+
+.zmesh-fp-editor-status {
+	min-height: 16px;
+	font-size: 11.5px;
+	line-height: 1.45;
+	color: var(--zmesh-muted);
+}
+
+.zmesh-fp-editor-status.is-error {
+	color: var(--zmesh-err);
+	font-weight: 600;
+}
+
+.zmesh-fp-editor-foot {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-top: 2px;
+	padding-top: 12px;
+	border-top: 1px solid var(--zmesh-border);
+}
+
+.zmesh-fp-editor-foot-left,
+.zmesh-fp-editor-foot-right {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+	.zmesh-fp-editor-grid {
+		grid-template-columns: 1fr;
+	}
+	.zmesh-fp-editor-left {
+		position: static;
+	}
+	.zmesh-fp-room-list {
+		max-height: 42vh;
+	}
 }
