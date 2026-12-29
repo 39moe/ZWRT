@@ -95,7 +95,7 @@ function describeOafDb(cfg) {
 	var rules = domains + sigs;
 	var hasIcons = !!(valid && cfg.oaf_db_icons === true);
 	var iconBytes = Number(cfg.oaf_db_icon_bytes) || 0;
-	var iconNote = hasIcons ? (_(' · includes icon pack') + (iconBytes ? (' (' + fmtBytes(iconBytes) + ')') : '')) : '';
+	var iconNote = hasIcons ? (' ' + _('· includes icon pack') + (iconBytes ? (' (' + fmtBytes(iconBytes) + ')') : '')) : '';
 	var verLabel = ver ? ('ZOAF v' + ver) : 'ZOAF';
 	var info = {
 		present: present,
@@ -131,18 +131,18 @@ function describeOafDb(cfg) {
 		info.pillCls = 'zsqm-pill-warn';
 		info.boxCls = 'is-warn';
 		info.tagCls = 'zsqm-tag-warn';
-		info.tagText = verLabel + _(' · disabled');
+		info.tagText = verLabel + ' ' + _('· disabled');
 		info.shortText = _('oaf.db · disabled (') + fmtBytes(size) + ')';
-		info.kpiText = _('oaf.db disabled · ') + fmtBytes(size);
-		info.detailText = verLabel + ' · ' + fmtBytes(size) + ' · ' + apps + _(' applications / ') + domains + _(' domains / ') + sigs + _(' signatures') + iconNote + _('(loading disabled in Advanced).');
+		info.kpiText = _('oaf.db disabled ·') + ' ' + fmtBytes(size);
+		info.detailText = verLabel + ' · ' + fmtBytes(size) + ' · ' + apps + ' ' + _('applications /') + ' ' + domains + ' ' + _('domains /') + ' ' + sigs + ' ' + _('signatures') + iconNote + _('(loading disabled in Advanced).');
 	} else {
 		info.pillCls = 'zsqm-pill-ok';
 		info.boxCls = 'is-ok';
 		info.tagCls = 'zsqm-tag-ok';
-		info.tagText = verLabel + _(' · ready');
-		info.shortText = 'oaf.db · ' + (apps ? (apps + _(' applications')) : (rules + _(' rules'))) + ' (' + fmtBytes(size) + ')';
-		info.kpiText = 'oaf.db ' + verLabel + ' · ' + fmtBytes(size) + ' (' + apps + _(' applications/') + rules + _(' rules)');
-		info.detailText = verLabel + _(' · size ') + fmtBytes(size) + _(' · contains ') + apps + _(' apps · ') + domains + _(' domain rules · ') + sigs + _(' L7 signatures') + iconNote + _('(kept on upgrade).');
+		info.tagText = verLabel + ' ' + _('· ready');
+		info.shortText = 'oaf.db · ' + (apps ? (apps + ' ' + _('applications')) : (rules + ' ' + _('rules'))) + ' (' + fmtBytes(size) + ')';
+		info.kpiText = 'oaf.db ' + verLabel + ' · ' + fmtBytes(size) + ' (' + apps + ' ' + _('applications/') + rules + ' ' + _('rules)');
+		info.detailText = verLabel + ' ' + _('· size') + ' ' + fmtBytes(size) + ' ' + _('· contains') + ' ' + apps + ' ' + _('apps ·') + ' ' + domains + ' ' + _('domain rules ·') + ' ' + sigs + ' ' + _('L7 signatures') + iconNote + _('(kept on upgrade).');
 	}
 	return info;
 }

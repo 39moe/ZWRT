@@ -202,8 +202,8 @@ function fmtHistTs(tsSec) {
 function fmtFlushInterval(min) {
 	var m = Number(min);
 	if (!m || m <= 0) return _('Only at day rollover / shutdown');
-	if (m % 60 === 0) return _('every ') + (m / 60) + 'h';
-	return _('every ') + m + 'm';
+	if (m % 60 === 0) return _('every') + ' ' + (m / 60) + 'h';
+	return _('every') + ' ' + m + 'm';
 }
 
 function cleanAppLabel(raw) {
@@ -697,7 +697,7 @@ function describeDsBtStatus(cfg, queueSplit) {
 		return _('Downlink shaping: constant PLCR') + (cfg.ds_bt_rate_kbps ? (' (BT ' + fmtKbps(cfg.ds_bt_rate_kbps) + ')') : '');
 	}
 	var stageText = lvl >= 2 ? _('Heavy throttling Q7+Q6') : (lvl === 1 ? _('Light throttling Q7') : _('Full speed when idle'));
-	return _('download suppression: three-stage smart · ') + stageText;
+	return _('download suppression: three-stage smart ·') + ' ' + stageText;
 }
 
 
@@ -1673,7 +1673,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		var agg = {
 			mac: 'ALL',
 			hostname: _('All active clients summary'),
-			ip: (clients.length || 0) + _(' online devices'),
+			ip: (clients.length || 0) + ' ' + _('online devices'),
 			policy: 'none',
 			is_p2p: false,
 			rx_bytes: 0,
@@ -1765,7 +1765,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 						transform: 'rotate(-90 ' + cx + ' ' + cy + ')'
 					}, [
 						svgEl('title', {}, sl.label + _('：') + fmtBytes(sl.bytes) +
-							(sl.active_sec ? (_(' · duration ') + fmtDuration(sl.active_sec)) : '') +
+							(sl.active_sec ? (' ' + _('· duration') + ' ' + fmtDuration(sl.active_sec)) : '') +
 							' (' + (Number(frac) * 100 || 0).toFixed(1) + _('%, click to view category app details)'))
 					]);
 					if (onSliceClick) {
@@ -1877,7 +1877,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		var modeText = !enabled
 			? _('Disabled · 8-queue even pass-through (4096 B)')
 			: (queueSplit
-				? (_('OAF queue split active · ') + totalOaf + _(' rules'))
+				? (_('OAF queue split active ·') + ' ' + totalOaf + ' ' + _('rules'))
 				: (isBalanced
 					? _('Balanced pass-through · 8 queues 4096 B')
 					: _('Even 8-queue DWRR · waiting for OAF rules')));
@@ -1893,20 +1893,20 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			{
 				id: 'behavior',
 				title: _('2 · Client Behavior'),
-				badge: ((ms.clients || []).length) + _(' devices'),
+				badge: ((ms.clients || []).length) + ' ' + _('devices'),
 				meta: _('App traffic pie · 24h slot stats')
 			},
 			{
 				id: 'schedule',
 				title: _('3 · Scheduled Policies'),
-				badge: activeRules ? (activeRules + _(' active')) : _('App-level control'),
+				badge: activeRules ? (activeRules + ' ' + _('active')) : _('App-level control'),
 				meta: _('App/category control · quotas · evasion guard')
 			},
 			{
 				id: 'rules',
 				title: _('4 · App Rules'),
-				badge: totalOaf + _(' rules') + (self.customTextRef && self.customTextRef.dirty ? _(' · unsaved') : ''),
-				meta: dbInfo.present ? (dbInfo.shortText + _(' · custom .cfg')) : _('External oaf.db · custom .cfg'),
+				badge: totalOaf + ' ' + _('rules') + (self.customTextRef && self.customTextRef.dirty ? ' ' + _('· unsaved') : ''),
+				meta: dbInfo.present ? (dbInfo.shortText + ' ' + _('· custom .cfg')) : _('External oaf.db · custom .cfg'),
 				hasDbIcon: true,
 				dbOk: dbInfo.present && dbInfo.valid && dbInfo.enabled
 			},
@@ -1925,14 +1925,14 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			{
 				id: 'audit',
 				title: _('7 · Change Audit'),
-				badge: (hist.available === false ? _('Read failed') : (histEntries.length ? (histEntries.length + _(' entries')) : _('No records'))) +
-					(alertUnacked ? (' · ' + alertUnacked + _(' alerts pending acknowledgement')) : ''),
+				badge: (hist.available === false ? _('Read failed') : (histEntries.length ? (histEntries.length + ' ' + _('entries')) : _('No records'))) +
+					(alertUnacked ? (' · ' + alertUnacked + ' ' + _('alerts pending acknowledgement')) : ''),
 				meta: _('Alert ack · config diff · weight/limit rollback')
 			},
 			{
 				id: 'drill',
 				title: _('8 · Drill Replay'),
-				badge: ((self.drillSnaps || []).length) + _(' snapshots'),
+				badge: ((self.drillSnaps || []).length) + ' ' + _('snapshots'),
 				meta: _('Multi-run compare · scenario replay · import/export')
 			}
 		];
@@ -1941,10 +1941,10 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		 * redraw cannot reset the textarea / selected snapshots. */
 		var holdPoll = self.activePanel === 'drill' || self.activePanel === 'rules';
 		var freshness = holdPoll
-			? (self.lastRefreshTs ? (_('no auto-refresh on this view · last ') + fmtClock(self.lastRefreshTs)) : _('Manual refresh'))
+			? (self.lastRefreshTs ? (_('no auto-refresh on this view · last') + ' ' + fmtClock(self.lastRefreshTs)) : _('Manual refresh'))
 			: (self.pollPaused
 				? _('Refresh paused')
-				: (self.pollError ? _('Refresh error') : (_('live · ') + (self.lastRefreshTs ? fmtClock(self.lastRefreshTs) : '—'))));
+				: (self.pollError ? _('Refresh error') : (_('live ·') + ' ' + (self.lastRefreshTs ? fmtClock(self.lastRefreshTs) : '—'))));
 		var freshnessCls = (holdPoll && !self.pollError) ? '' : (self.pollPaused ? ' is-paused' : (self.pollError ? ' is-err' : ''));
 		var freshnessTitle = self.pollError
 			? (_('Last status read failed:') + self.pollError)
@@ -1962,7 +1962,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				E('div', { 'class': 'zsqm-hero-title' }, [
 					E('span', {}, _('ZTE NPU Smart Traffic Shaping Engine')),
 					E('span', { 'class': 'zsqm-pill ' + (enabled ? 'zsqm-pill-ok' : (uciEn ? 'zsqm-pill-warn' : 'zsqm-pill-off')) },
-						[ enabled ? (_('NPU shaping active · ') + (cfg.wan_dev || 'auto')) : (uciEn ? _('Pending Apply / Rolled Back') : _('Disabled')) ]),
+						[ enabled ? (_('NPU shaping active ·') + ' ' + (cfg.wan_dev || 'auto')) : (uciEn ? _('Pending Apply / Rolled Back') : _('Disabled')) ]),
 					E('span', { 'class': 'zsqm-pill ' + modeCls }, [ modeText ]),
 					ro ? E('span', {
 						'class': 'zsqm-pill zsqm-pill-warn',
@@ -2005,7 +2005,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			]),
 			(st.warnings && st.warnings.length) ? E('div', { 'class': 'zsqm-alertbar', 'role': 'status' }, [
 				E('div', { 'class': 'zsqm-alertbar-head' }, [
-					E('strong', {}, _('Device Alerts') + (alertUnacked ? (_('（') + alertUnacked + _(' pending acknowledgement)')) : '')),
+					E('strong', {}, _('Device Alerts') + (alertUnacked ? (_('（') + alertUnacked + ' ' + _('pending acknowledgement)')) : '')),
 					E('button', {
 						'type': 'button', 'class': 'cbi-button zsqm-btn-sm',
 						'click': function() {
@@ -2127,14 +2127,14 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 						!enabled
 							? _('Shaping disabled: 5-tuple hashing spreads flows evenly over Q0–Q7')
 							: (queueSplit
-								? ((dsBtText ? (dsBtText + ' · ') : '') + _('PLCR buckets ') + (cfg.cap_buckets || 0) + '/' + (cfg.cap_buckets_max || 2028))
+								? ((dsBtText ? (dsBtText + ' · ') : '') + _('PLCR buckets') + ' ' + (cfg.cap_buckets || 0) + '/' + (cfg.cap_buckets_max || 2028))
 								: (isBalanced
 									? _('Switched manually to balanced pass-through (rules stay on disk; switch back to smart priority to restore the split)')
 									: _('No OAF rules loaded: even 8-queue pass-through, only aggregate/host limits apply'))))
 				]),
 				E('div', { 'class': 'zsqm-card' }, [
 					E('div', { 'class': 'zsqm-kpi-lbl' }, _('Zero built-in rules · external OAF engine')),
-					E('div', { 'class': 'zsqm-kpi-val' }, totalOaf + _(' active rules')),
+					E('div', { 'class': 'zsqm-kpi-val' }, totalOaf + ' ' + _('active rules')),
 					E('div', { 'class': 'zsqm-kpi-foot' }, [
 						E('span', {
 							'class': 'zsqm-inline-meta ' + (dbInfo.present && dbInfo.valid && dbInfo.enabled ? 'zsqm-text-ok' : (dbInfo.present && !dbInfo.valid ? 'zsqm-text-err' : ''))
@@ -2142,7 +2142,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 							dbIconSvg(13),
 							E('span', {}, dbInfo.kpiText)
 						]),
-						E('span', {}, _(' · custom ') + (cfg.custom_oaf_lines || 0) + _(' rows'))
+						E('span', {}, ' ' + _('· custom') + ' ' + (cfg.custom_oaf_lines || 0) + ' ' + _('rows'))
 					])
 				]),
 				E('div', { 'class': 'zsqm-card' }, [
@@ -2152,7 +2152,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 					E('div', { 'class': 'zsqm-kpi-foot' },
 						[ (ar && ar.running
 							? ('Autorate [' + (ar.state || 'hold') + '] · RTT ' + (Number(ar.rtt_ms) || 0).toFixed(1) + ' ms')
-							: (_('interface ') + (cfg.wan_phys ? (cfg.wan_dev + ' (' + cfg.wan_phys + ((cfg.wan_is_usb || /^usb/.test(cfg.wan_phys)) ? _(' · 1 Gbps hardware loopback') : '') + ')') : (cfg.wan_dev || _('Auto-detect'))))) +
+							: (_('interface') + ' ' + (cfg.wan_phys ? (cfg.wan_dev + ' (' + cfg.wan_phys + ((cfg.wan_is_usb || /^usb/.test(cfg.wan_phys)) ? ' ' + _('· 1 Gbps hardware loopback') : '') + ')') : (cfg.wan_dev || _('Auto-detect'))))) +
 						(enabled && rates.dl > 0
 							? (cfg.dl_pipe_mode === 'ssch' ? ' · LAN SSCH' : (' · PLCR4095' + (cfg.ecn_ce_mark !== false ? (' L4S-ECN(' + (cfg.ecn_cir_pct || 85) + '%)') : '')))
 							: '') ])
@@ -2160,10 +2160,10 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				E('div', { 'class': 'zsqm-card' }, [
 					E('div', { 'class': 'zsqm-kpi-lbl' }, _('Hardware Token Buckets & Client Control')),
 					E('div', { 'class': 'zsqm-kpi-val' },
-						((st.host_limits || []).length + (st.app_limits || []).length) + _(' hardware limits')),
+						((st.host_limits || []).length + (st.app_limits || []).length) + ' ' + _('hardware limits')),
 					E('div', { 'class': 'zsqm-kpi-foot' },
-						_('host limit ') + ((st.host_limits || []).length) + _(' · application limits ') + ((st.app_limits || []).length) + _(' · online clients ') + ((ms.clients || []).length) + _(' devices') +
-						_(' · shaping buckets ') + capUsed + '/' + capMax + ' (' + capPct + '%)' +
+						_('host limit') + ' ' + ((st.host_limits || []).length) + ' ' + _('· application limits') + ' ' + ((st.app_limits || []).length) + ' ' + _('· online clients') + ' ' + ((ms.clients || []).length) + ' ' + _('devices') +
+						' ' + _('· shaping buckets') + ' ' + capUsed + '/' + capMax + ' (' + capPct + '%)' +
 						'')
 				])
 			]),
@@ -2221,7 +2221,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 						E('div', { 'style': 'text-align:right;font-variant-numeric:tabular-nums;' },
 							fmtBytes(b) + ' (' + (Number(pct) || 0).toFixed(0) + '%)'),
 						E('div', { 'class': 'zsqm-muted', 'style': 'text-align:right;font-size:11.5px;' },
-							!queueSplit ? _('Even 4096 B') : (isSp ? _('SP strict priority') : (_('quantum ') + (curWeights[idx] || 16384))))
+							!queueSplit ? _('Even 4096 B') : (isSp ? _('SP strict priority') : (_('quantum') + ' ' + (curWeights[idx] || 16384))))
 					]);
 				}))
 			]),
@@ -2230,28 +2230,28 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				E('div', { 'class': 'zsqm-sec-hd' }, [
 					E('div', { 'class': 'zsqm-sec-title' }, _('Live OAF Rule Hit Ranking (category · app name)')),
 					E('span', { 'class': 'zsqm-muted' },
-						_('domain match ') + (cnt.dpi_sni || 0) + ' (QUIC ' + (cnt.dpi_quic_sni || 0) + _(') · L7 signature match ') + (cnt.dpi_sig || 0) +
-						_(' · hardware elephant/PCDN demotion ') + ((Number(cnt.demotions_elephant) || 0) + (Number(cnt.demotions_retroactive) || 0)) +
+						_('domain match') + ' ' + (cnt.dpi_sni || 0) + ' (QUIC ' + (cnt.dpi_quic_sni || 0) + _(') · L7 signature match') + ' ' + (cnt.dpi_sig || 0) +
+						' ' + _('· hardware elephant/PCDN demotion') + ' ' + ((Number(cnt.demotions_elephant) || 0) + (Number(cnt.demotions_retroactive) || 0)) +
 						(appRank.mode === 'merge'
-							? (_(' · merged ') + appRank.items.length + _(' applications / ') + appRank.clientCount + _(' clients'))
-							: (appRank.mode === 'legacy' ? _(' · device-wide aggregate (no per-client breakdown)') : '')))
+							? (' ' + _('· merged') + ' ' + appRank.items.length + ' ' + _('applications /') + ' ' + appRank.clientCount + ' ' + _('clients'))
+							: (appRank.mode === 'legacy' ? ' ' + _('· device-wide aggregate (no per-client breakdown)') : '')))
 				]),
 				appRank.items.length ? E('div', { 'class': 'zsqm-chips' }, appRank.items.slice(0, 24).map(function(item) {
 					var cardTitle = appRankTitle(item);
 					var queueTxt = appRankQueueText(item.queues);
-					var termText = item.clientCount > 0 ? (item.clientCount + _(' clients')) : '';
+					var termText = item.clientCount > 0 ? (item.clientCount + ' ' + _('clients')) : '';
 					return E('span', {
 						'class': 'zsqm-chip',
 						'style': 'cursor:pointer;',
 						'title': (appRank.mode === 'merge'
-							? (_('Click to view "') + cardTitle + _('" in ') + item.clientCount + _(' clients (flows / active time / bytes / queue); the dialog can apply an NPU hardware rate limit'))
+							? (_('Click to view "') + cardTitle + _('" in') + ' ' + item.clientCount + ' ' + _('clients (flows / active time / bytes / queue); the dialog can apply an NPU hardware rate limit'))
 							: _('Click to view "') + cardTitle + _('" global hit details and set an NPU PLCR-4K hardware limit')),
 						'click': function() { self.openAppUsageModal(item, appRank.mode); }
 					}, [
 						appIconEl(item.appId),
 						E('strong', {}, [appRankTextNode(cardTitle)]),
 						E('span', { 'class': 'zsqm-text-accent', 'style': 'font-weight:600;' }, queueTxt),
-						E('span', { 'class': 'zsqm-muted' }, fmtCompactNum(item.totalHits) + _(' flows')),
+						E('span', { 'class': 'zsqm-muted' }, fmtCompactNum(item.totalHits) + ' ' + _('flows')),
 						termText ? E('span', { 'class': 'zsqm-muted' }, termText) : null,
 						(appRank.mode === 'merge' && item.totalBytes > 0)
 							? E('span', { 'class': 'zsqm-muted', 'style': 'font-variant-numeric:tabular-nums;' }, fmtBytes(item.totalBytes))
@@ -2283,7 +2283,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			: today;
 		var isMultiDay = daily.length > 1;
 		var allEntry = self.buildAggregatedClient(clients);
-		allEntry.ip = (clients.length || 0) + _(' clients');
+		allEntry.ip = (clients.length || 0) + ' ' + _('clients');
 
 		var activeClient = allEntry;
 		if (self.selectedMac !== 'ALL') {
@@ -2326,10 +2326,10 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		});
 
 		var histStatusText = histEnabled
-			? (_('UBIFS low-wear archive: stored ') + (Number(hist.days_count) || dates.length) + _(' days · ') +
+			? (_('UBIFS low-wear archive: stored') + ' ' + (Number(hist.days_count) || dates.length) + ' ' + _('days ·') + ' ' +
 			   fmtBytes(hist.storage_bytes || 0) + ' · ' + fmtFlushInterval(flushMin) +
-			   _(' / saved on shutdown (keeping ') + retainDays + _(' days · last ') + fmtHistTs(hist.last_flush_ts) +
-			   (clockSynced ? '' : _(' · archive cleanup starts after NTP sync')) + _('）'))
+			   ' ' + _('/ saved on shutdown (keeping') + ' ' + retainDays + ' ' + _('days · last') + ' ' + fmtHistTs(hist.last_flush_ts) +
+			   (clockSynced ? '' : ' ' + _('· archive cleanup starts after NTP sync')) + _('）'))
 			: _('UBIFS history archive disabled (only current-boot memory records; enable under "Advanced" below)');
 
 		var histBar = E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
@@ -2415,7 +2415,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				var tot = (Number(d.rx_bytes) || 0) + (Number(d.tx_bytes) || 0);
 				return E('span', {
 					'class': 'zsqm-day-pill',
-					'title': _('click to view individually ') + d.date + _(' client behavior profile'),
+					'title': _('click to view individually') + ' ' + d.date + ' ' + _('client behavior profile'),
 					'click': function() {
 						self.histRangeMode = 'custom';
 						self.histStart = d.date;
@@ -2557,11 +2557,11 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 						E('div', { 'class': 'zsqm-sec-hd' }, [
 							E('div', {}, [
 								E('div', { 'class': 'zsqm-sec-title' },
-									[(activeClient.hostname || activeClient.ip || activeClient.mac) + _(' — application traffic and active-time profile')]),
+									[(activeClient.hostname || activeClient.ip || activeClient.mac) + ' ' + _('— application traffic and active-time profile')]),
 								E('div', { 'class': 'zsqm-muted' },
 									[ activeClient.mac === 'ALL'
-										? (_('range ') + rangeLabel + _(' · click any category or pie slice to view its applications, usage time and traffic, and apply a rate limit or policy'))
-										: ('MAC: ' + activeClient.mac + ' · IP: ' + (activeClient.ip || '-') + _(' · total traffic ') + fmtBytes((Number(activeClient.rx_bytes) || 0) + (Number(activeClient.tx_bytes) || 0)) + _('(click any category to view per-app time)')) ])
+										? (_('range') + ' ' + rangeLabel + ' ' + _('· click any category or pie slice to view its applications, usage time and traffic, and apply a rate limit or policy'))
+										: ('MAC: ' + activeClient.mac + ' · IP: ' + (activeClient.ip || '-') + ' ' + _('· total traffic') + ' ' + fmtBytes((Number(activeClient.rx_bytes) || 0) + (Number(activeClient.tx_bytes) || 0)) + _('(click any category to view per-app time)')) ])
 							]),
 							E('div', { 'class': 'zsqm-btn-row' }, [
 								E('button', {
@@ -2649,7 +2649,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 											cd.name
 										]),
 										E('span', { 'class': hasData ? 'zsqm-text-accent' : 'zsqm-muted', 'style': 'font-size:11px;font-weight:600;' },
-											(cs.app_count || 0) + _(' apps ›'))
+											(cs.app_count || 0) + ' ' + _('apps ›'))
 									]),
 									E('div', { 'style': 'display:flex;justify-content:space-between;align-items:baseline;margin-top:5px;font-size:11.5px;' }, [
 										E('span', { 'class': hasData ? 'zsqm-text-teal' : 'zsqm-muted', 'style': 'font-weight:600;' },
@@ -2706,7 +2706,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				try { info = JSON.parse(res.stdout || '{}'); } catch (e) {}
 				ui.hideModal();
 				ui.addTimeLimitedNotification(null, E('p', {},
-					_('cleared ') + (Number(info.deleted_files) || 0) + _(' days of history, freeing ') +
+					_('cleared') + ' ' + (Number(info.deleted_files) || 0) + ' ' + _('days of history, freeing') + ' ' +
 					fmtBytes(info.freed_bytes || 0) +
 					(info.cleared_live ? _(', and cleared today\'s memory stats.') : _('。'))), 3500, 'notice');
 				return self.fetchPanelData();
@@ -2721,7 +2721,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				histErrEl,
 				E('div', { 'class': 'zsqm-muted' },
 					dates.length
-						? (_('Existing archive on flash:') + earliest + _(' and ') + latest + _(' (total ') + dates.length + _(' days, using ') + fmtBytes(hist.storage_bytes || 0) + _('）。'))
+						? (_('Existing archive on flash:') + earliest + ' ' + _('and') + ' ' + latest + ' ' + _('(total') + ' ' + dates.length + ' ' + _('days, using') + ' ' + fmtBytes(hist.storage_bytes || 0) + _('）。'))
 						: _('No history archive files on flash; selecting a range that includes today clears today\'s live memory stats.')),
 				E('div', { 'class': 'zsqm-btn-row' }, [
 					E('span', { 'class': 'zsqm-text-sec', 'style': 'font-size:12.5px;font-weight:600;' }, _('Quick fill:')),
@@ -2856,7 +2856,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		ALL_CAT_DEFS.forEach(function(cd) {
 			var v = 'cat:' + cd.id;
 			catGroup.appendChild(E('option', { 'value': v, 'selected': initTargetVal === v ? '' : null },
-				[_('category · ') + cd.name + _('(whole category shares one hardware bucket)')]));
+				[_('category ·') + ' ' + cd.name + _('(whole category shares one hardware bucket)')]));
 		});
 		targetSel.appendChild(catGroup);
 
@@ -3031,10 +3031,10 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			summaryField(_('App'), title),
 			summaryField(_('Category'), catName),
 			summaryField(_('Queue'), queueText),
-			summaryField(_('Total hits'), fmtCompactNum(totalHits) + _(' flows'))
+			summaryField(_('Total hits'), fmtCompactNum(totalHits) + ' ' + _('flows'))
 		];
 		if (merged) {
-			summaryKids.push(summaryField(_('Clients'), rows.length + _(' devices')));
+			summaryKids.push(summaryField(_('Clients'), rows.length + ' ' + _('devices')));
 			summaryKids.push(summaryField(_('Total traffic'), fmtBytes(totalBytes)));
 			summaryKids.push(summaryField(_('Total active time'), fmtDuration(totalSec)));
 		}
@@ -3071,7 +3071,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 					E('td', {}, E('span', { 'class': 'zsqm-tag zsqm-tag-info' },
 						txt(appRankQueueText(cl.queues)))),
 					E('td', { 'style': 'font-variant-numeric:tabular-nums;white-space:nowrap;' },
-						txt(fmtCompactNum(cl.hits) + _(' flows'))),
+						txt(fmtCompactNum(cl.hits) + ' ' + _('flows'))),
 					E('td', { 'class': 'zsqm-text-teal', 'style': 'font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;' },
 						txt(fmtDuration(cl.activeSec))),
 					E('td', { 'style': 'font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;' },
@@ -3082,9 +3082,9 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			});
 
 			var footRow = E('tr', { 'style': 'font-weight:700;' }, [
-				E('td', {}, txt(_('Total (') + rows.length + _(' clients)'))),
+				E('td', {}, txt(_('Total (') + rows.length + ' ' + _('clients)'))),
 				E('td', {}, txt(queueText)),
-				E('td', {}, txt(fmtCompactNum(totalHits) + _(' flows'))),
+				E('td', {}, txt(fmtCompactNum(totalHits) + ' ' + _('flows'))),
 				E('td', { 'class': 'zsqm-text-teal' }, txt(fmtDuration(totalSec))),
 				E('td', {}, txt(fmtBytes(totalBytes))),
 				E('td', { 'style': 'text-align:right;' }, txt('100%'))
@@ -3140,7 +3140,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		}
 
 		ui.showModal(
-			String(title || '') + _(' — per-client usage breakdown'),
+			String(title || '') + ' ' + _('— per-client usage breakdown'),
 			[
 				E('div', { 'class': 'zsqm-modal-body' }, bodyKids),
 				E('div', { 'class': 'zsqm-modal-foot button-row right' }, footerBtns)
@@ -3216,7 +3216,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				]),
 				E('td', { 'class': 'zsqm-text-teal', 'style': 'font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;' }, fmtDuration(it.active_sec)),
 				E('td', { 'style': 'font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;' }, fmtBytes(it.bytes)),
-				E('td', { 'class': 'zsqm-muted', 'style': 'font-variant-numeric:tabular-nums;white-space:nowrap;' }, pct + ' · ' + fmtCompactNum(it.hits) + _(' flows')),
+				E('td', { 'class': 'zsqm-muted', 'style': 'font-variant-numeric:tabular-nums;white-space:nowrap;' }, pct + ' · ' + fmtCompactNum(it.hits) + ' ' + _('flows')),
 				E('td', { 'style': 'text-align:right;' }, it.app_id > 0 ? E('div', { 'style': 'display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;' }, [
 					E('button', {
 						'type': 'button',
@@ -3257,14 +3257,14 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			])
 		];
 
-		ui.showModal(E('span', {}, [ cname + _(' — active time and traffic breakdown by application in this category') ]), [
+		ui.showModal(E('span', {}, [ cname + ' ' + _('— active time and traffic breakdown by application in this category') ]), [
 			E('div', { 'class': 'zsqm-modal-body' }, [
 				E('div', { 'class': 'zsqm-subpanel', 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;' }, [
 					E('div', { 'class': 'zsqm-text-sec', 'style': 'font-size:12.5px;' }, [
 						E('strong', { 'style': 'color:var(--zsqm-text);' }, [scopeTitle]),
-						_(' · identified applications '), E('strong', { 'style': 'color:var(--zsqm-text);' }, String(apps.length)), _(' apps'),
-						_(' · total active time '), E('strong', { 'class': 'zsqm-text-teal' }, fmtDuration(totalCatSec)),
-						_(' · cumulative traffic '), E('strong', { 'style': 'color:var(--zsqm-text);' }, fmtBytes(totalCatBytes))
+						' ' + _('· identified applications') + ' ', E('strong', { 'style': 'color:var(--zsqm-text);' }, String(apps.length)), ' ' + _('apps'),
+						' ' + _('· total active time') + ' ', E('strong', { 'class': 'zsqm-text-teal' }, fmtDuration(totalCatSec)),
+						' ' + _('· cumulative traffic') + ' ', E('strong', { 'style': 'color:var(--zsqm-text);' }, fmtBytes(totalCatBytes))
 					]),
 					(cid >= 1 && cid <= 12) ? E('div', { 'class': 'zsqm-btn-row' }, [
 						E('button', {
@@ -3815,7 +3815,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			});
 			catIds.forEach(function(cid) {
 				tags.push(E('span', { 'class': 'zsqm-tag zsqm-tag-purple' },
-					[_('category · ') + (catNameMap[cid] || ('#' + cid))]));
+					[_('category ·') + ' ' + (catNameMap[cid] || ('#' + cid))]));
 			});
 
 			var appIds = [];
@@ -3831,7 +3831,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 					if (fa) anm = cleanAppLabel(fa.name);
 				}
 				tags.push(E('span', { 'class': 'zsqm-tag zsqm-tag-info' },
-					[_('application · ') + (anm || ('#' + aid))]));
+					[_('application ·') + ' ' + (anm || ('#' + aid))]));
 			});
 
 			if (!tags.length) {
@@ -3959,7 +3959,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 								'click': function() {
 									self.openAppLimitModal({ app_id: al.app_id, cat_id: al.cat_id, name: al.app_name, mac: al.mac });
 								}
-							}, [_('per-device limit · ') + l10nLabel(cleanAppLabel(al.app_name || al.label)) + ' ↑' + al.up_kbps + '/↓' + al.down_kbps + 'k (' + (al.flows || 0) + _('flows)')]);
+							}, [_('per-device limit ·') + ' ' + l10nLabel(cleanAppLabel(al.app_name || al.label)) + ' ↑' + al.up_kbps + '/↓' + al.down_kbps + 'k (' + (al.flows || 0) + _('flows)')]);
 						})) : '',
 
 						/* Scheduled / Quota L7 rules for this MAC */
@@ -4206,7 +4206,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 							ui.showModal(_('Confirm Remove External Rule Database (oaf.db)'), [
 								E('div', { 'class': 'zsqm-modal-body' }, [
 									rmErrEl,
-									E('p', {}, _('confirm removal of the external application signature database ') + OAF_DB_PATH + _(' and reload the NPU L7 rules?'))
+									E('p', {}, _('confirm removal of the external application signature database') + ' ' + OAF_DB_PATH + ' ' + _('and reload the NPU L7 rules?'))
 								]),
 								E('div', { 'class': 'zsqm-modal-foot button-row right' }, [ cBtn, rBtn ])
 							], 'cbi-modal', 'zsqm-modal');
@@ -4218,8 +4218,8 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				E('div', {}, [
 					E('div', { 'class': 'zsqm-sec-title' }, _('Custom Text Rules (/etc/sqm-npu/custom_oaf.cfg)')),
 					E('div', { 'class': 'zsqm-muted' },
-						_('Zero-builtin mode: the firmware ships no default application/port/protocol signatures. Currently loaded into the kernel: ') +
-						(cfg.domain_rules || 0) + _(' domains + ') + (cfg.sig_rules || 0) + _(' L7 signatures (custom_oaf.cfg takes precedence over oaf.db).'))
+						_('Zero-builtin mode: the firmware ships no default application/port/protocol signatures. Currently loaded into the kernel:') + ' ' +
+						(cfg.domain_rules || 0) + ' ' + _('domains +') + ' ' + (cfg.sig_rules || 0) + ' ' + _('L7 signatures (custom_oaf.cfg takes precedence over oaf.db).'))
 				]),
 				E('div', { 'class': 'zsqm-btn-row' }, [
 					E('button', {
@@ -4320,8 +4320,8 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 					[ String(conn.proto || '').toUpperCase() + ' · ' + conn.lan_ip + ':' + conn.lan_port + ' → ' + conn.peer_ip + ':' + conn.peer_port ]),
 				E('label', { 'class': 'zsqm-field' }, [E('span', {}, _('Hardware Policer Scope') + _('：')), scopeSel]),
 				E('div', { 'class': 'zsqm-form-grid-2' }, [
-					E('label', { 'class': 'zsqm-field' }, [E('span', {}, _('Upload Cap:') + _(' (kbit/s, 0 = unlimited)')), upIn]),
-					E('label', { 'class': 'zsqm-field' }, [E('span', {}, _('Download Cap:') + _(' (kbit/s, 0 = unlimited)')), downIn])
+					E('label', { 'class': 'zsqm-field' }, [E('span', {}, _('Upload Cap:') + ' ' + _('(kbit/s, 0 = unlimited)')), upIn]),
+					E('label', { 'class': 'zsqm-field' }, [E('span', {}, _('Download Cap:') + ' ' + _('(kbit/s, 0 = unlimited)')), downIn])
 				]),
 				E('div', {}, [E('span', { 'class': 'zsqm-muted' }, _('Common presets:')), flowPresetRow])
 			]),
@@ -4440,8 +4440,8 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		var fmtCapPair = function(u, d) {
 			var uk = Number(u) || 0, dk = Number(d) || 0;
 			if (uk > 0 && dk > 0) return '↑ ' + fmtKbps(uk) + ' · ↓ ' + fmtKbps(dk);
-			if (uk > 0) return '↑ ' + fmtKbps(uk) + _(' (upload only)');
-			if (dk > 0) return '↓ ' + fmtKbps(dk) + _(' (download only)');
+			if (uk > 0) return '↑ ' + fmtKbps(uk) + ' ' + _('(upload only)');
+			if (dk > 0) return '↓ ' + fmtKbps(dk) + ' ' + _('(download only)');
 			return _('Unlimited');
 		};
 
@@ -4477,14 +4477,14 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			var lportStr = fc.lport ? (':' + fc.lport) : ':*';
 			var pportStr = fc.pport ? (':' + fc.pport) : ':*';
 			var matchDesc = isL7
-				? (l10nLabel(cleanAppLabel(fc.app_name || (_('App#') + fc.app_id))) + ' · ' + (fc.mac ? (_('client ') + fc.mac) : _('Shared by all')))
+				? (l10nLabel(cleanAppLabel(fc.app_name || (_('App#') + fc.app_id))) + ' · ' + (fc.mac ? (_('client') + ' ' + fc.mac) : _('Shared by all')))
 				: (String(fc.proto || 'any').toUpperCase() + ' · ' + (fc.lan || '-') + lportStr + ' → ' + (fc.peer || 'any') + pportStr);
 			rows.push(E('tr', {}, [
 				E('td', {}, E('span', { 'class': 'zsqm-badge ' + (isL7 ? 'zsqm-b-vip' : 'zsqm-b-p2p') },
 					(isL7 ? _('L7 app bucket #') : (fc.scope === 'group' ? _('Port group #') : _('Per-flow PLCR #'))) + fc.id)),
 				E('td', { 'style': isL7 ? 'font-weight:600;font-size:12.5px;' : 'font-family:monospace;font-size:12px;' }, [matchDesc]),
 				E('td', {}, fmtCapPair(fc.up_kbps, fc.down_kbps)),
-				E('td', { 'class': 'zsqm-muted' }, _('linked ') + (fc.flows || 0) + _(' flows') + (fc.ttl_s ? (_(' · remaining ') + fc.ttl_s + 's') : _(' · always active'))),
+				E('td', { 'class': 'zsqm-muted' }, _('linked') + ' ' + (fc.flows || 0) + ' ' + _('flows') + (fc.ttl_s ? (' ' + _('· remaining') + ' ' + fc.ttl_s + 's') : ' ' + _('· always active'))),
 				E('td', { 'style': 'text-align:right;white-space:nowrap;' }, [
 					E('button', {
 						'type': 'button',
@@ -4503,7 +4503,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 
 		return E('div', { 'style': 'margin-bottom:14px;overflow-x:auto;' }, [
 			E('div', { 'class': 'zsqm-text-sec', 'style': 'font-size:13px;font-weight:700;margin-bottom:6px;' },
-				_('active hardware rate-limit rules (whole-device MAC buckets ') + hls.length + _(' · single-flow/port-group PLCR ') + fcs.length + _(' entries)')),
+				_('active hardware rate-limit rules (whole-device MAC buckets') + ' ' + hls.length + ' ' + _('· single-flow/port-group PLCR') + ' ' + fcs.length + ' ' + _('entries)')),
 			E('table', { 'class': 'zsqm-table' }, [
 				E('thead', {}, E('tr', {}, [
 					E('th', {}, _('Type')),
@@ -4673,13 +4673,15 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			segs.push(E('span', {
 				'class': 'zsqm-flow-dist-seg',
 				'style': 'width:' + pct.toFixed(2) + '%;background:' + qm.color + ';',
-				'title': 'Q' + idx + ' ' + qm.short + ' · ' + fmtBytes(qBytes[idx]) + ' · ' + qFlows[idx] + _(' connections')
+				'title': 'Q' + idx + ' ' + qm.short + ' · ' + fmtBytes(qBytes[idx]) + ' · ' + qFlows[idx] + ' ' + _('connections')
 			}));
 			legend.push(E('div', { 'class': 'zsqm-flow-dist-legend-item' }, [
-				E('span', { 'class': 'zsqm-flow-qdot', 'style': 'background:' + qm.color + ';' }),
-				E('span', { 'class': 'zsqm-flow-dist-name' }, [ txt('Q' + idx + ' ' + qm.short) ]),
-				E('span', { 'class': 'zsqm-flow-dist-val' }, [
-					txt(fmtBytes(qBytes[idx]) + ' · ' + qFlows[idx] + _(' connections') + ' · ' + (sumQB > 0 ? Math.round(pct) : 0) + '%')
+				E('div', { 'class': 'zsqm-flow-dist-top' }, [
+					E('span', { 'class': 'zsqm-flow-qdot', 'style': 'background:' + qm.color + ';' }),
+					E('span', { 'class': 'zsqm-flow-dist-name', 'title': 'Q' + idx + ' ' + qm.short }, [ txt('Q' + idx + ' ' + qm.short) ])
+				]),
+				E('span', { 'class': 'zsqm-flow-dist-val', 'title': fmtBytes(qBytes[idx]) + ' · ' + qFlows[idx] + ' ' + _('connections') + ' · ' + (sumQB > 0 ? Math.round(pct) : 0) + '%' }, [
+					txt(fmtBytes(qBytes[idx]) + ' · ' + qFlows[idx] + ' ' + _('connections') + ' · ' + (sumQB > 0 ? Math.round(pct) : 0) + '%')
 				])
 			]));
 		});
@@ -5469,13 +5471,13 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			if (!v) return true;
 			var parts = v.split(sepRe || /[\s,]+/);
 			if (parts.length !== 8)
-				return label + _(' needs exactly 8 integers (Q0-Q7).');
+				return label + ' ' + _('needs exactly 8 integers (Q0-Q7).');
 			for (var i = 0; i < parts.length; i++) {
 				if (!/^\d+$/.test(parts[i]))
-					return label + _(' must be an integer.');
+					return label + ' ' + _('must be an integer.');
 				var nv = Number(parts[i]);
 				if (nv < min || nv > max)
-					return label + _(' each value must be between ') + min + '–' + max + _(' to ');
+					return label + ' ' + _('each value must be between') + ' ' + min + '–' + max + ' ' + _('to') + ' ';
 			}
 			return true;
 		};

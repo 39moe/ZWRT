@@ -4,359 +4,6 @@ msgstr ""
 "Project-Id-Version: luci-app-zte-sqm 1.3.0\n"
 
 
-msgid " (current "
-msgstr ""
-
-msgid " (download only)"
-msgstr ""
-
-msgid " (kbit/s, 0 = unlimited)"
-msgstr ""
-
-msgid " (total "
-msgstr ""
-
-msgid " (upload only)"
-msgstr ""
-
-msgid " / saved on shutdown (keeping "
-msgstr ""
-
-msgid " / upload "
-msgstr ""
-
-msgid " L7 signatures"
-msgstr ""
-
-msgid " L7 signatures (custom_oaf.cfg takes precedence over oaf.db)."
-msgstr ""
-
-msgid " MB (>3x download)"
-msgstr ""
-
-msgid " OAF rules; smart priority mode schedules traffic by Q0-Q7 weights."
-msgstr ""
-
-msgid " With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply."
-msgstr ""
-
-msgid " active"
-msgstr ""
-
-msgid " active rules"
-msgstr ""
-
-msgid " alerts pending acknowledgement"
-msgstr ""
-
-msgid " and "
-msgstr ""
-
-msgid " and reload the NPU L7 rules?"
-msgstr ""
-
-msgid " application/category rate-limit or quota policies; manage them in the full policy view."
-msgstr ""
-
-msgid " applications"
-msgstr ""
-
-msgid " applications / "
-msgstr ""
-
-msgid " applications/"
-msgstr ""
-
-msgid " apps"
-msgstr ""
-
-msgid " apps · "
-msgstr ""
-
-msgid " apps ›"
-msgstr ""
-
-msgid " buckets"
-msgstr ""
-
-msgid " changes"
-msgstr ""
-
-msgid " client behavior profile"
-msgstr ""
-
-msgid " clients"
-msgstr ""
-
-msgid " clients (flows / active time / bytes / queue); the dialog can apply an NPU hardware rate limit"
-msgstr ""
-
-msgid " clients)"
-msgstr ""
-
-msgid " connections"
-msgstr ""
-
-msgid " days ago"
-msgstr ""
-
-msgid " days of history, freeing "
-msgstr ""
-
-msgid " days · "
-msgstr ""
-
-msgid " days · last "
-msgstr ""
-
-msgid " days, using "
-msgstr ""
-
-msgid " devices"
-msgstr ""
-
-msgid " differences"
-msgstr ""
-
-msgid " domain rules · "
-msgstr ""
-
-msgid " domains + "
-msgstr ""
-
-msgid " domains / "
-msgstr ""
-
-msgid " each value must be between "
-msgstr ""
-
-msgid " entries"
-msgstr ""
-
-msgid " entries)"
-msgstr ""
-
-msgid " entries, pending acknowledgement "
-msgstr ""
-
-msgid " entries."
-msgstr ""
-
-msgid " events"
-msgstr ""
-
-msgid " exercise snapshots"
-msgstr ""
-
-msgid " flows"
-msgstr ""
-
-msgid " hardware limits"
-msgstr ""
-
-msgid " host/application rules"
-msgstr ""
-
-msgid " hours ago"
-msgstr ""
-
-msgid " invalid entries"
-msgstr ""
-
-msgid " is back online"
-msgstr ""
-
-msgid " items"
-msgstr ""
-
-msgid " min ago"
-msgstr ""
-
-msgid " must be an integer."
-msgstr ""
-
-msgid " needs exactly 8 integers (Q0-Q7)."
-msgstr ""
-
-msgid " notifies you when it comes back online · "
-msgstr ""
-
-msgid " online devices"
-msgstr ""
-
-msgid " pending acknowledgement)"
-msgstr ""
-
-msgid " removed"
-msgstr ""
-
-msgid " rows"
-msgstr ""
-
-msgid " rules"
-msgstr ""
-
-msgid " rules · "
-msgstr ""
-
-msgid " rules)"
-msgstr ""
-
-msgid " rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply."
-msgstr ""
-
-msgid " s ago"
-msgstr ""
-
-msgid " signatures"
-msgstr ""
-
-msgid " snapshots"
-msgstr ""
-
-msgid " snapshots + current)"
-msgstr ""
-
-msgid " snapshots with the same ID"
-msgstr ""
-
-msgid " times"
-msgstr ""
-
-msgid " to "
-msgstr ""
-
-msgid " to compare; when none are selected, the two most recent are compared"
-msgstr ""
-
-msgid " whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them."
-msgstr ""
-
-msgid " · 1 Gbps hardware loopback"
-msgstr ""
-
-msgid " · NPU hardware MAC token bucket"
-msgstr ""
-
-msgid " · OAF rules "
-msgstr ""
-
-msgid " · always active"
-msgstr ""
-
-msgid " · application "
-msgstr ""
-
-msgid " · application limits "
-msgstr ""
-
-msgid " · archive cleanup starts after NTP sync"
-msgstr ""
-
-msgid " · blocks the whole device on a weekly schedule"
-msgstr ""
-
-msgid " · click a card to create a policy for that device"
-msgstr ""
-
-msgid " · click any category or pie slice to view its applications, usage time and traffic, and apply a rate limit or policy"
-msgstr ""
-
-msgid " · contains "
-msgstr ""
-
-msgid " · cumulative "
-msgstr ""
-
-msgid " · cumulative traffic "
-msgstr ""
-
-msgid " · custom "
-msgstr ""
-
-msgid " · custom .cfg"
-msgstr ""
-
-msgid " · device-wide aggregate (no per-client breakdown)"
-msgstr ""
-
-msgid " · disabled"
-msgstr ""
-
-msgid " · duration "
-msgstr ""
-
-msgid " · entry #"
-msgstr ""
-
-msgid " · hardware elephant/PCDN demotion "
-msgstr ""
-
-msgid " · identified applications "
-msgstr ""
-
-msgid " · includes icon pack"
-msgstr ""
-
-msgid " · last "
-msgstr ""
-
-msgid " · merged "
-msgstr ""
-
-msgid " · not classified"
-msgstr ""
-
-msgid " · online clients "
-msgstr ""
-
-msgid " · over the limit, the oldest "
-msgstr ""
-
-msgid " · ready"
-msgstr ""
-
-msgid " · remaining "
-msgstr ""
-
-msgid " · restore "
-msgstr ""
-
-msgid " · selected for comparison"
-msgstr ""
-
-msgid " · shaping buckets "
-msgstr ""
-
-msgid " · single flow "
-msgstr ""
-
-msgid " · single-flow/port-group PLCR "
-msgstr ""
-
-msgid " · size "
-msgstr ""
-
-msgid " · total active time "
-msgstr ""
-
-msgid " · total traffic "
-msgstr ""
-
-msgid " · unsaved"
-msgstr ""
-
-msgid " · upload "
-msgstr ""
-
-msgid " — active time and traffic breakdown by application in this category"
-msgstr ""
-
-msgid " — application traffic and active-time profile"
-msgstr ""
-
-msgid " — per-client usage breakdown"
-msgstr ""
 
 msgid "\" ("
 msgstr ""
@@ -370,7 +17,7 @@ msgstr ""
 msgid "\" global hit details and set an NPU PLCR-4K hardware limit"
 msgstr ""
 
-msgid "\" in "
+msgid "\" in"
 msgstr ""
 
 msgid "\" to the current configuration and pushes them to the NPU."
@@ -451,16 +98,25 @@ msgstr ""
 msgid "(click to open App Rules)"
 msgstr ""
 
+msgid "(current"
+msgstr ""
+
 msgid "(current slot)"
 msgstr ""
 
 msgid "(current state only)"
 msgstr ""
 
+msgid "(download only)"
+msgstr ""
+
 msgid "(empty)"
 msgstr ""
 
 msgid "(first 60 shown)"
+msgstr ""
+
+msgid "(kbit/s, 0 = unlimited)"
 msgstr ""
 
 msgid "(kept on upgrade)."
@@ -478,13 +134,19 @@ msgstr ""
 msgid "(orange = current, 30 min/bar, in-memory live stats · low-wear optional daily archive)"
 msgstr ""
 
+msgid "(total"
+msgstr ""
+
+msgid "(upload only)"
+msgstr ""
+
 msgid "(whole category shares one hardware bucket)"
 msgstr ""
 
 msgid ") and re-apply NPU hardware shaping immediately."
 msgstr ""
 
-msgid ") · L7 signature match "
+msgid ") · L7 signature match"
 msgstr ""
 
 msgid "), but ZOAF header or CRC32 validation failed; upload a valid oaf.db or remove it."
@@ -520,19 +182,25 @@ msgstr ""
 msgid "+ Video & audio template"
 msgstr ""
 
-msgid ", OAF rules "
+msgid ", OAF rules"
 msgstr ""
 
 msgid ", and cleared today's memory stats."
 msgstr ""
 
-msgid ", covers "
+msgid ", covers"
 msgstr ""
 
 msgid ", diff list truncated"
 msgstr ""
 
 msgid ", priority mode:"
+msgstr ""
+
+msgid "/ saved on shutdown (keeping"
+msgstr ""
+
+msgid "/ upload"
 msgstr ""
 
 msgid "0 = effective immediately in the slot"
@@ -2464,6 +2132,12 @@ msgstr ""
 msgid "L7 hardware buckets"
 msgstr ""
 
+msgid "L7 signatures"
+msgstr ""
+
+msgid "L7 signatures (custom_oaf.cfg takes precedence over oaf.db)."
+msgstr ""
+
 msgid "LAN DSCP Trust Policy"
 msgstr ""
 
@@ -2611,6 +2285,9 @@ msgstr ""
 msgid "MAC bucket #"
 msgstr ""
 
+msgid "MB (>3x download)"
+msgstr ""
+
 msgid "Mainline DHT"
 msgstr ""
 
@@ -2728,7 +2405,7 @@ msgstr ""
 msgid "NPU hardware token bucket · UL/DL limit"
 msgstr ""
 
-msgid "NPU shaping active · "
+msgid "NPU shaping active ·"
 msgstr ""
 
 msgid "NPU-first line-rate traffic shaping, custom OpenAppFilter (OAF) signature engine, Q0–Q7 hot weight tuning, and per-flow/group/MAC hardware rate limiting for SR1010."
@@ -2950,10 +2627,13 @@ msgstr ""
 msgid "OAF queue split active"
 msgstr ""
 
-msgid "OAF queue split active · "
+msgid "OAF queue split active ·"
 msgstr ""
 
 msgid "OAF rules active; Q0–Q7 scheduled by weight"
+msgstr ""
+
+msgid "OAF rules; smart priority mode schedules traffic by Q0-Q7 weights."
 msgstr ""
 
 msgid "OAF-rule driven only (zero built-in heuristics): acts only when queue split is active on OAF-matched @bt/Q7 and @bulk/Q6 downlink traffic; hardware rate-limit mode requires \"Downlink limit > 0\" above."
@@ -3116,9 +2796,6 @@ msgid "PLCR 4095 Dedicated WAN Downlink Pipe (recommended: full 2.5G LAN speed +
 msgstr ""
 
 msgid "PLCR buckets"
-msgstr ""
-
-msgid "PLCR buckets "
 msgstr ""
 
 msgid "PLCR limit attached ↓"
@@ -3355,7 +3032,7 @@ msgstr ""
 msgid "Q0 · Control & Real-time"
 msgstr ""
 
-msgid "Q0-Q7 cumulative queue bytes (total "
+msgid "Q0-Q7 cumulative queue bytes (total"
 msgstr ""
 
 msgid "Q0–Q7 DWRR Weights"
@@ -4387,13 +4064,13 @@ msgstr ""
 msgid "UBIFS history archive disabled (only current-boot memory records; enable under \"Advanced\" below)"
 msgstr ""
 
-msgid "UBIFS low-wear archive: stored "
+msgid "UBIFS low-wear archive: stored"
 msgstr ""
 
 msgid "UC Video"
 msgstr ""
 
-msgid "UCI currently has enabled=1 (download "
+msgid "UCI currently has enabled=1 (download"
 msgstr ""
 
 msgid "UDP Game / STUN"
@@ -4657,6 +4334,9 @@ msgstr ""
 msgid "Windows Update"
 msgstr ""
 
+msgid "With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply."
+msgstr ""
+
 msgid "With rate"
 msgstr ""
 
@@ -4729,7 +4409,7 @@ msgstr ""
 msgid "Zero built-in rules · external OAF engine"
 msgstr ""
 
-msgid "Zero-builtin mode: the firmware ships no default application/port/protocol signatures. Currently loaded into the kernel: "
+msgid "Zero-builtin mode: the firmware ships no default application/port/protocol signatures. Currently loaded into the kernel:"
 msgstr ""
 
 msgid "Zhihu"
@@ -4744,61 +4424,115 @@ msgstr ""
 msgid "aa:bb:cc:dd:ee:ff or 192.168.x.x"
 msgstr ""
 
-msgid "acknowledged at "
+msgid "acknowledged at"
 msgstr ""
 
-msgid "active hardware rate-limit rules (whole-device MAC buckets "
+msgid "active"
+msgstr ""
+
+msgid "active hardware rate-limit rules (whole-device MAC buckets"
+msgstr ""
+
+msgid "active rules"
 msgstr ""
 
 msgid "ago"
 msgstr ""
 
-msgid "another "
+msgid "alerts pending acknowledgement"
+msgstr ""
+
+msgid "and"
+msgstr ""
+
+msgid "and reload the NPU L7 rules?"
+msgstr ""
+
+msgid "another"
 msgstr ""
 
 msgid "append"
 msgstr ""
 
-msgid "application · "
+msgid "application ·"
+msgstr ""
+
+msgid "application/category rate-limit or quota policies; manage them in the full policy view."
+msgstr ""
+
+msgid "applications"
+msgstr ""
+
+msgid "applications /"
+msgstr ""
+
+msgid "applications/"
+msgstr ""
+
+msgid "apps"
+msgstr ""
+
+msgid "apps ·"
+msgstr ""
+
+msgid "apps ›"
 msgstr ""
 
 msgid "audit entries with config diffs and timestamps will appear here and can be rolled back in one click."
 msgstr ""
 
-msgid "category · "
+msgid "buckets"
 msgstr ""
 
-msgid "cleared "
+msgid "category ·"
 msgstr ""
 
-msgid "click to view individually "
+msgid "changes"
 msgstr ""
 
-msgid "client "
+msgid "cleared"
+msgstr ""
+
+msgid "click to view individually"
+msgstr ""
+
+msgid "client"
+msgstr ""
+
+msgid "client behavior profile"
 msgstr ""
 
 msgid "clients"
 msgstr ""
 
-msgid "compare up to "
+msgid "clients (flows / active time / bytes / queue); the dialog can apply an NPU hardware rate limit"
 msgstr ""
 
-msgid "confirm removal of the external application signature database "
+msgid "clients)"
 msgstr ""
 
-msgid "covers "
+msgid "compare up to"
 msgstr ""
 
-msgid "cumulative total "
+msgid "confirm removal of the external application signature database"
 msgstr ""
 
-msgid "cumulative upload "
+msgid "connections"
 msgstr ""
 
-msgid "current OAF rules: "
+msgid "covers"
 msgstr ""
 
-msgid "currently active "
+msgid "cumulative total"
+msgstr ""
+
+msgid "cumulative upload"
+msgstr ""
+
+msgid "current OAF rules:"
+msgstr ""
+
+msgid "currently active"
 msgstr ""
 
 msgid "custom_oaf.cfg saved (SQM is disabled; enable it in Flow Overview → Basic Settings and save to activate the queue split)."
@@ -4810,25 +4544,52 @@ msgstr ""
 msgid "custom_oaf.cfg saved; hardware queue split and rule table synced."
 msgstr ""
 
-msgid "detected "
+msgid "days ago"
 msgstr ""
 
-msgid "detected whole-device policy limit "
+msgid "days of history, freeing"
+msgstr ""
+
+msgid "days ·"
+msgstr ""
+
+msgid "days · last"
+msgstr ""
+
+msgid "days, using"
+msgstr ""
+
+msgid "detected"
+msgstr ""
+
+msgid "detected whole-device policy limit"
 msgstr ""
 
 msgid "devices"
 msgstr ""
 
+msgid "differences"
+msgstr ""
+
 msgid "dnsmasq nftset Acceleration"
 msgstr ""
 
-msgid "domain match "
+msgid "domain match"
 msgstr ""
 
-msgid "download "
+msgid "domain rules ·"
 msgstr ""
 
-msgid "download suppression: three-stage smart · "
+msgid "domains +"
+msgstr ""
+
+msgid "domains /"
+msgstr ""
+
+msgid "download"
+msgstr ""
+
+msgid "download suppression: three-stage smart ·"
 msgstr ""
 
 msgid "e.g. 100"
@@ -4843,22 +4604,40 @@ msgstr ""
 msgid "e.g. after limiting gaming to 20 Mbps"
 msgstr ""
 
+msgid "each value must be between"
+msgstr ""
+
 msgid "entries"
+msgstr ""
+
+msgid "entries)"
+msgstr ""
+
+msgid "entries, pending acknowledgement"
+msgstr ""
+
+msgid "entries."
 msgstr ""
 
 msgid "events"
 msgstr ""
 
-msgid "every "
+msgid "every"
 msgstr ""
 
-msgid "exercise snapshots imported: added "
+msgid "exercise snapshots"
 msgstr ""
 
-msgid "exported "
+msgid "exercise snapshots imported: added"
 msgstr ""
 
-msgid "first "
+msgid "exported"
+msgstr ""
+
+msgid "first"
+msgstr ""
+
+msgid "flows"
 msgstr ""
 
 msgid "flows)"
@@ -4867,37 +4646,67 @@ msgstr ""
 msgid "h"
 msgstr ""
 
-msgid "host "
+msgid "hardware limits"
 msgstr ""
 
-msgid "host limit "
+msgid "host"
+msgstr ""
+
+msgid "host limit"
+msgstr ""
+
+msgid "host/application rules"
+msgstr ""
+
+msgid "hours ago"
 msgstr ""
 
 msgid "iQIYI"
 msgstr ""
 
-msgid "idle · last active "
+msgid "idle · last active"
 msgstr ""
 
-msgid "interface "
+msgid "interface"
 msgstr ""
 
-msgid "linked "
+msgid "invalid entries"
 msgstr ""
 
-msgid "live · "
+msgid "is back online"
 msgstr ""
 
-msgid "loaded "
+msgid "items"
+msgstr ""
+
+msgid "linked"
+msgstr ""
+
+msgid "live ·"
+msgstr ""
+
+msgid "loaded"
 msgstr ""
 
 msgid "min"
 msgstr ""
 
-msgid "no auto-refresh on this view · last "
+msgid "min ago"
 msgstr ""
 
-msgid "oaf.db disabled · "
+msgid "must be an integer."
+msgstr ""
+
+msgid "needs exactly 8 integers (Q0-Q7)."
+msgstr ""
+
+msgid "no auto-refresh on this view · last"
+msgstr ""
+
+msgid "notifies you when it comes back online ·"
+msgstr ""
+
+msgid "oaf.db disabled ·"
 msgstr ""
 
 msgid "oaf.db not installed"
@@ -4924,70 +4733,112 @@ msgstr ""
 msgid "oaf.db · not installed"
 msgstr ""
 
-msgid "other "
+msgid "online devices"
 msgstr ""
 
-msgid "over the limit; removing the oldest "
+msgid "other"
 msgstr ""
 
-msgid "per-device limit · "
+msgid "over the limit; removing the oldest"
 msgstr ""
 
-msgid "policy limit "
+msgid "pending acknowledgement)"
+msgstr ""
+
+msgid "per-device limit ·"
+msgstr ""
+
+msgid "policy limit"
 msgstr ""
 
 msgid "pon (Optical PON WAN)"
 msgstr ""
 
-msgid "primary queue "
+msgid "primary queue"
 msgstr ""
 
-msgid "quantum "
+msgid "quantum"
 msgstr ""
 
-msgid "quick setup applied: SQM enabled, download "
+msgid "quick setup applied: SQM enabled, download"
 msgstr ""
 
-msgid "range "
+msgid "range"
+msgstr ""
+
+msgid "removed"
 msgstr ""
 
 msgid "replace"
 msgstr ""
 
-msgid "restores the full sqm-npu configuration before this operation (including "
+msgid "restores the full sqm-npu configuration before this operation (including"
+msgstr ""
+
+msgid "rows"
 msgstr ""
 
 msgid "rules"
 msgstr ""
 
-msgid "run "
+msgid "rules ·"
 msgstr ""
 
-msgid "running ↑ "
+msgid "rules)"
+msgstr ""
+
+msgid "rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply."
+msgstr ""
+
+msgid "run"
+msgstr ""
+
+msgid "running ↑"
 msgstr ""
 
 msgid "s"
 msgstr ""
 
-msgid "skipped "
+msgid "s ago"
+msgstr ""
+
+msgid "signatures"
+msgstr ""
+
+msgid "skipped"
+msgstr ""
+
+msgid "snapshots"
+msgstr ""
+
+msgid "snapshots + current)"
 msgstr ""
 
 msgid "snapshots can be compared; uncheck one first."
 msgstr ""
 
+msgid "snapshots with the same ID"
+msgstr ""
+
+msgid "times"
+msgstr ""
+
 msgid "to"
+msgstr ""
+
+msgid "to compare; when none are selected, the two most recent are compared"
 msgstr ""
 
 msgid "to schedule by app/category, prepare your own rules and import them in App Rules."
 msgstr ""
 
-msgid "total "
+msgid "total"
 msgstr ""
 
 msgid "uTP (BEP-29)"
 msgstr ""
 
-msgid "upload "
+msgid "upload"
 msgstr ""
 
 msgid "vivo Store"
@@ -4996,10 +4847,139 @@ msgstr ""
 msgid "which lacks per-client dimensions; per-client details will be used automatically once mac-snap client app stats are available."
 msgstr ""
 
+msgid "whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them."
+msgstr ""
+
+msgid "· 1 Gbps hardware loopback"
+msgstr ""
+
+msgid "· NPU hardware MAC token bucket"
+msgstr ""
+
+msgid "· OAF rules"
+msgstr ""
+
+msgid "· always active"
+msgstr ""
+
+msgid "· application"
+msgstr ""
+
+msgid "· application limits"
+msgstr ""
+
+msgid "· archive cleanup starts after NTP sync"
+msgstr ""
+
+msgid "· blocks the whole device on a weekly schedule"
+msgstr ""
+
+msgid "· click a card to create a policy for that device"
+msgstr ""
+
+msgid "· click any category or pie slice to view its applications, usage time and traffic, and apply a rate limit or policy"
+msgstr ""
+
+msgid "· contains"
+msgstr ""
+
+msgid "· cumulative"
+msgstr ""
+
+msgid "· cumulative traffic"
+msgstr ""
+
+msgid "· custom"
+msgstr ""
+
+msgid "· custom .cfg"
+msgstr ""
+
+msgid "· device-wide aggregate (no per-client breakdown)"
+msgstr ""
+
+msgid "· disabled"
+msgstr ""
+
+msgid "· duration"
+msgstr ""
+
+msgid "· entry #"
+msgstr ""
+
+msgid "· hardware elephant/PCDN demotion"
+msgstr ""
+
+msgid "· identified applications"
+msgstr ""
+
+msgid "· includes icon pack"
+msgstr ""
+
+msgid "· last"
+msgstr ""
+
+msgid "· merged"
+msgstr ""
+
+msgid "· not classified"
+msgstr ""
+
+msgid "· online clients"
+msgstr ""
+
+msgid "· over the limit, the oldest"
+msgstr ""
+
+msgid "· ready"
+msgstr ""
+
+msgid "· remaining"
+msgstr ""
+
+msgid "· restore"
+msgstr ""
+
+msgid "· selected for comparison"
+msgstr ""
+
+msgid "· shaping buckets"
+msgstr ""
+
+msgid "· single flow"
+msgstr ""
+
+msgid "· single-flow/port-group PLCR"
+msgstr ""
+
+msgid "· size"
+msgstr ""
+
+msgid "· total active time"
+msgstr ""
+
+msgid "· total traffic"
+msgstr ""
+
+msgid "· unsaved"
+msgstr ""
+
+msgid "· upload"
+msgstr ""
+
 msgid "— Quick select from online clients —"
 msgstr ""
 
 msgid "— Select an identified app or category to limit —"
+msgstr ""
+
+msgid "— active time and traffic breakdown by application in this category"
+msgstr ""
+
+msgid "— application traffic and active-time profile"
+msgstr ""
+
+msgid "— per-client usage breakdown"
 msgstr ""
 
 msgid "↑"

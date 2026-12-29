@@ -31,15 +31,15 @@ var methods = {
 		var title, desc;
 		if (!enabled) {
 			title = _('SQM not enabled · 3 steps to get started');
-			desc = _('Enter your ISP plan bandwidth, pick a priority mode and enable. Current rule database:') + dbInfo.shortText + _(', OAF rules ') + totalOaf + _(' entries.') +
+			desc = _('Enter your ISP plan bandwidth, pick a priority mode and enable. Current rule database:') + dbInfo.shortText + _(', OAF rules') + ' ' + totalOaf + ' ' + _('entries.') +
 				_('Without rules, SQM still shapes aggregate bandwidth and host/app limits, but Q0–Q7 stay even.');
 		} else if (!hwActive) {
 			title = _('Enabled setting saved, not yet applied to NPU hardware');
-			desc = _('UCI currently has enabled=1 (download ') + fmtKbps(cfg.download || 0) + _(' · upload ') + fmtKbps(cfg.upload || 0) +
+			desc = _('UCI currently has enabled=1 (download') + ' ' + fmtKbps(cfg.download || 0) + ' ' + _('· upload') + ' ' + fmtKbps(cfg.upload || 0) +
 				_('), but hardware shaping is not active. Open the Setup Guide to confirm and apply, or click "Save & Apply" on the Settings tab.');
 		} else {
 			title = _('SQM is enabled, but Q0–Q7 queues are not split yet');
-			desc = _('current OAF rules: ') + totalOaf + _(' rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply.') +
+			desc = _('current OAF rules:') + ' ' + totalOaf + ' ' + _('rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply.') +
 				_('To split queues, prepare and load your own rules (this plugin ships no rule database or rule content).');
 		}
 		return E('div', { 'class': 'zsqm-guide' + (!enabled ? '' : ' is-warn'), 'role': 'region', 'aria-label': _('SQM Setup Guide') }, [
@@ -82,7 +82,7 @@ var methods = {
 		var curProfile = String(uci.get('sqm-npu', 'wan', 'profile') || 'smart') === 'balanced' ? 'balanced' : 'smart';
 		var wanText = (cfg.wan_dev && cfg.wan_dev !== 'auto')
 			? (cfg.wan_dev + (cfg.wan_phys && cfg.wan_dev !== cfg.wan_phys ? (_('（') + cfg.wan_phys + _('）')) : ''))
-			: (_('Auto-detect') + (cfg.wan_phys ? (_(' (current ') + cfg.wan_phys + _('）')) : ''));
+			: (_('Auto-detect') + (cfg.wan_phys ? (' ' + _('(current') + ' ' + cfg.wan_phys + _('）')) : ''));
 
 		var parseLimit = function(raw) {
 			var v = String(raw == null ? '' : raw).trim();
@@ -138,8 +138,8 @@ var methods = {
 			if (down == null || up == null) {
 				parts.push(_('Limit must be an integer 0–2500000 (kbit/s); 0 = unlimited.'));
 			} else {
-				parts.push(_('Will write and enable:') + (down > 0 ? (_('download ') + fmtKbps(down) + _('（') + down + ' kbit/s）') : _('Downlink unlimited')) +
-					' · ' + (up > 0 ? (_('upload ') + fmtKbps(up) + _('（') + up + ' kbit/s）') : _('Uplink unlimited')));
+				parts.push(_('Will write and enable:') + (down > 0 ? (_('download') + ' ' + fmtKbps(down) + _('（') + down + ' kbit/s）') : _('Downlink unlimited')) +
+					' · ' + (up > 0 ? (_('upload') + ' ' + fmtKbps(up) + _('（') + up + ' kbit/s）') : _('Uplink unlimited')));
 				if (down > 0 && down < 1000)
 					parts.push(_('Downlink is below 1 Mbps; please confirm the value.'));
 				if (up > 0 && up < 500)
@@ -166,7 +166,7 @@ var methods = {
 		refreshSummary();
 
 		var rulesNote = totalOaf > 0
-			? (_('loaded ') + totalOaf + _(' OAF rules; smart priority mode schedules traffic by Q0-Q7 weights.'))
+			? (_('loaded') + ' ' + totalOaf + ' ' + _('OAF rules; smart priority mode schedules traffic by Q0-Q7 weights.'))
 			: (_('No rules available: Q0–Q7 stay even, only aggregate shaping and host/app limits apply. To respect software copyright, this plugin ships no rule database or rule content;') +
 				_('to schedule by app/category, prepare your own rules and import them in App Rules.'));
 
@@ -209,7 +209,7 @@ var methods = {
 					E('div', { 'class': 'zsqm-guide-step-h' }, _('3) Rule Database & Queue State')),
 					E('div', { 'class': 'zsqm-btn-row' }, [
 						E('span', { 'class': 'zsqm-tag ' + (dbInfo.tagCls || 'zsqm-tag-neutral') }, dbInfo.tagText || _('Not installed')),
-						E('span', { 'class': 'zsqm-guide-note' }, dbInfo.shortText + _(' · OAF rules ') + totalOaf + _(' entries'))
+						E('span', { 'class': 'zsqm-guide-note' }, dbInfo.shortText + ' ' + _('· OAF rules') + ' ' + totalOaf + ' ' + _('entries'))
 					]),
 					E('div', { 'class': 'zsqm-guide-note' }, rulesNote)
 				])
@@ -255,11 +255,11 @@ var methods = {
 					if (res && res.code !== 0)
 						throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 					ui.hideModal();
-					var msg = _('quick setup applied: SQM enabled, download ') + (down > 0 ? fmtKbps(down) : _('Unlimited')) +
-						_(' / upload ') + (up > 0 ? fmtKbps(up) : _('Unlimited')) + _(', priority mode:') +
+					var msg = _('quick setup applied: SQM enabled, download') + ' ' + (down > 0 ? fmtKbps(down) : _('Unlimited')) +
+						' ' + _('/ upload') + ' ' + (up > 0 ? fmtKbps(up) : _('Unlimited')) + _(', priority mode:') +
 						(profile === 'balanced' ? _('Balanced pass-through') : _('Smart priority')) + _('。');
 					if (profile !== 'balanced' && totalOaf === 0)
-						msg += _(' With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply.');
+						msg += ' ' + _('With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply.');
 					ui.addTimeLimitedNotification(null, E('p', {}, [msg]), 8000, 'notice');
 					self.activePanel = 'overview';
 					self.guideDismissed = false;
@@ -368,7 +368,7 @@ var methods = {
 			'history-rollback': _('Rollback Config'),
 			'alerts-ack': _('Acknowledge Alert')
 		};
-		return map[cmd] || (_('run ') + cmd);
+		return map[cmd] || (_('run') + ' ' + cmd);
 	},
 
 	renderFeedbackBar: function() {

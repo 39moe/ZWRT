@@ -5,359 +5,6 @@ msgstr ""
 "Language: zh_Hans\n"
 
 
-msgid " (current "
-msgstr "（当前 "
-
-msgid " (download only)"
-msgstr " (仅限下行)"
-
-msgid " (kbit/s, 0 = unlimited)"
-msgstr " (kbit/s，0 不限)"
-
-msgid " (total "
-msgstr "（共 "
-
-msgid " (upload only)"
-msgstr " (仅限上行)"
-
-msgid " / saved on shutdown (keeping "
-msgstr " / 关机落盘（保留 "
-
-msgid " / upload "
-msgstr " / 上行 "
-
-msgid " L7 signatures"
-msgstr " 条七层特征"
-
-msgid " L7 signatures (custom_oaf.cfg takes precedence over oaf.db)."
-msgstr " 条七层特征（custom_oaf.cfg 优先级高于 oaf.db）。"
-
-msgid " MB (>3x download)"
-msgstr " MB (>3x 下行)"
-
-msgid " OAF rules; smart priority mode schedules traffic by Q0-Q7 weights."
-msgstr " 条 OAF 规则；智能优先模式下将按 Q0–Q7 权重调度。"
-
-msgid " With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply."
-msgstr " 当前 OAF 规则为 0：Q0–Q7 仍为均匀队列，仅带宽整形/限速生效。"
-
-msgid " active"
-msgstr " 生效"
-
-msgid " active rules"
-msgstr " 条活动规则"
-
-msgid " alerts pending acknowledgement"
-msgstr " 告警待确认"
-
-msgid " and "
-msgstr " 等 "
-
-msgid " and reload the NPU L7 rules?"
-msgstr " 并重新加载 NPU 七层规则？"
-
-msgid " application/category rate-limit or quota policies; manage them in the full policy view."
-msgstr " 条应用/分类限速或配额策略，可在完整策略面板中管理。"
-
-msgid " applications"
-msgstr " 应用"
-
-msgid " applications / "
-msgstr " 个应用 / "
-
-msgid " applications/"
-msgstr " 应用/"
-
-msgid " apps"
-msgstr " 款"
-
-msgid " apps · "
-msgstr " 款应用 · "
-
-msgid " apps ›"
-msgstr " 款应用 ›"
-
-msgid " buckets"
-msgstr " 桶"
-
-msgid " changes"
-msgstr " 项变更"
-
-msgid " client behavior profile"
-msgstr " 的终端行为画像"
-
-msgid " clients"
-msgstr " 台终端"
-
-msgid " clients (flows / active time / bytes / queue); the dialog can apply an NPU hardware rate limit"
-msgstr " 台终端上的用量明细（流数 / 活跃时长 / 字节 / 队列），弹窗内可下发 NPU 硬件限速"
-
-msgid " clients)"
-msgstr " 台终端）"
-
-msgid " connections"
-msgstr " 条连接"
-
-msgid " days ago"
-msgstr " 天前"
-
-msgid " days of history, freeing "
-msgstr " 天历史归档，释放 "
-
-msgid " days · "
-msgstr " 天 · "
-
-msgid " days · last "
-msgstr " 天 · 最近 "
-
-msgid " days, using "
-msgstr " 天，占用 "
-
-msgid " devices"
-msgstr " 台"
-
-msgid " differences"
-msgstr " 项差异"
-
-msgid " domain rules · "
-msgstr " 条域名规则 · "
-
-msgid " domains + "
-msgstr " 条域名 + "
-
-msgid " domains / "
-msgstr " 域名 / "
-
-msgid " each value must be between "
-msgstr " 每个值必须在 "
-
-msgid " entries"
-msgstr " 条"
-
-msgid " entries)"
-msgstr " 条）"
-
-msgid " entries, pending acknowledgement "
-msgstr " 条，待确认 "
-
-msgid " entries."
-msgstr " 条。"
-
-msgid " events"
-msgstr " 条事件"
-
-msgid " exercise snapshots"
-msgstr " 条演习快照"
-
-msgid " flows"
-msgstr " 条流"
-
-msgid " hardware limits"
-msgstr " 条硬件限速"
-
-msgid " host/application rules"
-msgstr " 条主机/应用"
-
-msgid " hours ago"
-msgstr " 小时前"
-
-msgid " invalid entries"
-msgstr " 条无效条目"
-
-msgid " is back online"
-msgstr " 已重新上线"
-
-msgid " items"
-msgstr " 项"
-
-msgid " min ago"
-msgstr " 分钟前"
-
-msgid " must be an integer."
-msgstr " 只能包含整数。"
-
-msgid " needs exactly 8 integers (Q0-Q7)."
-msgstr " 需要恰好 8 个整数（Q0–Q7）。"
-
-msgid " notifies you when it comes back online · "
-msgstr " 重新上线时会提醒你 · "
-
-msgid " online devices"
-msgstr " 台在线设备"
-
-msgid " pending acknowledgement)"
-msgstr " 条待确认）"
-
-msgid " removed"
-msgstr " 条已移除"
-
-msgid " rows"
-msgstr " 行"
-
-msgid " rules"
-msgstr " 条规则"
-
-msgid " rules · "
-msgstr " 规则 · "
-
-msgid " rules)"
-msgstr " 规则)"
-
-msgid " rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply."
-msgstr " 条，Q0–Q7 保持均匀 4096 B，仅总带宽整形与主机/应用限速生效。"
-
-msgid " s ago"
-msgstr " 秒前"
-
-msgid " signatures"
-msgstr " 特征"
-
-msgid " snapshots"
-msgstr " 条快照"
-
-msgid " snapshots + current)"
-msgstr " 条快照 + 当前）"
-
-msgid " snapshots with the same ID"
-msgstr " 条同 ID 快照"
-
-msgid " times"
-msgstr " 次"
-
-msgid " to "
-msgstr " 之间。"
-
-msgid " to compare; when none are selected, the two most recent are compared"
-msgstr " 条进行多次对比；未勾选时默认对比最近两次"
-
-msgid " whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them."
-msgstr " 条整机定时断网规则，此处编辑最近一条；清除将移除全部整机定时断网规则。"
-
-msgid " · 1 Gbps hardware loopback"
-msgstr " · 1Gbps 硬件环回"
-
-msgid " · NPU hardware MAC token bucket"
-msgstr " · NPU 硬件 MAC 令牌桶"
-
-msgid " · OAF rules "
-msgstr " · OAF 规则 "
-
-msgid " · always active"
-msgstr " · 常驻生效"
-
-msgid " · application "
-msgstr " · 应用 "
-
-msgid " · application limits "
-msgstr " 条 · 应用限速 "
-
-msgid " · archive cleanup starts after NTP sync"
-msgstr " · 待 NTP 同步后激活归档清理"
-
-msgid " · blocks the whole device on a weekly schedule"
-msgstr " · 按周计划自动阻断整机网络"
-
-msgid " · click a card to create a policy for that device"
-msgstr " · 点击卡片即可为该终端创建策略"
-
-msgid " · click any category or pie slice to view its applications, usage time and traffic, and apply a rate limit or policy"
-msgstr " · 点击任意大类或饼图扇区可查看该类下各应用使用时长、流量与一键限速/管控"
-
-msgid " · contains "
-msgstr " · 收录 "
-
-msgid " · cumulative "
-msgstr " · 累计 "
-
-msgid " · cumulative traffic "
-msgstr " · 累计流量 "
-
-msgid " · custom "
-msgstr " · 自定义 "
-
-msgid " · custom .cfg"
-msgstr " · 自定义 .cfg"
-
-msgid " · device-wide aggregate (no per-client breakdown)"
-msgstr " · 设备侧全局聚合（无终端明细）"
-
-msgid " · disabled"
-msgstr " · 已禁用"
-
-msgid " · duration "
-msgstr " · 时长 "
-
-msgid " · entry #"
-msgstr " · 记录 #"
-
-msgid " · hardware elephant/PCDN demotion "
-msgstr " · 硬件大象/PCDN降级 "
-
-msgid " · identified applications "
-msgstr " · 识别应用 "
-
-msgid " · includes icon pack"
-msgstr " · 含图标包"
-
-msgid " · last "
-msgstr " · 最近 "
-
-msgid " · merged "
-msgstr " · 已合并 "
-
-msgid " · not classified"
-msgstr " · 未参与划分"
-
-msgid " · online clients "
-msgstr " 条 · 在线终端 "
-
-msgid " · over the limit, the oldest "
-msgstr " · 超出上限，最早的 "
-
-msgid " · ready"
-msgstr " · 已就绪"
-
-msgid " · remaining "
-msgstr " · 剩余 "
-
-msgid " · restore "
-msgstr " · 恢复 "
-
-msgid " · selected for comparison"
-msgstr " · 已选中用于对比"
-
-msgid " · shaping buckets "
-msgstr " · 流控桶 "
-
-msgid " · single flow "
-msgstr " · 单流 "
-
-msgid " · single-flow/port-group PLCR "
-msgstr " 条 · 单流/端口组 PLCR "
-
-msgid " · size "
-msgstr " · 体积 "
-
-msgid " · total active time "
-msgstr " · 累计使用时长 "
-
-msgid " · total traffic "
-msgstr " · 总流量 "
-
-msgid " · unsaved"
-msgstr " · 未保存"
-
-msgid " · upload "
-msgstr " · 上行 "
-
-msgid " — active time and traffic breakdown by application in this category"
-msgstr " — 分类下各应用使用时长与流量明细"
-
-msgid " — application traffic and active-time profile"
-msgstr " — 应用流量与活跃时长画像"
-
-msgid " — per-client usage breakdown"
-msgstr " — 各终端用量明细"
 
 msgid "\" ("
 msgstr "」载入规则（"
@@ -371,8 +18,8 @@ msgstr "」分类下全部应用的活跃时长、流量与限速操作"
 msgid "\" global hit details and set an NPU PLCR-4K hardware limit"
 msgstr "」全局命中详情并设置 NPU PLCR-4K 硬件限速"
 
-msgid "\" in "
-msgstr "」在 "
+msgid "\" in"
+msgstr "」在"
 
 msgid "\" to the current configuration and pushes them to the NPU."
 msgstr "」的 Q0–Q7 队列权重写入当前配置并下发给 NPU。"
@@ -452,17 +99,26 @@ msgstr "（点击任意分类查看细分应用时长）"
 msgid "(click to open App Rules)"
 msgstr "（点击跳转应用规则中心）"
 
+msgid "(current"
+msgstr "（当前"
+
 msgid "(current slot)"
 msgstr "（当前时段）"
 
 msgid "(current state only)"
 msgstr "（仅当前状态）"
 
+msgid "(download only)"
+msgstr "(仅限下行)"
+
 msgid "(empty)"
 msgstr "（空）"
 
 msgid "(first 60 shown)"
 msgstr "（仅展示前 60 项）"
+
+msgid "(kbit/s, 0 = unlimited)"
+msgstr "(kbit/s，0 不限)"
 
 msgid "(kept on upgrade)."
 msgstr "（升级保留）。"
@@ -479,14 +135,20 @@ msgstr "（仅含队列/限速/规则等指标摘要）"
 msgid "(orange = current, 30 min/bar, in-memory live stats · low-wear optional daily archive)"
 msgstr "（橙色高亮，30 分钟/格，实时内存统计 · 低磨损按天可选归档）"
 
+msgid "(total"
+msgstr "（共"
+
+msgid "(upload only)"
+msgstr "(仅限上行)"
+
 msgid "(whole category shares one hardware bucket)"
 msgstr "（整类共享硬件限速桶）"
 
 msgid ") and re-apply NPU hardware shaping immediately."
 msgstr "），并立即重新下发 NPU 硬件流控。"
 
-msgid ") · L7 signature match "
-msgstr ") · 七层特征匹配 "
+msgid ") · L7 signature match"
+msgstr ") · 七层特征匹配"
 
 msgid "), but ZOAF header or CRC32 validation failed; upload a valid oaf.db or remove it."
 msgstr "），但 ZOAF 头部或 CRC32 校验未通过，请重新上传合法 oaf.db 或点击移除。"
@@ -521,20 +183,26 @@ msgstr "+ P2P 压制模板"
 msgid "+ Video & audio template"
 msgstr "+ 影音覆盖模板"
 
-msgid ", OAF rules "
-msgstr "，OAF 规则 "
+msgid ", OAF rules"
+msgstr "，OAF 规则"
 
 msgid ", and cleared today's memory stats."
 msgstr "，并同步清空今日内存统计。"
 
-msgid ", covers "
-msgstr "，覆盖 "
+msgid ", covers"
+msgstr "，覆盖"
 
 msgid ", diff list truncated"
 msgstr "，差异列表已截断"
 
 msgid ", priority mode:"
 msgstr "，优先模式："
+
+msgid "/ saved on shutdown (keeping"
+msgstr "/ 关机落盘（保留"
+
+msgid "/ upload"
+msgstr "/ 上行"
 
 msgid "0 = effective immediately in the slot"
 msgstr "0 = 时段内立即生效"
@@ -2465,6 +2133,12 @@ msgstr "L7 硬件流控桶使用率"
 msgid "L7 hardware buckets"
 msgstr "L7 硬件流控桶"
 
+msgid "L7 signatures"
+msgstr "条七层特征"
+
+msgid "L7 signatures (custom_oaf.cfg takes precedence over oaf.db)."
+msgstr "条七层特征（custom_oaf.cfg 优先级高于 oaf.db）。"
+
 msgid "LAN DSCP Trust Policy"
 msgstr "LAN DSCP 信任策略"
 
@@ -2612,6 +2286,9 @@ msgstr "低延迟低损耗队列；PLCR Yellow 区间对支持 ECN 的报文硬�
 msgid "MAC bucket #"
 msgstr "整机 MAC 桶 #"
 
+msgid "MB (>3x download)"
+msgstr "MB (>3x 下行)"
+
 msgid "Mainline DHT"
 msgstr "DHT 节点寻址"
 
@@ -2729,8 +2406,8 @@ msgstr "已保存并应用 NPU 硬件流控配置。"
 msgid "NPU hardware token bucket · UL/DL limit"
 msgstr "NPU 硬件令牌桶 · 上下行限速"
 
-msgid "NPU shaping active · "
-msgstr "NPU 流控运行中 · "
+msgid "NPU shaping active ·"
+msgstr "NPU 流控运行中 ·"
 
 msgid "NPU-first line-rate traffic shaping, custom OpenAppFilter (OAF) signature engine, Q0–Q7 hot weight tuning, and per-flow/group/MAC hardware rate limiting for SR1010."
 msgstr "面向 SR1010 的 NPU 线速带宽整形、OpenAppFilter 扩展特征库、Q0–Q7 队列权重无损热调，以及单流/流组/整机三层硬件令牌桶限速。"
@@ -2951,11 +2628,14 @@ msgstr "OAF 域名 / 特征命中"
 msgid "OAF queue split active"
 msgstr "OAF 队列划分生效"
 
-msgid "OAF queue split active · "
-msgstr "OAF 队列划分生效 · "
+msgid "OAF queue split active ·"
+msgstr "OAF 队列划分生效 ·"
 
 msgid "OAF rules active; Q0–Q7 scheduled by weight"
 msgstr "OAF 规则已生效，Q0–Q7 按权重调度"
+
+msgid "OAF rules; smart priority mode schedules traffic by Q0-Q7 weights."
+msgstr "条 OAF 规则；智能优先模式下将按 Q0–Q7 权重调度。"
 
 msgid "OAF-rule driven only (zero built-in heuristics): acts only when queue split is active on OAF-matched @bt/Q7 and @bulk/Q6 downlink traffic; hardware rate-limit mode requires \"Downlink limit > 0\" above."
 msgstr "纯 OAF 规则驱动（零内置启发式）：仅在队列划分生效时针对 OAF 匹配为 @bt/Q7 与 @bulk/Q6 的下行流量生效；硬件限速模式需填写上方「下载限速 > 0」。"
@@ -3118,9 +2798,6 @@ msgstr "PLCR 4095 独立 WAN 下行管道（推荐：释放 2.5G 内网满速 + 
 
 msgid "PLCR buckets"
 msgstr "PLCR 桶"
-
-msgid "PLCR buckets "
-msgstr "PLCR 桶 "
 
 msgid "PLCR limit attached ↓"
 msgstr "挂载 PLCR 限速 ↓"
@@ -3356,8 +3033,8 @@ msgstr "Q0 最高优队列带宽安全上限（%）"
 msgid "Q0 · Control & Real-time"
 msgstr "Q0 · 控制与实时通话"
 
-msgid "Q0-Q7 cumulative queue bytes (total "
-msgstr "Q0–Q7 累计队列字节（合计 "
+msgid "Q0-Q7 cumulative queue bytes (total"
+msgstr "Q0–Q7 累计队列字节（合计"
 
 msgid "Q0–Q7 DWRR Weights"
 msgstr "Q0–Q7 DWRR 权重"
@@ -4388,14 +4065,14 @@ msgstr "类型"
 msgid "UBIFS history archive disabled (only current-boot memory records; enable under \"Advanced\" below)"
 msgstr "UBIFS 历史归档已关闭（仅保存当前开机周期内存记录，可在下方“高级参数”开启）"
 
-msgid "UBIFS low-wear archive: stored "
-msgstr "UBIFS 低磨损归档：已存 "
+msgid "UBIFS low-wear archive: stored"
+msgstr "UBIFS 低磨损归档：已存"
 
 msgid "UC Video"
 msgstr "UC视频"
 
-msgid "UCI currently has enabled=1 (download "
-msgstr "当前 UCI 已保存 enabled=1（下行 "
+msgid "UCI currently has enabled=1 (download"
+msgstr "当前 UCI 已保存 enabled=1（下行"
 
 msgid "UDP Game / STUN"
 msgstr "UDP 游戏 / STUN"
@@ -4658,6 +4335,9 @@ msgstr "将写入并启用："
 msgid "Windows Update"
 msgstr "windows更新"
 
+msgid "With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply."
+msgstr "当前 OAF 规则为 0：Q0–Q7 仍为均匀队列，仅带宽整形/限速生效。"
+
 msgid "With rate"
 msgstr "有速率"
 
@@ -4730,8 +4410,8 @@ msgstr "ZTE 智能硬件 SQM"
 msgid "Zero built-in rules · external OAF engine"
 msgstr "零内置规则 · 外部 OAF 引擎"
 
-msgid "Zero-builtin mode: the firmware ships no default application/port/protocol signatures. Currently loaded into the kernel: "
-msgstr "零内置规则模式：固件不再内置任何默认应用/端口/协议特征。当前已载入内核 "
+msgid "Zero-builtin mode: the firmware ships no default application/port/protocol signatures. Currently loaded into the kernel:"
+msgstr "零内置规则模式：固件不再内置任何默认应用/端口/协议特征。当前已载入内核"
 
 msgid "Zhihu"
 msgstr "知乎"
@@ -4745,62 +4425,116 @@ msgstr "【非硬件】下行 BT 改由 CPU 软件队列控速（旧配置，不
 msgid "aa:bb:cc:dd:ee:ff or 192.168.x.x"
 msgstr "aa:bb:cc:dd:ee:ff 或 192.168.x.x"
 
-msgid "acknowledged at "
-msgstr "确认于 "
+msgid "acknowledged at"
+msgstr "确认于"
 
-msgid "active hardware rate-limit rules (whole-device MAC buckets "
-msgstr "当前生效的硬件限速规则（整机 MAC 桶 "
+msgid "active"
+msgstr "生效"
+
+msgid "active hardware rate-limit rules (whole-device MAC buckets"
+msgstr "当前生效的硬件限速规则（整机 MAC 桶"
+
+msgid "active rules"
+msgstr "条活动规则"
 
 msgid "ago"
 msgstr "前"
 
-msgid "another "
-msgstr "另有 "
+msgid "alerts pending acknowledgement"
+msgstr "告警待确认"
+
+msgid "and"
+msgstr "等"
+
+msgid "and reload the NPU L7 rules?"
+msgstr "并重新加载 NPU 七层规则？"
+
+msgid "another"
+msgstr "另有"
 
 msgid "append"
 msgstr "追加合并"
 
-msgid "application · "
-msgstr "应用 · "
+msgid "application ·"
+msgstr "应用 ·"
+
+msgid "application/category rate-limit or quota policies; manage them in the full policy view."
+msgstr "条应用/分类限速或配额策略，可在完整策略面板中管理。"
+
+msgid "applications"
+msgstr "应用"
+
+msgid "applications /"
+msgstr "个应用 /"
+
+msgid "applications/"
+msgstr "应用/"
+
+msgid "apps"
+msgstr "款"
+
+msgid "apps ·"
+msgstr "款应用 ·"
+
+msgid "apps ›"
+msgstr "款应用 ›"
 
 msgid "audit entries with config diffs and timestamps will appear here and can be rolled back in one click."
 msgstr "这里会出现带配置差异和时间戳的审计条目，并可一键回滚。"
 
-msgid "category · "
-msgstr "分类 · "
+msgid "buckets"
+msgstr "桶"
 
-msgid "cleared "
-msgstr "已清理 "
+msgid "category ·"
+msgstr "分类 ·"
 
-msgid "click to view individually "
-msgstr "点击单独查看 "
+msgid "changes"
+msgstr "项变更"
 
-msgid "client "
-msgstr "终端 "
+msgid "cleared"
+msgstr "已清理"
 
-msgid "clients"
+msgid "click to view individually"
+msgstr "点击单独查看"
+
+msgid "client"
 msgstr "终端"
 
-msgid "compare up to "
-msgstr "最多同时对比 "
+msgid "client behavior profile"
+msgstr "的终端行为画像"
 
-msgid "confirm removal of the external application signature database "
-msgstr "确认移除外部应用特征库 "
+msgid "clients"
+msgstr "台终端"
 
-msgid "covers "
-msgstr "覆盖 "
+msgid "clients (flows / active time / bytes / queue); the dialog can apply an NPU hardware rate limit"
+msgstr "台终端上的用量明细（流数 / 活跃时长 / 字节 / 队列），弹窗内可下发 NPU 硬件限速"
 
-msgid "cumulative total "
-msgstr "累计合计 "
+msgid "clients)"
+msgstr "台终端）"
 
-msgid "cumulative upload "
-msgstr "累计上传 "
+msgid "compare up to"
+msgstr "最多同时对比"
 
-msgid "current OAF rules: "
-msgstr "当前 OAF 规则为 "
+msgid "confirm removal of the external application signature database"
+msgstr "确认移除外部应用特征库"
 
-msgid "currently active "
-msgstr "当前活动 "
+msgid "connections"
+msgstr "条连接"
+
+msgid "covers"
+msgstr "覆盖"
+
+msgid "cumulative total"
+msgstr "累计合计"
+
+msgid "cumulative upload"
+msgstr "累计上传"
+
+msgid "current OAF rules:"
+msgstr "当前 OAF 规则为"
+
+msgid "currently active"
+msgstr "当前活动"
 
 msgid "custom_oaf.cfg saved (SQM is disabled; enable it in Flow Overview → Basic Settings and save to activate the queue split)."
 msgstr "已保存 custom_oaf.cfg（当前 SQM 未启用，请在「流控总览 → 基础设置」开启 SQM 并保存应用以激活队列划分）。"
@@ -4811,26 +4545,53 @@ msgstr "已保存 custom_oaf.cfg（当前为均衡直通模式，切回「智能
 msgid "custom_oaf.cfg saved; hardware queue split and rule table synced."
 msgstr "已保存 custom_oaf.cfg 并同步硬件队列划分与规则表。"
 
-msgid "detected "
-msgstr "检测到 "
+msgid "days ago"
+msgstr "天前"
 
-msgid "detected whole-device policy limit "
-msgstr "检测到整机策略限速 "
+msgid "days of history, freeing"
+msgstr "天历史归档，释放"
+
+msgid "days ·"
+msgstr "天 ·"
+
+msgid "days · last"
+msgstr "天 · 最近"
+
+msgid "days, using"
+msgstr "天，占用"
+
+msgid "detected"
+msgstr "检测到"
+
+msgid "detected whole-device policy limit"
+msgstr "检测到整机策略限速"
 
 msgid "devices"
 msgstr "台"
 
+msgid "differences"
+msgstr "项差异"
+
 msgid "dnsmasq nftset Acceleration"
 msgstr "dnsmasq nftset 加速"
 
-msgid "domain match "
-msgstr "域名匹配 "
+msgid "domain match"
+msgstr "域名匹配"
 
-msgid "download "
-msgstr "下行 "
+msgid "domain rules ·"
+msgstr "条域名规则 ·"
 
-msgid "download suppression: three-stage smart · "
-msgstr "下行压制：三阶智能 · "
+msgid "domains +"
+msgstr "条域名 +"
+
+msgid "domains /"
+msgstr "域名 /"
+
+msgid "download"
+msgstr "下行"
+
+msgid "download suppression: three-stage smart ·"
+msgstr "下行压制：三阶智能 ·"
 
 msgid "e.g. 100"
 msgstr "例如 100"
@@ -4844,23 +4605,41 @@ msgstr "例如：儿童平板 / 客厅电视 / 办公主机"
 msgid "e.g. after limiting gaming to 20 Mbps"
 msgstr "例如：游戏限速 20 Mbps 后"
 
+msgid "each value must be between"
+msgstr "每个值必须在"
+
 msgid "entries"
 msgstr "条"
+
+msgid "entries)"
+msgstr "条）"
+
+msgid "entries, pending acknowledgement"
+msgstr "条，待确认"
+
+msgid "entries."
+msgstr "条。"
 
 msgid "events"
 msgstr "条事件"
 
-msgid "every "
-msgstr "每 "
+msgid "every"
+msgstr "每"
 
-msgid "exercise snapshots imported: added "
-msgstr "已导入演习快照：新增 "
+msgid "exercise snapshots"
+msgstr "条演习快照"
 
-msgid "exported "
-msgstr "已导出 "
+msgid "exercise snapshots imported: added"
+msgstr "已导入演习快照：新增"
 
-msgid "first "
-msgstr "首次 "
+msgid "exported"
+msgstr "已导出"
+
+msgid "first"
+msgstr "首次"
+
+msgid "flows"
+msgstr "条流"
 
 msgid "flows)"
 msgstr "流)"
@@ -4868,38 +4647,68 @@ msgstr "流)"
 msgid "h"
 msgstr "小时"
 
-msgid "host "
-msgstr "主机 "
+msgid "hardware limits"
+msgstr "条硬件限速"
 
-msgid "host limit "
-msgstr "主机限速 "
+msgid "host"
+msgstr "主机"
+
+msgid "host limit"
+msgstr "主机限速"
+
+msgid "host/application rules"
+msgstr "条主机/应用"
+
+msgid "hours ago"
+msgstr "小时前"
 
 msgid "iQIYI"
 msgstr "爱奇艺"
 
-msgid "idle · last active "
-msgstr "空闲 · 最近活跃 "
+msgid "idle · last active"
+msgstr "空闲 · 最近活跃"
 
-msgid "interface "
-msgstr "接口 "
+msgid "interface"
+msgstr "接口"
 
-msgid "linked "
-msgstr "关联 "
+msgid "invalid entries"
+msgstr "条无效条目"
 
-msgid "live · "
-msgstr "实时 · "
+msgid "is back online"
+msgstr "已重新上线"
 
-msgid "loaded "
-msgstr "已加载 "
+msgid "items"
+msgstr "项"
+
+msgid "linked"
+msgstr "关联"
+
+msgid "live ·"
+msgstr "实时 ·"
+
+msgid "loaded"
+msgstr "已加载"
 
 msgid "min"
 msgstr "分"
 
-msgid "no auto-refresh on this view · last "
-msgstr "本页不自动刷新 · 最近 "
+msgid "min ago"
+msgstr "分钟前"
 
-msgid "oaf.db disabled · "
-msgstr "oaf.db 已禁用 · "
+msgid "must be an integer."
+msgstr "只能包含整数。"
+
+msgid "needs exactly 8 integers (Q0-Q7)."
+msgstr "需要恰好 8 个整数（Q0–Q7）。"
+
+msgid "no auto-refresh on this view · last"
+msgstr "本页不自动刷新 · 最近"
+
+msgid "notifies you when it comes back online ·"
+msgstr "重新上线时会提醒你 ·"
+
+msgid "oaf.db disabled ·"
+msgstr "oaf.db 已禁用 ·"
 
 msgid "oaf.db not installed"
 msgstr "oaf.db 未安装"
@@ -4925,71 +4734,113 @@ msgstr "oaf.db · 格式异常"
 msgid "oaf.db · not installed"
 msgstr "oaf.db · 未安装"
 
-msgid "other "
-msgstr "其他 "
+msgid "online devices"
+msgstr "台在线设备"
 
-msgid "over the limit; removing the oldest "
-msgstr "超出上限移除最早 "
+msgid "other"
+msgstr "其他"
 
-msgid "per-device limit · "
-msgstr "单机限速 · "
+msgid "over the limit; removing the oldest"
+msgstr "超出上限移除最早"
 
-msgid "policy limit "
-msgstr "策略限速 "
+msgid "pending acknowledgement)"
+msgstr "条待确认）"
+
+msgid "per-device limit ·"
+msgstr "单机限速 ·"
+
+msgid "policy limit"
+msgstr "策略限速"
 
 msgid "pon (Optical PON WAN)"
 msgstr "pon（光纤 PON WAN）"
 
-msgid "primary queue "
-msgstr "主队列 "
+msgid "primary queue"
+msgstr "主队列"
 
-msgid "quantum "
-msgstr "量子 "
+msgid "quantum"
+msgstr "量子"
 
-msgid "quick setup applied: SQM enabled, download "
-msgstr "快速配置已应用：启用 SQM，下行 "
+msgid "quick setup applied: SQM enabled, download"
+msgstr "快速配置已应用：启用 SQM，下行"
 
-msgid "range "
-msgstr "区间 "
+msgid "range"
+msgstr "区间"
+
+msgid "removed"
+msgstr "条已移除"
 
 msgid "replace"
 msgstr "覆盖替换"
 
-msgid "restores the full sqm-npu configuration before this operation (including "
-msgstr "将恢复到该操作之前的完整 sqm-npu 配置（含共 "
+msgid "restores the full sqm-npu configuration before this operation (including"
+msgstr "将恢复到该操作之前的完整 sqm-npu 配置（含共"
+
+msgid "rows"
+msgstr "行"
 
 msgid "rules"
 msgstr "条规则"
 
-msgid "run "
-msgstr "执行 "
+msgid "rules ·"
+msgstr "规则 ·"
 
-msgid "running ↑ "
-msgstr "运行时 ↑ "
+msgid "rules)"
+msgstr "规则)"
+
+msgid "rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply."
+msgstr "条，Q0–Q7 保持均匀 4096 B，仅总带宽整形与主机/应用限速生效。"
+
+msgid "run"
+msgstr "执行"
+
+msgid "running ↑"
+msgstr "运行时 ↑"
 
 msgid "s"
 msgstr "秒"
 
-msgid "skipped "
-msgstr "跳过 "
+msgid "s ago"
+msgstr "秒前"
+
+msgid "signatures"
+msgstr "特征"
+
+msgid "skipped"
+msgstr "跳过"
+
+msgid "snapshots"
+msgstr "条快照"
+
+msgid "snapshots + current)"
+msgstr "条快照 + 当前）"
 
 msgid "snapshots can be compared; uncheck one first."
 msgstr "先取消勾选一条，再选择新的快照。"
 
+msgid "snapshots with the same ID"
+msgstr "条同 ID 快照"
+
+msgid "times"
+msgstr "次"
+
 msgid "to"
-msgstr "至"
+msgstr "之间。"
+
+msgid "to compare; when none are selected, the two most recent are compared"
+msgstr "条进行多次对比；未勾选时默认对比最近两次"
 
 msgid "to schedule by app/category, prepare your own rules and import them in App Rules."
 msgstr "如需按应用/分类调度，请先自行准备规则并在应用规则中心导入。"
 
-msgid "total "
-msgstr "共 "
+msgid "total"
+msgstr "共"
 
 msgid "uTP (BEP-29)"
 msgstr "uTP 传输协议"
 
-msgid "upload "
-msgstr "上行 "
+msgid "upload"
+msgstr "上行"
 
 msgid "vivo Store"
 msgstr "vivo商店"
@@ -4997,11 +4848,140 @@ msgstr "vivo商店"
 msgid "which lacks per-client dimensions; per-client details will be used automatically once mac-snap client app stats are available."
 msgstr "该数据不含每终端维度；待 mac-snap 客户端应用统计可用后将自动切换为按终端明细。"
 
+msgid "whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them."
+msgstr "条整机定时断网规则，此处编辑最近一条；清除将移除全部整机定时断网规则。"
+
+msgid "· 1 Gbps hardware loopback"
+msgstr "· 1Gbps 硬件环回"
+
+msgid "· NPU hardware MAC token bucket"
+msgstr "· NPU 硬件 MAC 令牌桶"
+
+msgid "· OAF rules"
+msgstr "· OAF 规则"
+
+msgid "· always active"
+msgstr "· 常驻生效"
+
+msgid "· application"
+msgstr "· 应用"
+
+msgid "· application limits"
+msgstr "条 · 应用限速"
+
+msgid "· archive cleanup starts after NTP sync"
+msgstr "· 待 NTP 同步后激活归档清理"
+
+msgid "· blocks the whole device on a weekly schedule"
+msgstr "· 按周计划自动阻断整机网络"
+
+msgid "· click a card to create a policy for that device"
+msgstr "· 点击卡片即可为该终端创建策略"
+
+msgid "· click any category or pie slice to view its applications, usage time and traffic, and apply a rate limit or policy"
+msgstr "· 点击任意大类或饼图扇区可查看该类下各应用使用时长、流量与一键限速/管控"
+
+msgid "· contains"
+msgstr "· 收录"
+
+msgid "· cumulative"
+msgstr "· 累计"
+
+msgid "· cumulative traffic"
+msgstr "· 累计流量"
+
+msgid "· custom"
+msgstr "· 自定义"
+
+msgid "· custom .cfg"
+msgstr "· 自定义 .cfg"
+
+msgid "· device-wide aggregate (no per-client breakdown)"
+msgstr "· 设备侧全局聚合（无终端明细）"
+
+msgid "· disabled"
+msgstr "· 已禁用"
+
+msgid "· duration"
+msgstr "· 时长"
+
+msgid "· entry #"
+msgstr "· 记录 #"
+
+msgid "· hardware elephant/PCDN demotion"
+msgstr "· 硬件大象/PCDN降级"
+
+msgid "· identified applications"
+msgstr "· 识别应用"
+
+msgid "· includes icon pack"
+msgstr "· 含图标包"
+
+msgid "· last"
+msgstr "· 最近"
+
+msgid "· merged"
+msgstr "· 已合并"
+
+msgid "· not classified"
+msgstr "· 未参与划分"
+
+msgid "· online clients"
+msgstr "条 · 在线终端"
+
+msgid "· over the limit, the oldest"
+msgstr "· 超出上限，最早的"
+
+msgid "· ready"
+msgstr "· 已就绪"
+
+msgid "· remaining"
+msgstr "· 剩余"
+
+msgid "· restore"
+msgstr "· 恢复"
+
+msgid "· selected for comparison"
+msgstr "· 已选中用于对比"
+
+msgid "· shaping buckets"
+msgstr "· 流控桶"
+
+msgid "· single flow"
+msgstr "· 单流"
+
+msgid "· single-flow/port-group PLCR"
+msgstr "条 · 单流/端口组 PLCR"
+
+msgid "· size"
+msgstr "· 体积"
+
+msgid "· total active time"
+msgstr "· 累计使用时长"
+
+msgid "· total traffic"
+msgstr "· 总流量"
+
+msgid "· unsaved"
+msgstr "· 未保存"
+
+msgid "· upload"
+msgstr "· 上行"
+
 msgid "— Quick select from online clients —"
 msgstr "— 从行为画像在线终端快捷选择 —"
 
 msgid "— Select an identified app or category to limit —"
 msgstr "— 请选择要限速的识别应用或大类 —"
+
+msgid "— active time and traffic breakdown by application in this category"
+msgstr "— 分类下各应用使用时长与流量明细"
+
+msgid "— application traffic and active-time profile"
+msgstr "— 应用流量与活跃时长画像"
+
+msgid "— per-client usage breakdown"
+msgstr "— 各终端用量明细"
 
 msgid "↑"
 msgstr "↑"

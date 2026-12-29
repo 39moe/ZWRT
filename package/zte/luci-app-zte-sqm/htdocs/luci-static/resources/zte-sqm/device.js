@@ -237,12 +237,12 @@ function daysText(set) {
 function fmtIdle(sec) {
 	var s = Math.max(0, Math.floor(Number(sec) || 0));
 	if (s < 60)
-		return s + _(' s ago');
+		return s + ' ' + _('s ago');
 	if (s < 3600)
-		return Math.floor(s / 60) + _(' min ago');
+		return Math.floor(s / 60) + ' ' + _('min ago');
 	if (s < 86400)
-		return Math.floor(s / 3600) + _(' hours ago');
-	return Math.floor(s / 86400) + _(' days ago');
+		return Math.floor(s / 3600) + ' ' + _('hours ago');
+	return Math.floor(s / 86400) + ' ' + _('days ago');
 }
 
 function clientActive(c) {
@@ -782,7 +782,7 @@ var methods = {
 			var grantHint = (typeof Notification !== 'undefined' && Notification.permission === 'granted')
 				? _('System notifications are enabled')
 				: _('Currently shown as an in-page notice only; enable system notifications for background alerts');
-			msg = _('Online alert enabled:') + ((cl && (cl.hostname || cl.ip)) || macL) + _(' notifies you when it comes back online · ') + grantHint;
+			msg = _('Online alert enabled:') + ((cl && (cl.hostname || cl.ip)) || macL) + ' ' + _('notifies you when it comes back online ·') + ' ' + grantHint;
 		} else {
 			delete map[macL];
 			msg = _('Online alert disabled');
@@ -803,13 +803,13 @@ var methods = {
 			if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
 				// eslint-disable-next-line no-new
 				new Notification(_('Online alert'), {
-					body: detail + _(' is back online'),
+					body: detail + ' ' + _('is back online'),
 					tag: 'zsqm-online-' + macL
 				});
 			}
 		} catch (e) {}
 		if (typeof this.setFeedback === 'function')
-			this.setFeedback('ok', _('Online alert'), detail + _(' is back online'));
+			this.setFeedback('ok', _('Online alert'), detail + ' ' + _('is back online'));
 	},
 
 	processOnlineEvents: function(snap) {
@@ -852,12 +852,12 @@ var methods = {
 		var online = clientActive(latest);
 		var kind = guessKind(latest);
 		var ro = self.isReadOnly();
-		var hostText = state.host ? ratePair(state.host.up, state.host.down) : (state.lowWhole.length ? _('policy limit ') + ratePair(state.lowWhole[0].up, state.lowWhole[0].down) : _('Not set'));
-		var schedText = state.schedules.length ? (scheduleText(state.schedules[0]) + (state.schedules.length > 1 ? (_(' and ') + state.schedules.length + _(' items')) : '')) : _('Not set');
+		var hostText = state.host ? ratePair(state.host.up, state.host.down) : (state.lowWhole.length ? _('policy limit') + ' ' + ratePair(state.lowWhole[0].up, state.lowWhole[0].down) : _('Not set'));
+		var schedText = state.schedules.length ? (scheduleText(state.schedules[0]) + (state.schedules.length > 1 ? (' ' + _('and') + ' ' + state.schedules.length + ' ' + _('items')) : '')) : _('Not set');
 		var blockOn = state.allDayBlocks.length > 0;
 		var tracking = state.tracking;
 		var idle = Number(latest.idle_sec);
-		var statusText = online ? _('Online / active') : (_('idle · last active ') + fmtIdle(isFinite(idle) ? idle : 0));
+		var statusText = online ? _('Online / active') : (_('idle · last active') + ' ' + fmtIdle(isFinite(idle) ? idle : 0));
 		var totalBytes = (Number(latest.rx_bytes) || 0) + (Number(latest.tx_bytes) || 0);
 
 		var bellEl = E('span', {
@@ -1041,7 +1041,7 @@ var methods = {
 		var footKids = [];
 		if (state.others > 0) {
 			footKids.push(E('div', { 'class': 'zsqm-qp-other-note' }, [
-				_('another ') + state.others + _(' application/category rate-limit or quota policies; manage them in the full policy view.')
+				_('another') + ' ' + state.others + ' ' + _('application/category rate-limit or quota policies; manage them in the full policy view.')
 			]));
 		}
 		if (ro)
@@ -1140,7 +1140,7 @@ var methods = {
 		if (state.lowWhole.length) {
 			warnPolicy = E('div', { 'class': 'zsqm-qp-note' }, [
 				E('div', { 'class': 'zsqm-qp-note-text' }, [
-					_('detected whole-device policy limit ') + policySummaryText(state.lowWhole[0]) + _('(managed by a control policy). Quick limits write to a separate NPU host token bucket; click the button on the right to adjust the policy limit.')
+					_('detected whole-device policy limit') + ' ' + policySummaryText(state.lowWhole[0]) + _('(managed by a control policy). Quick limits write to a separate NPU host token bucket; click the button on the right to adjust the policy limit.')
 				]),
 				E('button', {
 					'type': 'button',
@@ -1217,7 +1217,7 @@ var methods = {
 					E('button', { 'type': 'button', 'class': 'zsqm-qp-back', 'title': _('Back'), 'click': function() { self.backToQuickPanel(mac); } }, [ iconSvg('back', 19) ]),
 					E('div', { 'class': 'zsqm-qp-sheet-title-wrap' }, [
 						E('div', { 'class': 'zsqm-qp-sheet-title' }, _('Device Limit')),
-						E('div', { 'class': 'zsqm-qp-sheet-sub' }, [ name + _(' · NPU hardware MAC token bucket') ])
+						E('div', { 'class': 'zsqm-qp-sheet-sub' }, [ name + ' ' + _('· NPU hardware MAC token bucket') ])
 					]),
 					E('button', { 'type': 'button', 'class': 'zsqm-qp-close', 'title': _('Close'), 'click': ui.hideModal }, [ iconSvg('close', 17) ])
 				]),
@@ -1305,7 +1305,7 @@ var methods = {
 
 		var multiNote = state.schedules.length > 1
 			? E('div', { 'class': 'zsqm-qp-note' }, [ E('div', { 'class': 'zsqm-qp-note-text' }, [
-				_('detected ') + state.schedules.length + _(' whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them.')
+				_('detected') + ' ' + state.schedules.length + ' ' + _('whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them.')
 			]) ])
 			: '';
 
@@ -1393,7 +1393,7 @@ var methods = {
 					E('button', { 'type': 'button', 'class': 'zsqm-qp-back', 'title': _('Back'), 'click': function() { self.backToQuickPanel(mac); } }, [ iconSvg('back', 19) ]),
 					E('div', { 'class': 'zsqm-qp-sheet-title-wrap' }, [
 						E('div', { 'class': 'zsqm-qp-sheet-title' }, _('Scheduled block')),
-						E('div', { 'class': 'zsqm-qp-sheet-sub' }, [ name + _(' · blocks the whole device on a weekly schedule') ])
+						E('div', { 'class': 'zsqm-qp-sheet-sub' }, [ name + ' ' + _('· blocks the whole device on a weekly schedule') ])
 					]),
 					E('button', { 'type': 'button', 'class': 'zsqm-qp-close', 'title': _('Close'), 'click': ui.hideModal }, [ iconSvg('close', 17) ])
 				]),

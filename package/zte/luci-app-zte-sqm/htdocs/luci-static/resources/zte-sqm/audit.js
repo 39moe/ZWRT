@@ -178,7 +178,7 @@ var methods = {
 						E('span', { 'class': 'zsqm-audit-time' }, fmtAuditTime(entry.ts))
 					]),
 					E('div', { 'class': 'zsqm-guide-note' },
-						_('restores the full sqm-npu configuration before this operation (including ') + changes.length + _(' changes') +
+						_('restores the full sqm-npu configuration before this operation (including') + ' ' + changes.length + ' ' + _('changes') +
 						(entry.changes_truncated ? _(', diff list truncated') : '') + _(') and re-apply NPU hardware shaping immediately.'))
 				]),
 				E('div', { 'class': 'zsqm-guide-note' },
@@ -223,12 +223,12 @@ var methods = {
 			else if (active)
 				tags.push(E('span', { 'class': 'zsqm-tag zsqm-tag-err' }, _('Unacknowledged')));
 			var ackMeta = acked
-				? (_('acknowledged at ') + fmtAuditTime(a.acked_ts) + (a.acked_by ? (' · ' + a.acked_by) : ''))
+				? (_('acknowledged at') + ' ' + fmtAuditTime(a.acked_ts) + (a.acked_by ? (' · ' + a.acked_by) : ''))
 				: '';
-			var metaText = _('first ') + fmtAuditTime(a.ts) + _(' · last ') + fmtAuditTime(a.last_ts) +
-				(Number(a.count) > 1 ? (_(' · cumulative ') + Number(a.count) + _(' times')) : '');
+			var metaText = _('first') + ' ' + fmtAuditTime(a.ts) + ' ' + _('· last') + ' ' + fmtAuditTime(a.last_ts) +
+				(Number(a.count) > 1 ? (' ' + _('· cumulative') + ' ' + Number(a.count) + ' ' + _('times')) : '');
 			if (a.resolved_ts)
-				metaText += _(' · restore ') + fmtAuditTime(a.resolved_ts);
+				metaText += ' ' + _('· restore') + ' ' + fmtAuditTime(a.resolved_ts);
 			if (ackMeta)
 				metaText += ' · ' + ackMeta;
 			return E('div', { 'class': 'zsqm-alert-history-row' + (active ? ' is-active' : '') }, [
@@ -254,7 +254,7 @@ var methods = {
 					E('div', { 'class': 'zsqm-sec-title' }, _('Alert History & Ack')),
 					E('div', { 'class': 'zsqm-muted' },
 						_('Automatically records NPU unavailable, missing external rule database, shaping buckets ≥80% and more, persisting ack state;') +
-						_('currently active ') + (Number(alertsData.active) || 0) + _(' entries, pending acknowledgement ') + (Number(alertsData.unacked) || 0) + _(' entries.'))
+						_('currently active') + ' ' + (Number(alertsData.active) || 0) + ' ' + _('entries, pending acknowledgement') + ' ' + (Number(alertsData.unacked) || 0) + ' ' + _('entries.'))
 				]),
 				E('div', { 'class': 'zsqm-btn-row' }, [
 					(Number(alertsData.unacked) > 0 && !ro) ? E('button', {
@@ -349,7 +349,7 @@ var methods = {
 				var changeChildren = changeNodes.slice();
 				if (e.changes_truncated || changes.length > 6)
 					changeChildren.push(E('div', { 'class': 'zsqm-muted' },
-						_('total ') + changes.length + _(' differences') + (e.changes_truncated ? _('(first 60 shown)') : '')));
+						_('total') + ' ' + changes.length + ' ' + _('differences') + (e.changes_truncated ? _('(first 60 shown)') : '')));
 				changeArea = E('div', { 'class': 'zsqm-audit-changes' }, changeChildren);
 			} else {
 				changeArea = E('div', { 'class': 'zsqm-muted' },
@@ -383,7 +383,7 @@ var methods = {
 				leftChildren.push(E('div', { 'class': 'zsqm-audit-detail', 'title': detailText },
 					[ (e.action === 'history-rollback' ? _('Target entry #') : _('Parameters:')) + detailText ]));
 			leftChildren.push(E('div', { 'class': 'zsqm-audit-detail' },
-				[ _('Operator:') + String(e.actor || _('Unattributed')) + _(' · entry #') + String(e.id || '-') ]));
+				[ _('Operator:') + String(e.actor || _('Unattributed')) + ' ' + _('· entry #') + String(e.id || '-') ]));
 
 			return E('div', { 'class': 'zsqm-audit-row' + (isRollback ? ' is-rollback' : '') }, [
 				E('div', {}, leftChildren),

@@ -161,7 +161,7 @@ function auditDetailText(a) {
 	if (ev === 'app_limit')
 		return _('PLCR limit attached ↓') + fmtKbps(val);
 	if (ev === 'pcdn_alert')
-		return _('cumulative upload ') + val + _(' MB (>3x download)');
+		return _('cumulative upload') + ' ' + val + ' ' + _('MB (>3x download)');
 	if (ev === 'quota_hit') {
 		if (act === 7 || act === 2)
 			return _('Quota exceeded → rate limit') + (val > 0 ? (' ↓' + fmtKbps(val)) : '');
@@ -293,7 +293,7 @@ function buildHourlySvg(bins) {
 		var tip = b.ageHour === 0
 			? _('Last hour')
 			: _('%s h ago').format(String(b.ageHour));
-		var detail = b.total ? (tip + ' · ' + b.total + _(' events')) : (tip + ' · ' + _('No events'));
+		var detail = b.total ? (tip + ' · ' + b.total + ' ' + _('events')) : (tip + ' · ' + _('No events'));
 		g.appendChild(svgEl('title', {}, detail));
 		g.appendChild(svgEl('rect', {
 			x: x.toFixed(1), y: padT, width: barW.toFixed(1), height: plotH,
@@ -601,7 +601,7 @@ var methods = {
 				E('div', {}, [
 					E('span', { 'class': 'zsqm-unmanaged-title' }, _('Online unmanaged clients')),
 					E('span', { 'class': 'zsqm-unmanaged-count' }, [ txt(unmanagedClients.length) ]),
-					E('span', { 'class': 'zsqm-muted' }, _(' · click a card to create a policy for that device'))
+					E('span', { 'class': 'zsqm-muted' }, ' ' + _('· click a card to create a policy for that device'))
 				])
 			]),
 			E('div', { 'class': 'zsqm-unmanaged-grid' }, shown.map(function(cl) {
@@ -773,7 +773,7 @@ var methods = {
 						E('span', { 'class': 'zsqm-l7-dot' + (active ? ' is-on' : '') }),
 						E('strong', { 'class': 'zsqm-l7-name', 'title': label }, [ txt(label) ]),
 						E('span', { 'class': 'zsqm-l7-flows' + (active ? ' is-on' : '') },
-							[ txt(flows + _(' flows')) ])
+							[ txt(flows + ' ' + _('flows')) ])
 					]),
 					E('div', { 'class': 'zsqm-l7-scope' }, [ txt(scope) ])
 				]),

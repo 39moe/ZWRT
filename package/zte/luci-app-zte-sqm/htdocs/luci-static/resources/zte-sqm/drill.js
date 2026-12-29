@@ -133,14 +133,14 @@ var methods = {
 		if (parts.length > 2) {
 			var rest = 0;
 			for (var j = 2; j < parts.length; j++) rest += parts[j].pct;
-			out.push(_('other ') + rest.toFixed(0) + '%');
+			out.push(_('other') + ' ' + rest.toFixed(0) + '%');
 		}
 		return out.join(' · ');
 	},
 
 	drillQueueTooltip: function(d) {
 		var total = Number(d && d.qtotal) || 0;
-		var lines = [_('Q0-Q7 cumulative queue bytes (total ') + fmtBytes(total) + _('）：')];
+		var lines = [_('Q0-Q7 cumulative queue bytes (total') + ' ' + fmtBytes(total) + _('）：')];
 		for (var i = 0; i < 8; i++) {
 			var b = Number((d.qbytes || [])[i]) || 0;
 			var meta = QUEUE_META[i] || { name: 'Q' + i };
@@ -273,7 +273,7 @@ var methods = {
 		self.drillForm = { scene: scene, note: '' };
 		if (stored) {
 			self.setFeedback('ok', _('Drill snapshot captured:') + snap.name,
-				_('Scenario:') + drillSceneLabel(scene) + _(' · selected for comparison') + (dropped ? (_(' · over the limit, the oldest ') + dropped + _(' removed')) : ''));
+				_('Scenario:') + drillSceneLabel(scene) + ' ' + _('· selected for comparison') + (dropped ? (' ' + _('· over the limit, the oldest') + ' ' + dropped + ' ' + _('removed')) : ''));
 		} else {
 			self.setFeedback('warn', _('Snapshot captured (this session only)'), _('Snapshots cannot be saved automatically and will be lost after a reload; use "Export JSON" to keep them.'));
 		}
@@ -289,7 +289,7 @@ var methods = {
 			sel.splice(idx, 1);
 		} else {
 			if (sel.length >= DRILL_COMPARE_MAX) {
-				self.setFeedback('warn', _('compare up to ') + DRILL_COMPARE_MAX + _(' snapshots'), _('snapshots can be compared; uncheck one first.'));
+				self.setFeedback('warn', _('compare up to') + ' ' + DRILL_COMPARE_MAX + ' ' + _('snapshots'), _('snapshots can be compared; uncheck one first.'));
 				self.refreshActiveView(true);
 				return;
 			}
@@ -429,7 +429,7 @@ var methods = {
 			a.click();
 			document.body.removeChild(a);
 			setTimeout(function() { try { URL.revokeObjectURL(url); } catch (e) {} }, 1000);
-			self.setFeedback('ok', _('exported ') + snaps.length + _(' exercise snapshots'), _('File name:') + a.download + _('(metrics summary only: queues/limits/rules)'));
+			self.setFeedback('ok', _('exported') + ' ' + snaps.length + ' ' + _('exercise snapshots'), _('File name:') + a.download + _('(metrics summary only: queues/limits/rules)'));
 		} catch (e) {
 			self.setFeedback('danger', _('Export failed'), (e && e.message) ? e.message : String(e));
 		}
@@ -494,12 +494,12 @@ var methods = {
 			self.drillSelectionInit = false;
 			var stored = drillSaveSnaps(existing);
 			var details = [];
-			if (replaced) details.push(_('covers ') + replaced + _(' snapshots with the same ID'));
-			if (skipped) details.push(_('skipped ') + skipped + _(' invalid entries'));
-			if (trimmed) details.push(_('over the limit; removing the oldest ') + trimmed + _(' entries'));
+			if (replaced) details.push(_('covers') + ' ' + replaced + ' ' + _('snapshots with the same ID'));
+			if (skipped) details.push(_('skipped') + ' ' + skipped + ' ' + _('invalid entries'));
+			if (trimmed) details.push(_('over the limit; removing the oldest') + ' ' + trimmed + ' ' + _('entries'));
 			if (!stored) details.push(_('Snapshots cannot be saved automatically and will not survive a reload'));
 			if (added || replaced) {
-				self.setFeedback('ok', _('exercise snapshots imported: added ') + added + _(' entries') + (replaced ? (_(', covers ') + replaced + _(' entries')) : ''),
+				self.setFeedback('ok', _('exercise snapshots imported: added') + ' ' + added + ' ' + _('entries') + (replaced ? (_(', covers') + ' ' + replaced + ' ' + _('entries')) : ''),
 					details.join(' · '));
 			} else {
 				self.setFeedback('warn', _('No snapshots imported'), details.join(' · ') || _('File is empty or unsupported.'));
@@ -574,7 +574,7 @@ var methods = {
 					var up = Number(d.up_kbps) || 0, dn = Number(d.down_kbps) || 0;
 					var sub = '';
 					if (d.enabled && (d.run_ul_kbps || d.run_dl_kbps)) {
-						sub = _('running ↑ ') + fmtLiveRateKbps(d.run_ul_kbps) + ' · ↓ ' + fmtLiveRateKbps(d.run_dl_kbps);
+						sub = _('running ↑') + ' ' + fmtLiveRateKbps(d.run_ul_kbps) + ' · ↓ ' + fmtLiveRateKbps(d.run_dl_kbps);
 						if (d.autorate_running) sub += ' · Autorate';
 					}
 					return {
@@ -616,7 +616,7 @@ var methods = {
 					return {
 						main: total > 0 ? self.drillQueueSummary(d) : _('No cumulative traffic'),
 						bar: self.drillQueueBar(d),
-						sub: _('cumulative total ') + fmtBytes(total),
+						sub: _('cumulative total') + ' ' + fmtBytes(total),
 						muted: total <= 0
 					};
 				},
@@ -626,7 +626,7 @@ var methods = {
 					var sa = ta ? ('Q' + ta.q + ' ' + ta.pct.toFixed(0) + '%') : '—';
 					var sb = tb ? ('Q' + tb.q + ' ' + tb.pct.toFixed(0) + '%') : '—';
 					if (sa === sb) return null;
-					return { text: _('primary queue ') + sa + ' → ' + sb, cls: '' };
+					return { text: _('primary queue') + ' ' + sa + ' → ' + sb, cls: '' };
 				}
 			},
 			{
@@ -665,15 +665,15 @@ var methods = {
 				hint: _('Queue split requires OAF rules > 0; without a rule database, app identification falls back to port/protocol.'),
 				cell: function(d) {
 					return {
-						main: (Number(d.oaf_rules) || 0) + _(' rules'),
+						main: (Number(d.oaf_rules) || 0) + ' ' + _('rules'),
 						sub: (d.oaf_present ? _('Rule DB installed') : _('Rule DB not installed')) +
-							(d.enabled && d.profile !== 'balanced' && !d.queue_split && d.oaf_rules > 0 ? _(' · not classified') : '')
+							(d.enabled && d.profile !== 'balanced' && !d.queue_split && d.oaf_rules > 0 ? ' ' + _('· not classified') : '')
 					};
 				},
 				delta: function(a, b) {
 					var diff = (Number(b.oaf_rules) || 0) - (Number(a.oaf_rules) || 0);
 					if (!diff) return null;
-					return { text: (diff > 0 ? '+' : '') + diff + _(' entries'), cls: '' };
+					return { text: (diff > 0 ? '+' : '') + diff + ' ' + _('entries'), cls: '' };
 				}
 			},
 			{
@@ -682,15 +682,15 @@ var methods = {
 				cell: function(d) {
 					var hl = Number(d.host_limits) || 0, al = Number(d.app_limits) || 0, fl = Number(d.flow_caps) || 0;
 					return {
-						main: (hl + al) + _(' host/application rules'),
-						sub: _('host ') + hl + _(' · application ') + al + (fl ? (_(' · single flow ') + fl) : '')
+						main: (hl + al) + ' ' + _('host/application rules'),
+						sub: _('host') + ' ' + hl + ' ' + _('· application') + ' ' + al + (fl ? (' ' + _('· single flow') + ' ' + fl) : '')
 					};
 				},
 				delta: function(a, b) {
 					var x = (Number(a.host_limits) || 0) + (Number(a.app_limits) || 0);
 					var y = (Number(b.host_limits) || 0) + (Number(b.app_limits) || 0);
 					if (x === y) return null;
-					return { text: (y - x > 0 ? '+' : '') + (y - x) + _(' entries'), cls: '' };
+					return { text: (y - x > 0 ? '+' : '') + (y - x) + ' ' + _('entries'), cls: '' };
 				}
 			},
 			{
@@ -702,7 +702,7 @@ var methods = {
 				delta: function(a, b) {
 					var diff = (Number(b.cap_buckets) || 0) - (Number(a.cap_buckets) || 0);
 					if (!diff) return null;
-					return { text: (diff > 0 ? '+' : '') + diff + _(' buckets'), cls: '' };
+					return { text: (diff > 0 ? '+' : '') + diff + ' ' + _('buckets'), cls: '' };
 				}
 			}
 		];
@@ -812,7 +812,7 @@ var methods = {
 				E('td', { 'style': 'white-space:nowrap;font-variant-numeric:tabular-nums;' }, fmtDateTimeShort(s.ts)),
 				E('td', {}, [E('span', { 'class': 'zsqm-tag ' + sm.tag }, sm.text)]),
 				E('td', { 'style': 'font-size:12px;white-space:nowrap;' },
-					(Number(s.data.oaf_rules) || 0) + _(' rules · ') + (s.data.queue_split ? _('Queue split') : (s.data.enabled ? _('Queue split off') : _('Disabled')))),
+					(Number(s.data.oaf_rules) || 0) + ' ' + _('rules ·') + ' ' + (s.data.queue_split ? _('Queue split') : (s.data.enabled ? _('Queue split off') : _('Disabled')))),
 				E('td', {}, [
 					E('div', { 'class': 'zsqm-btn-row' }, [
 						E('button', {
@@ -885,7 +885,7 @@ var methods = {
 			? E('div', { 'class': 'zsqm-card', 'style': 'margin-bottom:14px;' }, [
 				E('div', { 'class': 'zsqm-sec-hd' }, [
 					E('div', { 'class': 'zsqm-sec-title' }, _('Captured snapshots (') + snaps.length + ' / ' + DRILL_MAX_SNAPS + _('）')),
-					E('span', { 'class': 'zsqm-muted' }, _('Select 2–') + DRILL_COMPARE_MAX + _(' to compare; when none are selected, the two most recent are compared'))
+					E('span', { 'class': 'zsqm-muted' }, _('Select 2–') + DRILL_COMPARE_MAX + ' ' + _('to compare; when none are selected, the two most recent are compared'))
 				]),
 				E('div', { 'class': 'zsqm-drill-table-wrap' }, [
 					E('table', { 'class': 'zsqm-table zsqm-drill-table' }, [
@@ -909,7 +909,7 @@ var methods = {
 		var compareCard = E('div', { 'class': 'zsqm-card' }, [
 			E('div', { 'class': 'zsqm-sec-hd' }, [
 				E('div', { 'class': 'zsqm-sec-title' },
-					_('Multi-Run Comparison') + (selSnaps.length ? (_('（') + selSnaps.length + _(' snapshots + current)')) : _('(current state only)'))),
+					_('Multi-Run Comparison') + (selSnaps.length ? (_('（') + selSnaps.length + ' ' + _('snapshots + current)')) : _('(current state only)'))),
 				E('span', { 'class': 'zsqm-muted' },
 					selSnaps.length >= 2
 						? _('Change column = latest − earliest; colors only indicate better/worse for RTT/state')
