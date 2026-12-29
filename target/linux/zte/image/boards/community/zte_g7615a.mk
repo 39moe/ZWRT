@@ -19,6 +19,8 @@ define Device/zte_g7615a
 	kmod-leds-zx279133-sr \
 	kmod-mt7915e \
 	kmod-mt7916-firmware \
+	kmod-zte-nnp-wed \
+	zte-nnp-wed-diag \
 	wpad-openssl \
 	zte-wlan-caldata \
 	$(ZTE_WIFI_MESH_PACKAGES)

@@ -29,6 +29,8 @@ define Device/zte_g100s-17n3
 	kmod-zte-zx279201 \
 	kmod-mt7996e \
 	kmod-mt7990-firmware \
+	kmod-zte-nnp-wed \
+	zte-nnp-wed-diag \
 	zte-wlan-caldata \
 	wpad-openssl \
 	iw \

@@ -29,6 +29,8 @@ define Device/star_sg659hz
   DEVICE_PACKAGES += \
 	kmod-mt7915e \
 	kmod-mt7916-firmware \
+	kmod-zte-nnp-wed \
+	zte-nnp-wed-diag \
 	wpad-openssl \
 	zte-wlan-caldata \
 	$(ZTE_WIFI_MESH_PACKAGES)

@@ -29,6 +29,8 @@ define Device/zte_g7615v2
 	kmod-leds-pwm \
 	kmod-mt7915e \
 	kmod-mt7916-firmware \
+	kmod-zte-nnp-wed \
+	zte-nnp-wed-diag \
 	wpad-openssl \
 	zte-wlan-caldata \
 	zte-fttrd \

@@ -20,6 +20,8 @@ define Device/zte_g100p-17n3-256m
 	kmod-zte-zx279201 \
 	kmod-mt7996e \
 	kmod-mt7990-firmware \
+	kmod-zte-nnp-wed \
+	zte-nnp-wed-diag \
 	zte-wlan-caldata \
 	wpad-openssl \
 	iw \
