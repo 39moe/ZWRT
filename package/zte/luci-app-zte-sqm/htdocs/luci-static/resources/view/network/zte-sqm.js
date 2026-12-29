@@ -709,7 +709,8 @@ var STYLESHEET = (function() {
 		'.zsqm-wrap a, .zsqm-modal a { color:var(--zsqm-accent-text); text-decoration:none; }',
 		'.zsqm-wrap a:hover, .zsqm-modal a:hover { text-decoration:underline; }',
 		'.zsqm-wrap label, .zsqm-modal label { color:inherit; }',
-		'.zsqm-hero { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); border:1px solid var(--zsqm-border); margin-bottom:14px; box-shadow:0 1px 3px rgba(15,23,42,0.06); }',
+		'.zsqm-hero { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 12px; padding:11px 15px; border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); border:1px solid var(--zsqm-border); margin-bottom:14px; box-shadow:0 1px 3px rgba(15,23,42,0.06); }',
+		'@media (max-width: 760px) { .zsqm-hero { padding:10px 12px; gap:8px; } .zsqm-hero-title { font-size:15px !important; gap:6px !important; } .zsqm-pill { font-size:11.5px !important; padding:2px 8px !important; } }',
 		'.zsqm-alertbar { margin:0 0 12px; padding:9px 14px; border-radius:10px; border:1px solid var(--zsqm-warn-border); background:var(--zsqm-warn-bg); color:var(--zsqm-warn-fg); display:flex; flex-direction:column; gap:4px; font-size:12.5px; }',
 		'.zsqm-alertbar-item { display:flex; gap:6px; align-items:flex-start; line-height:1.5; }',
 		'.zsqm-alertbar-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }',
@@ -815,13 +816,18 @@ var STYLESHEET = (function() {
 		'.zsqm-db-icon-box.is-err { background:var(--zsqm-err-bg); border-color:var(--zsqm-err-border); color:var(--zsqm-err-fg); }',
 		'.zsqm-btn-icon { display:inline-flex !important; align-items:center; gap:5px; }',
 		'.zsqm-inline-meta { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; }',
-		'.zsqm-nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr)); gap:10px; margin-bottom:16px; }',
-		'.zsqm-tab { cursor:pointer; padding:12px 14px; border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); border:1.5px solid var(--zsqm-border); transition:all 0.16s ease; display:flex; flex-direction:column; gap:4px; }',
+		'.zsqm-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:16px; }',
+		'@media (max-width: 760px) { .zsqm-nav { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } }',
+		'.zsqm-tab { cursor:pointer; padding:11px 13px; border-radius:12px; background:var(--zsqm-surface); color:var(--zsqm-text); border:1.5px solid var(--zsqm-border); transition:all 0.16s ease; display:flex; flex-direction:column; gap:3px; min-height:82px; box-sizing:border-box; }',
 		'.zsqm-tab:hover { background:var(--zsqm-surface-hover); color:var(--zsqm-text); border-color:var(--zsqm-accent-border); transform:translateY(-1px); }',
 		'.zsqm-tab.is-active { background:var(--zsqm-surface-active); color:var(--zsqm-text); border-color:var(--zsqm-accent); box-shadow:0 4px 12px rgba(37,99,235,0.12); }',
-		'.zsqm-tab-head { font-size:13.5px; font-weight:700; color:var(--zsqm-text); display:flex; justify-content:space-between; align-items:center; gap:6px; }',
-		'.zsqm-tab-meta { font-size:12px; color:var(--zsqm-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }',
-		'.zsqm-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:12px; margin-bottom:14px; }',
+		'.zsqm-tab-head { font-size:13.5px; font-weight:700; color:var(--zsqm-text); display:flex; justify-content:space-between; align-items:center; gap:4px 8px; flex-wrap:wrap; }',
+		'.zsqm-tab-title { line-height:1.35; min-width:0; overflow-wrap:anywhere; }',
+		'.zsqm-tab-badge { white-space:nowrap; flex:0 0 auto; }',
+		'.zsqm-tab-meta { font-size:12px; color:var(--zsqm-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.4; }',
+		'.zsqm-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:14px; }',
+		'@media (max-width: 1180px) { .zsqm-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }',
+		'@media (max-width: 640px) { .zsqm-kpis { grid-template-columns:1fr; gap:10px; } }',
 		'.zsqm-card { background:var(--zsqm-surface); color:var(--zsqm-text); border:1px solid var(--zsqm-border); border-radius:12px; padding:15px 16px; box-shadow:0 1px 3px rgba(15,23,42,0.06); }',
 		'.zsqm-kpi-lbl { font-size:12px; color:var(--zsqm-text-muted); font-weight:600; margin-bottom:6px; }',
 		'.zsqm-kpi-val { font-size:19px; font-weight:700; color:var(--zsqm-text); line-height:1.25; }',
@@ -1558,7 +1564,13 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			: (holdPoll ? '本页不自动轮询，避免打断输入与勾选；点击「刷新当前」可手动读取最新状态'
 				: (self.pollPaused ? '自动刷新已暂停，点击右侧按钮恢复' : '自动刷新间隔约 3 秒；显示最近一次成功读取的时间'));
 
-		return E('div', {}, [
+		var heroSig = [
+			enabled ? 1 : 0, queueSplit ? 1 : 0, isBalanced ? 1 : 0, ro ? 1 : 0, alertUnacked,
+			(st.warnings || []).length, self.pollPaused ? 1 : 0, self.busyCount > 0 ? 1 : 0,
+			(ar && ar.running) ? 1 : 0, dbInfo.present ? 1 : 0, dbInfo.valid ? 1 : 0, dbInfo.enabled ? 1 : 0,
+			tabs.map(function(t) { return t.id + '|' + t.title + '|' + t.badge + '|' + t.meta; }).join('~')
+		].join('#');
+		var heroRoot = E('div', {}, [
 			E('div', { 'class': 'zsqm-hero' }, [
 				E('div', { 'class': 'zsqm-hero-title' }, [
 					E('span', {}, 'ZTE NPU 智能流控引擎'),
@@ -1648,10 +1660,10 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 					}
 				}, [
 					E('div', { 'class': 'zsqm-tab-head' }, [
-						E('span', {}, t.title),
-						E('span', { 'class': 'zsqm-text-accent', 'style': 'font-size:11px;font-weight:600;' }, t.badge)
+						E('span', { 'class': 'zsqm-tab-title' }, t.title),
+						E('span', { 'class': 'zsqm-text-accent zsqm-tab-badge', 'style': 'font-size:11px;font-weight:600;' }, t.badge)
 					]),
-					E('div', { 'class': 'zsqm-tab-meta' }, t.hasDbIcon ? [
+					E('div', { 'class': 'zsqm-tab-meta', 'title': t.meta }, t.hasDbIcon ? [
 						E('span', { 'class': 'zsqm-inline-meta ' + (t.dbOk ? 'zsqm-text-ok' : '') }, [
 							dbIconSvg(12),
 							E('span', {}, t.meta)
@@ -1660,6 +1672,9 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 				]);
 			}))
 		]);
+		heroRoot.__zsqmSig = heroSig;
+		heroRoot.__zsqmLive = { text: freshness, cls: freshnessCls, title: freshnessTitle };
+		return heroRoot;
 	},
 
 
@@ -1681,7 +1696,12 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		var capPct = capMax > 0 ? Math.min(100, Math.round(capUsed * 100 / capMax)) : 0;
 
 		var totalBytes = 0;
-		qs.forEach(function(q) { totalBytes += Number(q.bytes) || 0; });
+		var maxQueueBytes = 0;
+		qs.forEach(function(q) {
+			var qb = Number(q && q.bytes) || 0;
+			totalBytes += qb;
+			if (qb > maxQueueBytes) maxQueueBytes = qb;
+		});
 
 		var weightsStr = uci.get('sqm-npu', 'wan', 'wan_weights') || '245760 65536 65536 16384 16384 16384 4096 1536';
 		var uciWeights = Array.isArray(cfg.uci_weights) && cfg.uci_weights.length === 8
@@ -1763,7 +1783,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 					E('div', { 'class': 'zsqm-sec-title' },
 						queueSplit ? 'Q0–Q7 硬件队列流量构成与权重热调' : 'Q0–Q7 硬件队列流量构成（当前为均匀 4096 B 队列）'),
 					E('div', { 'class': 'zsqm-muted', 'style': 'margin-top:2px;' },
-						'口径：队列累计字节（「重置计数」后归零）· 条长 = 各队列占比 · 右列为 DWRR 权重或 4096 B 上限')
+						'口径：队列累计字节（「重置计数」后归零）· 条长 = 相对最大队列 · 右列为 DWRR 权重或 4096 B 上限')
 				]),
 					E('div', { 'class': 'zsqm-btn-row' }, WEIGHT_PRESETS.map(function(pr) {
 						var isActive = (activePresetId === pr.id);
@@ -1791,6 +1811,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 					var qd = qs[idx] || { flows: 0, pkts: 0, bytes: 0, weight: curWeights[idx] };
 					var b = Number(qd.bytes) || 0;
 					var pct = totalBytes > 0 ? Math.min(100, (b * 100) / totalBytes) : 0;
+					var barPct = maxQueueBytes > 0 ? Math.min(100, (b * 100) / maxQueueBytes) : 0;
 					var sMask = (cfg.strict_mask != null ? Number(cfg.strict_mask) : (cfg.strict_q0 ? 1 : 0)) || 0;
 					var isSp = queueSplit && ((sMask & (1 << idx)) !== 0);
 					return E('div', { 'class': 'zsqm-qrow' }, [
@@ -1802,7 +1823,7 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 							E('div', { 'class': 'zsqm-bar-bg' }, [
 								E('div', {
 									'class': 'zsqm-bar-fill',
-									'style': 'width:' + (Number(pct) || 0).toFixed(1) + '%;background:' + qm.color + ';'
+									'style': 'width:' + (Number(barPct) || 0).toFixed(1) + '%;background:' + qm.color + ';'
 								})
 							])
 						]),
@@ -4728,6 +4749,14 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 			self.refreshActiveView(true);
 		});
 
+		/* Keep the flow table's inner scroll position across panel rebuilds. */
+		var existFlowsScroll = (this.activePanel === 'flows' && this.dashRoot.querySelector)
+			? this.dashRoot.querySelector('.zsqm-flows-scroll') : null;
+		if (existFlowsScroll)
+			this.flowScrollTop = existFlowsScroll.scrollTop;
+		else if (this.activePanel !== 'flows')
+			this.flowScrollTop = 0;
+
 		/* Self-heal stale hover flag if the previous .zsqm-dev-list lost hover or was detached */
 		var existList = this.dashRoot.querySelector ? this.dashRoot.querySelector('.zsqm-dev-list') : null;
 		if (this.devListHovered &&
@@ -4794,15 +4823,48 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		else
 			panelNode = this.renderOverviewPanel();
 
-		dom.content(this.dashRoot, [
-			this.renderHeroAndTabs(),
-			panelNode
-		]);
+		/* Reuse the hero/navigation DOM when its content signature is unchanged so
+		 * a 3-second poll never rebuilds the tab strip or drops hover/focus. */
+		var newHero = this.renderHeroAndTabs();
+		var panelStage = this.panelEl;
+		if (!panelStage) {
+			panelStage = this.panelEl = E('div', { 'class': 'zsqm-panel-stage' });
+		}
+		if (this.heroEl && this.heroEl.parentNode === this.dashRoot && panelStage.parentNode === this.dashRoot &&
+		    this.heroEl.__zsqmSig === newHero.__zsqmSig) {
+			var live = newHero.__zsqmLive || {};
+			var fresh = this.heroEl.querySelector ? this.heroEl.querySelector('.zsqm-freshness') : null;
+			if (fresh) {
+				fresh.textContent = live.text || '';
+				fresh.className = 'zsqm-freshness' + (live.cls || '');
+				if (live.title !== undefined)
+					fresh.setAttribute('title', live.title);
+			}
+		} else {
+			this.heroEl = newHero;
+			if (panelStage.parentNode !== this.dashRoot) {
+				dom.content(this.dashRoot, [ this.heroEl, panelStage ]);
+			} else {
+				this.dashRoot.replaceChild(this.heroEl, this.dashRoot.firstChild);
+			}
+		}
+		dom.content(panelStage, [ panelNode ]);
 
 		if (this.activePanel === 'behavior' && this.devListScrollTop > 0) {
 			var newDevList = this.dashRoot.querySelector ? this.dashRoot.querySelector('.zsqm-dev-list') : null;
 			if (newDevList)
 				newDevList.scrollTop = this.devListScrollTop;
+		}
+		if (this.activePanel === 'flows' && this.flowScrollTop > 0) {
+			var newFlows = panelStage.querySelector ? panelStage.querySelector('.zsqm-flows-scroll') : null;
+			if (newFlows) {
+				newFlows.scrollTop = this.flowScrollTop;
+				if (typeof requestAnimationFrame === 'function')
+					requestAnimationFrame(function() {
+						if (newFlows.scrollTop !== self.flowScrollTop)
+							newFlows.scrollTop = self.flowScrollTop;
+					});
+			}
 		}
 		this.syncMapVisibility();
 	},
@@ -4825,6 +4887,9 @@ return view.extend(Object.assign({}, sqmWizard.methods, sqmAudit.methods, sqmDri
 		self.lastRefreshTs = (data && data[1] && Object.keys(data[1]).length) ? Date.now() : 0;
 		self.pollError = '';
 		self.drillSnaps = sqmDrill.loadSnaps();
+		self.flowScrollTop = 0;
+		self.heroEl = null;
+		self.panelEl = null;
 		self.drillSelected = [];
 		self.drillSelectionInit = false;
 		self.drillForm = { scene: 'baseline', note: '' };
