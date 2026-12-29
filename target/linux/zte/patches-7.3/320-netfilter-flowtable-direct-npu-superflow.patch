@@ -702,11 +702,11 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  static struct workqueue_struct *nf_flow_offload_shard_wq[NF_FLOW_OFFLOAD_SHARDS];
  static struct workqueue_struct *nf_flow_offload_stats_wq;
 +
-+static u32 soft_park_enter_cps __read_mostly = 1500;
++static u32 soft_park_enter_cps __read_mostly = 12000;
 +module_param(soft_park_enter_cps, uint, 0644);
 +MODULE_PARM_DESC(soft_park_enter_cps, "Steady-flow CPS threshold to enter Soft-Park (0 disables)");
 +
-+static u32 soft_park_exit_cps __read_mostly = 800;
++static u32 soft_park_exit_cps __read_mostly = 6000;
 +module_param(soft_park_exit_cps, uint, 0644);
 +MODULE_PARM_DESC(soft_park_exit_cps, "Steady-flow CPS threshold to exit Soft-Park");
 +
