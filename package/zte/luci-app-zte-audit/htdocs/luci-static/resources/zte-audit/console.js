@@ -196,10 +196,6 @@ function barCell(pct, cls) {
 	]);
 }
 
-function led(state) {
-	return E('span', { 'class': 'zac-led is-' + state, 'aria-hidden': 'true' });
-}
-
 function kv(label, value, opts) {
 	var o = opts || {};
 
@@ -461,17 +457,17 @@ function renderCommandBar(ctx, data) {
 	]));
 
 	var nowSec = Math.floor(Date.now() / 1000);
+	var statusCls = (!running && uciEnabled) ? ' is-warn' : '';
+	var statusText = running ? '审计运行中' : (uciEnabled ? '审计未响应' : '审计待机中');
+	var statusSub = running
+		? ('ZCAM ' + ctx.fmtNum(st.hw_zcam_flows) + ' / SE-HASH ' + ctx.fmtNum(st.hw_ddr_flows) +
+		   ' · 自检 ' + (st.selftest_ok ? '通过' : '未就绪') +
+		   (st.uptime_sec ? ' · 运行 ' + ctx.fmtUptime(st.uptime_sec) : ''))
+		: (uciEnabled ? '守护进程未响应' : '未启用采集');
 	var brand = E('div', { 'class': 'zac-cmdbar-brand' }, [
-		E('div', { 'class': 'zac-cmdbar-brand-main' }, [
-			led(running ? 'ok' : (uciEnabled ? 'warn' : 'off')),
-			E('div', {}, [
-				E('div', { 'class': 'zac-cmdbar-title' }, 'NPU 行为审计控制台'),
-				E('div', { 'class': 'zac-cmdbar-sub' }, running
-					? ('ZCAM ' + ctx.fmtNum(st.hw_zcam_flows) + ' / SE-HASH ' + ctx.fmtNum(st.hw_ddr_flows) +
-					   ' · 自检 ' + (st.selftest_ok ? '通过' : '未就绪') +
-					   (st.uptime_sec ? ' · 运行 ' + ctx.fmtUptime(st.uptime_sec) : ''))
-					: (uciEnabled ? '审计已启用但守护进程未响应' : '审计待机中（内核 Static Key = NOP · 0 KiB 动态内存）'))
-			])
+		E('div', { 'class': 'zac-cmdbar-head' }, [
+			E('span', { 'class': 'zac-cmdbar-state' + statusCls }, statusText),
+			E('span', { 'class': 'zac-cmdbar-sub' }, statusSub)
 		]),
 		E('div', { 'class': 'zac-cmdbar-meta' }, nonNull([
 			st.device_id ? kv('设备', st.device_id, { mono: true }) : null,
@@ -480,8 +476,26 @@ function renderCommandBar(ctx, data) {
 			kv('唯一域名', ctx.fmtNum(st.unique_domains))
 		]))
 	]);
+	var filterOpen = host._filterOpen === true || (host._filterOpen !== false && activeFilters > 0);
+	var filterToggle = E('button', {
+		type: 'button',
+		'class': 'zac-filter-toggle',
+		'aria-expanded': filterOpen ? 'true' : 'false',
+		'aria-controls': 'zac-filter-row',
+		click: function() {
+			var bar = this.closest ? this.closest('.zac-cmdbar') : null;
+			if (!bar)
+				return;
+			var open = !bar.classList.contains('is-filter-open');
+			host._filterOpen = open;
+			bar.classList.toggle('is-filter-open', open);
+			this.setAttribute('aria-expanded', open ? 'true' : 'false');
+		}
+	}, [ icon(ICONS.filter), E('span', {}, '筛选'),
+		activeFilters ? E('span', { 'class': 'zac-filter-count' }, String(activeFilters)) : null ]);
 
 	var actions = E('div', { 'class': 'zac-cmdbar-actions' }, [
+		filterToggle,
 		E('time', {
 			'class': 'zac-clock',
 			'data-role': 'updated',
@@ -530,9 +544,9 @@ function renderCommandBar(ctx, data) {
 		}, host._saving ? '处理中…' : (running ? '停用审计' : '启用审计'))
 	]);
 
-	return E('div', { 'class': 'zac-cmdbar' }, [
+	return E('div', { 'class': 'zac-cmdbar' + (filterOpen ? ' is-filter-open' : '') }, [
 		E('div', { 'class': 'zac-cmdbar-row is-top' }, [ brand, actions ]),
-		E('div', { 'class': 'zac-cmdbar-row is-filters' }, [ filterBar ])
+		E('div', { 'class': 'zac-cmdbar-row is-filters', id: 'zac-filter-row' }, [ filterBar ])
 	]);
 }
 
@@ -782,9 +796,8 @@ function renderDashboard(ctx, data) {
 	}, [
 		E('div', { 'class': 'zac-health-list' }, healthItems.map(function(h) {
 			return E('div', { 'class': 'zac-health-row' }, [
-				led(h.ok ? 'ok' : 'bad'),
 				E('span', { 'class': 'zac-health-label' }, h.label),
-				E('span', { 'class': 'zac-health-value' }, h.value)
+				E('span', { 'class': 'zac-health-value' + (h.ok ? '' : ' is-bad') }, h.value)
 			]);
 		}))
 	]);
@@ -1662,7 +1675,7 @@ function renderPolicy(ctx, data) {
 
 	var ruleRows = rules.map(function(r) {
 		return E('tr', { 'class': r.enabled ? '' : 'is-muted' }, [
-			E('td', {}, led(r.enabled ? 'ok' : 'off')),
+			E('td', {}, E('span', { 'class': 'zac-state-text' + (r.enabled ? '' : ' is-off') }, r.enabled ? '启用' : '停用')),
 			E('td', { 'class': 'is-strong' }, r.name || r.id || '-'),
 			E('td', {}, severityBadge(r.severity)),
 			E('td', { 'class': 'is-dim' }, r.field || '-'),
@@ -1998,7 +2011,6 @@ return baseclass.extend({
 	card: card,
 	table: table,
 	kv: kv,
-	led: led,
 	riskBadge: riskBadge,
 	severityBadge: severityBadge,
 	pctText: pctText,

@@ -411,10 +411,6 @@ function parseLooseInt(val) {
 	return parseInt(s, 10);
 }
 
-function sanitizeRuleId(id) {
-	return String(id || '').replace(/[^a-zA-Z0-9_]/g, '');
-}
-
 function protoBadgeClass(proto) {
 	if (!proto)
 		return 'zaudit-badge zaudit-b-l4';
@@ -1775,6 +1771,11 @@ function bindGlobalAuditHandlers() {
 			var q = v.rootEl.querySelector('.zac-filter-input:not(.is-mac)');
 			if (q) {
 				ev.preventDefault();
+				if (q.offsetParent === null) {
+					var tg = v.rootEl.querySelector('.zac-filter-toggle');
+					if (tg)
+						tg.click();
+				}
 				q.focus();
 				if (q.select)
 					q.select();
