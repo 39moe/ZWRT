@@ -57,4 +57,9 @@ define Build/InstallDev
 	if [ -f "$(PKG_SYMVERS_DIR)/nnp.symvers" ]; then $(INSTALL_DATA) "$(PKG_SYMVERS_DIR)/nnp.symvers" $(1)/usr/share/nnp/Module.symvers; fi
 endef
 
+define KernelPackage/nnp/install
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) ./files/nnp_direct_ft_selftest.sh $(1)/usr/sbin/nnp_direct_ft_selftest.sh
+endef
+
 $(eval $(call KernelPackage,nnp))

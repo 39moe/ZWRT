@@ -266,7 +266,6 @@ int nnp_wifi_hw_datapath_config(const struct nnp_wifi_hw_cfg *cfg, bool enable);
 int nnp_wifi_hw_bp_reset_band(u8 band_idx, u16 rptr_target, u32 refill_count);
 int nnp_wifi_hw_bp_push_doorbell(u8 band_idx, u32 pushed_count);
 int nnp_wifi_hw_tx_band_drop(u8 band_idx, bool drop);
-void nnp_wifi_flow_defer_cookie(unsigned long cookie, int err);
 int nnp_wifi_hw_reorder_flush_all(void);
 u32 nnp_wifi_hw_reorder_read_en_reg(void);
 int nnp_wifi_dump_ba_table(struct nnp_wifi_ba_dump_entry *out, u32 max_entries,
@@ -274,6 +273,24 @@ int nnp_wifi_dump_ba_table(struct nnp_wifi_ba_dump_entry *out, u32 max_entries,
 int nnp_wifi_flow_setup_tc(u8 band_idx, u8 chip_gen,
 			   struct net_device *netdev, bool rx_offload_en,
 			   u32 tc_type, void *type_data);
+
+/* Direct nf_flow_table -> NPU Wi-Fi dynamic PS/TWT/weak-link fallback & telemetry */
+#define NNP_WIFI_FB_PS			(1U << 0)
+#define NNP_WIFI_FB_TWT			(1U << 1)
+#define NNP_WIFI_FB_WEAK_LINK		(1U << 2)
+
+struct nnp_wifi_flow_telemetry {
+	u32 active_ul_flows;
+	u32 active_dl_flows;
+	u64 gate_eagain_cnt;
+	u64 gate_eopnotsupp_cnt;
+	u64 gate_ctrl_udp_cnt;
+	u64 ps_demote_events;
+	u64 ps_demote_flows;
+};
+
+void nnp_wifi_sta_set_fallback(u16 wcid12, u8 fb_flags);
+void nnp_wifi_get_flow_telemetry(struct nnp_wifi_flow_telemetry *out);
 
 /* Raw 802.11 (`WRXE` 0x57525845) & ZX132 0x62/0x63/BIT(29) Q11 RX punt bridge */
 #define NNP_WIFI_132_RX_VPORT_BASE	16U
@@ -291,6 +308,10 @@ struct nnp_wifi_rx_punt_meta {
 typedef int (*nnp_wifi_rx_punt_cb_t)(u8 hw_vport, struct sk_buff *skb, void *ctx);
 int nnp_wifi_register_rx_punt_cb(nnp_wifi_rx_punt_cb_t cb, void *ctx);
 void nnp_wifi_unregister_rx_punt_cb(nnp_wifi_rx_punt_cb_t cb);
+typedef void (*nnp_wifi_bridge_event_cb_t)(int primary_br_ifindex);
+int nnp_wifi_register_bridge_event_cb(nnp_wifi_bridge_event_cb_t cb);
+void nnp_wifi_unregister_bridge_event_cb(nnp_wifi_bridge_event_cb_t cb);
+int nnp_wifi_get_primary_br_ifindex(void);
 
 /* Wave-2 modular WOE PLCR (meters 520..647), L2 FDB touch, wired QoS/Pause pressure */
 struct nnp_wifi_wired_pressure {

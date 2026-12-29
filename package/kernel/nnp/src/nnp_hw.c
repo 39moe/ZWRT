@@ -12,6 +12,7 @@
 #include <linux/unaligned.h>
 #include "nnp_drv.h"
 #include "nnp_flow_table.h"
+#include "nnp_pon_hw.h"
 
 u32 nnp_crc32_ieee_bytes(const u8 *buf, size_t len)
 {
@@ -1656,8 +1657,15 @@ static int nnp_red_prepare_locked(struct nnp_priv *priv)
 		in_max = 0x0834U;
 		out_max = 0x0c00U;
 		if (q >= 320U && q < 360U) {
-			in_guard = 0x40U;
-			in_max = 0x0200U;
+			/*
+			 * ZX279133 shares a tiny 135-entry internal SRAM across
+			 * all queues; keep wired SSCH Q320..359 in DDR BMU
+			 * (in_guard=0, in_max=0, matching Q391..396 below) so
+			 * wired bursts never cause QMG internal-SRAM enq_drop.
+			 * Preserve ZX279132's dedicated SRAM thresholds.
+			 */
+			in_guard = priv->is_zx279132 ? 0x40U : 0U;
+			in_max = priv->is_zx279132 ? 0x0200U : 0U;
 			out_max = 0x0e00U;
 		} else if (q >= 360U && q < 376U) {
 			in_guard = 0x80U;
@@ -2121,15 +2129,16 @@ static void nnp_smct_prepare(struct nnp_priv *priv)
  * ZX279132 NPPT+0x0010 (`lan_up_en` BIT(3) + 1-based `up_idx=6`, `BIT(8)=0`):
  * On dual-uplink PON+XMAC1 boards (G7615 V1 / G100, `primary_hw_port=6`),
  * route `hw_port=6` USCH->UOPC to XMAC1 (`0x404e`) whenever Ethernet XMAC1
- * link is UP and PON is not in active O5 carrier-UP state, while keeping
- * `NPPT+0x0010` cleared (`0x4040`) for PON O1..O5 whenever XMAC1 is link-down
- * or PON optical carrier is UP.
+ * link is UP and PON is idle (`O1` / carrier-down), while keeping
+ * `NPPT+0x0010` cleared (`0x4040`) for PON `O2..O5` optical sync/OMCI/data
+ * or whenever XMAC1 is link-down.
  */
 void nnp_zx279132_sync_xmac1_up_mux(struct nnp_priv *priv)
 {
 	struct net_device *pon_ndev;
+	struct nnp_pon_ctx *pon;
 	unsigned long flags;
-	bool pon_o5_up;
+	bool pon_active;
 	bool use_xmac1;
 	u32 val;
 
@@ -2149,10 +2158,13 @@ void nnp_zx279132_sync_xmac1_up_mux(struct nnp_priv *priv)
 	}
 
 	pon_ndev = READ_ONCE(priv->pon_ndev);
-	pon_o5_up = priv->has_pon_port && pon_ndev &&
-		    netif_running(pon_ndev) && netif_carrier_ok(pon_ndev);
+	pon = READ_ONCE(priv->pon);
+	pon_active = priv->has_pon_port && pon_ndev &&
+		     netif_running(pon_ndev) &&
+		     (netif_carrier_ok(pon_ndev) ||
+		      (pon && READ_ONCE(pon->onu_state) >= 2U));
 	use_xmac1 = !priv->has_pon_port ||
-		    (READ_ONCE(priv->primary_link_up) && !pon_o5_up);
+		    (READ_ONCE(priv->primary_link_up) && !pon_active);
 
 	spin_lock_irqsave(&priv->gate_lock, flags);
 	val = readl(priv->nppt_base + 0x0010U);
@@ -2774,13 +2786,12 @@ void nnp_hw_prepare_gephy_smac(struct nnp_priv *priv)
 		writel(val | BIT(idx), reset);
 		writel(0x00003fffU, smac + 0x0004U);
 		writel(0x80000001U, smac + 0x0008U);
-		writel(0xffff0006U, smac + 0x0018U);
 		writel(0x00011200U, smac + 0x00e0U);
 	}
 }
 
 void nnp_smac_link_up(struct nnp_priv *priv, unsigned int smac_idx,
-		       int speed, int duplex)
+		       int speed, int duplex, bool rx_pause)
 {
 	void __iomem *smac = priv->nppt_base + NNP_SMAC_BASE(smac_idx);
 	void __iomem *reset = priv->nppt_base + NNP_SYS_SOFT_RESET;
@@ -2810,7 +2821,6 @@ void nnp_smac_link_up(struct nnp_priv *priv, unsigned int smac_idx,
 
 	writel(0x00003fffU, smac + 0x0004U);
 	writel(0x80000001U, smac + 0x0008U);
-	writel(0xffff0006U, smac + 0x0018U);
 	writel(0x00011200U, smac + 0x00e0U);
 	writel(readl(smac + 0x0b00U) | BIT(9), smac + 0x0b00U);
 	writel(readl(smac + 0x0d00U) | BIT(1), smac + 0x0d00U);
@@ -2825,6 +2835,19 @@ void nnp_smac_link_up(struct nnp_priv *priv, unsigned int smac_idx,
 	else
 		conf = (duplex == DUPLEX_FULL) ? ((conf & ~0x4000U) | 0xa000U) :
 						 ((conf & ~0x6000U) | 0x8000U);
+
+	/*
+	 * Vendor smac_set_rx_flow(): obey link-partner 802.3x PAUSE frames
+	 * on full-duplex link-up so bursts from Wi-Fi / 2.5G ports do not
+	 * overrun slower 1G receivers.
+	 */
+	val = readl(smac + NNP_SMAC_RX_FLOW_CTRL);
+	if (rx_pause && duplex == DUPLEX_FULL)
+		val |= NNP_SMAC_RX_FLOW_EN;
+	else
+		val &= ~NNP_SMAC_RX_FLOW_EN;
+	writel(val, smac + NNP_SMAC_RX_FLOW_CTRL);
+
 	writel(conf, smac + 0x0000U);
 
 	val = readl(priv->nppt_base + NNP_SOPC_DUPLEX_REG);
@@ -2899,20 +2922,6 @@ static void nnp_tm_read_ssch_clock_params(struct nnp_priv *priv,
 	*out_spend = spend ? spend : NNP_SSCH_DEFAULT_SPEND_BYTE;
 	*out_fill_ticks = fticks ? fticks : NNP_SSCH_DEFAULT_FILL_TICKS;
 	*out_clk_hz = tm_hz ? tm_hz : 307200000U;
-}
-
-static u32 nnp_plcr_scaled_tick_div(struct nnp_priv *priv)
-{
-	unsigned long vco = zx279133_p1376_rate_get();
-	unsigned long stock_vco = zx279133_p1376_stock_rate_get();
-	u64 div;
-
-	(void)priv;
-	if (!vco || !stock_vco || vco == stock_vco)
-		return (u32)NNP_LEG_PLCR_DEFAULT_DIV;
-	div = div64_u64((u64)NNP_LEG_PLCR_DEFAULT_DIV * vco + (stock_vco >> 1),
-			stock_vco);
-	return clamp_t(u32, (u32)div, 1U, 0xffffU);
 }
 
 int nnp_tm_configure_port_shaper_locked(struct nnp_priv *priv, u8 uni_hw_port,
@@ -3066,42 +3075,6 @@ int nnp_tm_configure_companion_port(struct nnp_priv *priv, u8 uni_hw_port,
 				     q5_sp_strict ? (u8)BIT(5) : 0U);
 }
 
-int nnp_plcr_configure_meter(struct nnp_priv *priv, u16 meter_id,
-			      u32 cir_kbps, u32 pir_kbps, u32 burst_ms)
-{
-	u32 eram_idx = 0U;
-	u32 words[4];
-	u8 raw16[16];
-	unsigned int k;
-	int ret;
-
-	if (!priv || !priv->pps_base)
-		return -ENODEV;
-	ret = nnp_plcr_resolve_eram_index(priv->is_zx279132,
-					  meter_id, &eram_idx);
-	if (ret)
-		return ret;
-	ret = nnp_plcr_encode_eram_entry(cir_kbps, pir_kbps, burst_ms, words);
-	if (ret)
-		return ret;
-	for (k = 0U; k < 4U; ++k)
-		put_unaligned_le32(words[k], &raw16[4U * k]);
-
-	mutex_lock(&priv->datapath_lock);
-	mutex_lock(&priv->np_ind_lock);
-	ret = nnp_eram_write_verify_blk16(priv, eram_idx, raw16);
-	if (!ret && (cir_kbps != 0U || pir_kbps != 0U)) {
-		writel(nnp_plcr_scaled_tick_div(priv),
-		       priv->pps_base + NNP_PPS_PLCR_TICK_DIV);
-		writel(readl(priv->pps_base + NNP_PPS_PLCR_CFG) | BIT(0),
-		       priv->pps_base + NNP_PPS_PLCR_CFG);
-		priv->plcr_configured_count++;
-	}
-	mutex_unlock(&priv->np_ind_lock);
-	mutex_unlock(&priv->datapath_lock);
-	return ret;
-}
-
 void nnp_oc_recalibrate(struct nnp_priv *priv)
 {
 	u32 spend, fticks, clk_hz, fill, max_bkt, gate;
@@ -3112,10 +3085,6 @@ void nnp_oc_recalibrate(struct nnp_priv *priv)
 
 	mutex_lock(&priv->datapath_lock);
 	mutex_lock(&priv->np_ind_lock);
-
-	if (priv->pps_base && priv->plcr_configured_count > 0U)
-		writel(nnp_plcr_scaled_tick_div(priv),
-		       priv->pps_base + NNP_PPS_PLCR_TICK_DIV);
 
 	if (priv->nppt_base) {
 		nnp_tm_read_ssch_clock_params(priv, &spend, &fticks, &clk_hz);

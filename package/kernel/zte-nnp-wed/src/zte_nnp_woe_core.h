@@ -17,6 +17,7 @@
 #include <linux/io.h>
 #include <linux/mutex.h>
 #include <linux/netdevice.h>
+#include <linux/notifier.h>
 #include <linux/pci.h>
 #include <linux/soc/mediatek/mtk_wed.h>
 #include <linux/spinlock.h>
@@ -149,6 +150,8 @@ struct zte_nnp_woe_band_ctx {
 	u16 cpu_dmad_prod;
 	u16 cpu_dmad_rd_acked;
 	u16 tx_dmad_rd;		/* WFDMA TX DIDX mirrored into TX_DMAD_RD */
+	u16 tx_timer_last_rd;	/* previous rx_didx_timer snapshot of tx_dmad_rd */
+	bool tx_timer_need_sync;/* set only when TX DIDX lags with stalled tx_dmad_rd */
 	u16 woe_txd_rd;		/* 0-CPU TXD entries retired by WFDMA */
 	u64 woe_txd_hw_frames;	/* P0-a: cumulative woe_txd_rd advance (0-CPU TX) */
 	u32 tx_bad_didx;
@@ -189,7 +192,9 @@ struct zte_nnp_woe_band_ctx {
 	bool cpu_dmad_backpressure;
 	u64  cpu_dmad_wakeups;
 	int  primary_br_ifindex;
+	int  primary_vap_ifindex;
 	u16  primary_vid12;
+	bool primary_br_from_tc;
 	bool has_rsv_pair;
 	u16 rsv_tok;
 	u32 rsv_pa;
@@ -212,6 +217,7 @@ struct zte_nnp_woe_band_ctx {
 	u64 rx_irq_cnt;
 	u64 rx_punt_ok;
 	u64 rx_punt_drop;
+	u64 rx_punt_reason[6];	/* Pass 1 0x62: [0]=0x12 [1]=0x13 [2]=0x14 [3]=0x17 [4]=0x1a [5]=other */
 	u64 rx_didx_fwd;
 	u64 rx_recycled_slots;
 	u64 rx_refilled_descs;
@@ -261,6 +267,10 @@ struct zte_nnp_woe_dev {
 	spinlock_t ba_downgrade_lock;
 	u8   ba_downgrade_mask[NNP_WIFI_MAX_WCID];
 	struct work_struct ba_downgrade_work;
+	struct notifier_block netdev_nb;
+	bool netdev_nb_registered;
+	struct work_struct bridge_resync_work;
+	atomic_t bridge_resync_learn;
 
 	spinlock_t mmio_lock;
 	spinlock_t tkpla_lock;
@@ -324,6 +334,10 @@ void zte_nnp_woe_hw_band_set_enable(struct zte_nnp_woe_band_ctx *b, bool en);
 int  zte_nnp_woe132_rx_mcode_register(struct zte_nnp_woe_dev *w);
 void zte_nnp_woe132_rx_mcode_unregister(struct zte_nnp_woe_dev *w);
 void zte_nnp_wed_ba_downgrade_work_fn(struct work_struct *work);
+void zte_nnp_wed_bridge_resync_work_fn(struct work_struct *work);
+int  zte_nnp_wed_netdev_event(struct notifier_block *nb,
+			      unsigned long event, void *ptr);
+void zte_nnp_wed_nnp_bridge_event_cb(int primary_br_ifindex);
 
 /* M3/M7 TX Datapath & Token Conservation (`zte_nnp_woe_tx.c`) */
 void zte_nnp_woe_tx_rebuild_token_map(struct zte_nnp_woe_dev *w, u8 num_bands);
@@ -462,12 +476,33 @@ struct zte_nnp_flow_meta {
 	struct zte_nnp_flow_sched_hint sched;
 };
 
+struct zte_wed_sta_resync_snap {
+	u8  mac[ETH_ALEN];
+	u8  mld_mac[ETH_ALEN];
+	u8  band_idx;
+	u8  bss_idx;
+	u8  authorized;
+	u8  is_mlo;
+	u8  valid_links_mask;
+	u16 link_wcids12[NNP_WIFI_MAX_MLO_LINKS];
+	u8  eff_ap_isolation;
+	u8  eff_bridge_punt_cpu;
+	u16 eff_vid12;
+	int eff_vap_ifindex;
+	struct zte_wed_sta_meta_msg drv_meta;
+};
+
 int  zte_nnp_wed_flow_init(struct zte_nnp_woe_dev *w);
 void zte_nnp_wed_flow_exit(struct zte_nnp_woe_dev *w);
-int  zte_nnp_wed_flow_obs_setup(u32 tc_type, void *type_data);
-void zte_nnp_wed_flow_sta_event(const struct mtk_wed_sta_info *info, u8 band);
+bool zte_nnp_wed_flow_sta_event(const struct mtk_wed_sta_info *info, u8 band);
 void zte_nnp_wed_flow_sta_meta(const struct zte_wed_sta_meta_msg *meta);
 bool zte_nnp_wed_flow_get_sta_meta(u16 wcid, struct zte_wed_sta_meta_msg *out);
+void zte_nnp_wed_flow_set_sta_effective(u16 wcid, u16 bss_vid12,
+					u8 ap_isolation, u8 bridge_punt_cpu,
+					const struct nnp_wifi_sta_cfg *cfg);
+u16  zte_nnp_wed_flow_sta_hi(void);
+bool zte_nnp_wed_flow_get_resync_snap(u16 wcid, u8 band_idx,
+				      struct zte_wed_sta_resync_snap *out);
 void zte_nnp_wed_flow_sta_sync_failed(u16 wcid);
 void zte_nnp_wed_flow_band_state(u8 band, bool up);
 int  zte_nnp_wed_flow_fdb_touch(u16 wcid, const u8 mac[6],

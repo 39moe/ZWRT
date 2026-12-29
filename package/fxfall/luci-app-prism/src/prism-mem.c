@@ -40,8 +40,23 @@ struct sec_hw_info {
 
 #define SEC_IOC_GET_INFO	_IOR('Z', 0x01, struct sec_hw_info)
 
-/* NPU binary control UAPI (/dev/zx279133-ctl, ioctl 0x0a & 0x0e) */
+/* NPU binary control UAPI (/dev/nnp primary, /dev/zx279133-ctl fallback) */
+#define ZTE_NPU_CTL_DEV_NNP	"/dev/nnp"
 #define ZTE_NPU_CTL_DEV		"/dev/zx279133-ctl"
+
+static int open_npu_ctl_dev_flags(int flags)
+{
+	int fd = open(ZTE_NPU_CTL_DEV_NNP, flags);
+
+	if (fd < 0)
+		fd = open(ZTE_NPU_CTL_DEV, flags);
+	return fd;
+}
+
+static int open_npu_ctl_dev(void)
+{
+	return open_npu_ctl_dev_flags(O_RDWR | O_CLOEXEC);
+}
 #define ZTE_NPU_CTL_VERSION	2U
 #define ZTE_NPU_CTL_IOC_MAGIC	'N'
 #define ZTE_NPU_TUN_OP_GET	0U
@@ -169,8 +184,26 @@ _Static_assert(sizeof(struct zte_npu_ip6_range) == 32U,
 	       "zte_npu_ip6_range size mismatch");
 _Static_assert(sizeof(struct zte_npu_direct_ip_item) == 20U,
 	       "zte_npu_direct_ip_item size mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_direct_ip_item, addr) == 4U,
+	       "zte_npu_direct_ip_item.addr offset mismatch");
 _Static_assert(sizeof(struct zte_npu_tun_v2_req) == 216U,
 	       "zte_npu_tun_v2_req UAPI size mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_tun_v2_req, fakeip4_net) == 48U,
+	       "zte_npu_tun_v2_req.fakeip4_net offset mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_tun_v2_req, fakeip6_hi) == 56U,
+	       "zte_npu_tun_v2_req.fakeip6_hi offset mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_tun_v2_req, bypass_v4_ptr) == 96U,
+	       "zte_npu_tun_v2_req.bypass_v4_ptr offset mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_tun_v2_req, port_bitmap_ptr) == 136U,
+	       "zte_npu_tun_v2_req.port_bitmap_ptr offset mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_tun_v2_req, direct_batch_ptr) == 144U,
+	       "zte_npu_tun_v2_req.direct_batch_ptr offset mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_tun_v2_req, status_flags) == 152U,
+	       "zte_npu_tun_v2_req.status_flags offset mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_tun_v2_req, rx_fakeip_hits) == 160U,
+	       "zte_npu_tun_v2_req.rx_fakeip_hits offset mismatch");
+_Static_assert(__builtin_offsetof(struct zte_npu_tun_v2_req, tx_dl_sqm_punts) == 208U,
+	       "zte_npu_tun_v2_req.tx_dl_sqm_punts offset mismatch");
 
 #define ZTE_NPU_CTL_IOC_TUN_CFG_V2 \
 	_IOWR(ZTE_NPU_CTL_IOC_MAGIC, 0x0e, struct zte_npu_tun_v2_req)
@@ -860,9 +893,9 @@ static int probe_tun_v2_stats(struct zte_npu_tun_v2_req *st)
 	memset(st, 0, sizeof(*st));
 	st->version = ZTE_NPU_CTL_VERSION;
 	st->op = ZTE_NPU_TUN_V2_OP_GET_STATS;
-	fd = open(ZTE_NPU_CTL_DEV, O_RDONLY | O_CLOEXEC);
+	fd = open_npu_ctl_dev_flags(O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
-		fd = open(ZTE_NPU_CTL_DEV, O_RDWR | O_CLOEXEC);
+		fd = open_npu_ctl_dev();
 	if (fd < 0)
 		return -1;
 	rc = ioctl(fd, ZTE_NPU_CTL_IOC_TUN_CFG_V2, st);
@@ -958,7 +991,9 @@ static int cmd_tun_get(void)
 	req.version = ZTE_NPU_CTL_VERSION;
 	req.op = ZTE_NPU_TUN_OP_GET;
 
-	fd = open(ZTE_NPU_CTL_DEV, O_RDONLY | O_CLOEXEC);
+	fd = open_npu_ctl_dev_flags(O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		fd = open_npu_ctl_dev();
 	if (fd < 0)
 		return 1;
 
@@ -1036,7 +1071,7 @@ static int cmd_tun_set(const char *cmd_str)
 	req.cmd_len = (uint32_t)len;
 	memcpy(req.cmd, cmd_str, len);
 
-	fd = open(ZTE_NPU_CTL_DEV, O_RDWR | O_CLOEXEC);
+	fd = open_npu_ctl_dev();
 	if (fd < 0) {
 		secure_zero(&req, sizeof(req));
 		return 1;
@@ -1056,7 +1091,7 @@ static int cmd_tun_disable(void)
 	memset(&req, 0, sizeof(req));
 	req.version = ZTE_NPU_CTL_VERSION;
 	req.op = ZTE_NPU_TUN_V2_OP_DISABLE;
-	fd = open(ZTE_NPU_CTL_DEV, O_RDWR | O_CLOEXEC);
+	fd = open_npu_ctl_dev();
 	if (fd < 0)
 		return 1;
 	rc = ioctl(fd, ZTE_NPU_CTL_IOC_TUN_CFG_V2, &req);
@@ -1074,7 +1109,7 @@ static int cmd_direct_flush(void)
 	memset(&req, 0, sizeof(req));
 	req.version = ZTE_NPU_CTL_VERSION;
 	req.op = ZTE_NPU_TUN_V2_OP_DIRECT_FLUSH;
-	fd = open(ZTE_NPU_CTL_DEV, O_RDWR | O_CLOEXEC);
+	fd = open_npu_ctl_dev();
 	if (fd < 0)
 		return 1;
 	rc = ioctl(fd, ZTE_NPU_CTL_IOC_TUN_CFG_V2, &req);
@@ -1126,7 +1161,7 @@ static int cmd_direct_add(int argc, char **argv)
 	req.direct_batch_count = cnt;
 	req.direct_batch_ptr = (uint64_t)(uintptr_t)batch;
 
-	fd = open(ZTE_NPU_CTL_DEV, O_RDWR | O_CLOEXEC);
+	fd = open_npu_ctl_dev();
 	if (fd < 0)
 		return 1;
 	i = ioctl(fd, ZTE_NPU_CTL_IOC_TUN_CFG_V2, &req);
@@ -1478,7 +1513,7 @@ static int cmd_tun_sync(int argc, char **argv)
 	req.port_bitmap_bytes = ZTE_NPU_TUN_V2_PORT_BYTES;
 	req.port_bitmap_ptr = (uint64_t)(uintptr_t)port_bm;
 
-	fd = open(ZTE_NPU_CTL_DEV, O_RDWR | O_CLOEXEC);
+	fd = open_npu_ctl_dev();
 	if (fd < 0)
 		goto out;
 	if (ioctl(fd, ZTE_NPU_CTL_IOC_TUN_CFG_V2, &req) < 0) {

@@ -342,7 +342,9 @@ static void sys_moved(void *priv)
 		uint32_t flushed_fdb;
 		uint32_t flushed_flows;
 	} req;
-	int fd = open("/dev/zx279133-ctl", O_RDWR | O_CLOEXEC);
+	int fd = open("/dev/nnp", O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		fd = open("/dev/zx279133-ctl", O_RDWR | O_CLOEXEC);
 
 	(void)priv;
 	if (fd < 0)

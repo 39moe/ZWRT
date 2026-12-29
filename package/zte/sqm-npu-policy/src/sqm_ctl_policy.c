@@ -981,6 +981,103 @@ static void parse_q_caps_pct_uci(const struct zc_uci_sec *wan, uint32_t out_pct[
 	}
 }
 
+static void parse_pon_wrr_weights_uci(const char *s, uint8_t sp_mask,
+				      uint32_t out_w[8])
+{
+	static const uint32_t def_w[8] = { 64, 64, 64, 32, 16, 16, 8, 4 };
+	char buf[128], *save = NULL;
+	int idx = 0;
+
+	for (int q = 0; q < 8; q++)
+		out_w[q] = (sp_mask & (1U << q)) ? 0U : def_w[q];
+	if (s && *s) {
+		snprintf(buf, sizeof(buf), "%s", s);
+		for (char *t = strtok_r(buf, " \t,;", &save);
+		     t && idx < 8;
+		     t = strtok_r(NULL, " \t,;", &save), idx++) {
+			uint32_t wv = 0U;
+
+			if (zc_parse_u32_strict(t, 0U, 127U, &wv))
+				out_w[idx] = wv;
+		}
+	}
+	for (int q = 0; q < 8; q++) {
+		if (sp_mask & (1U << q))
+			out_w[q] = 0U;
+		else if (out_w[q] == 0U)
+			out_w[q] = 1U;
+		else if (out_w[q] > 127U)
+			out_w[q] = 127U;
+	}
+}
+
+static void encode_pon_secsch_op(uint8_t sp_qmask, const uint32_t q_w[8],
+				 struct zte_npu_qos_op_req *op)
+{
+	uint32_t m[4] = { 0U, 0U, 0U, 0U };
+
+	op->weights[0] = 0x100U;
+	op->weights[1] = 0x100U;
+	op->weights[2] = 0x100U;
+	op->weights[3] = 0x100U;
+
+	if (sp_qmask == 0xffU) {
+		op->cap_raw = 0x000000ffU;
+		op->strict_mask = 0x01U;
+		return;
+	}
+	if (sp_qmask == 0x00U) {
+		op->cap_raw = 0xc0300c03U;
+		op->strict_mask = 0x00U;
+		for (int s = 0; s < 4; s++) {
+			uint32_t wsum = q_w[s * 2] + q_w[s * 2 + 1];
+			op->weights[s] = wsum ? wsum : 1U;
+		}
+		return;
+	}
+
+	m[0] = sp_qmask;
+	op->strict_mask = 0x01U;
+
+	int wrr_q[8];
+	int k = 0;
+	for (int q = 0; q < 8; q++) {
+		if (!(sp_qmask & (1U << q)))
+			wrr_q[k++] = q;
+	}
+	int n_grp = (k < 3) ? k : 3;
+	for (int g = 0; g < n_grp; g++) {
+		int start = (g * k) / n_grp;
+		int end = ((g + 1) * k) / n_grp;
+		uint32_t wsum = 0U;
+
+		for (int i = start; i < end; i++) {
+			m[1 + g] |= (1U << wrr_q[i]);
+			wsum += q_w[wrr_q[i]];
+		}
+		op->weights[1 + g] = wsum ? wsum : 1U;
+	}
+	op->cap_raw = m[0] | (m[1] << 8) | (m[2] << 16) | (m[3] << 24);
+}
+
+static void reset_pon_secsch_quiet(const char *ifn)
+{
+	struct zte_npu_qos_op_req op;
+
+	memset(&op, 0, sizeof(op));
+	op.version = NNP_UAPI_VERSION;
+	op.op = ZTE_NPU_QOS_OP_SECSCH_SET;
+	op.cap_raw = 0x000000ffU;
+	op.strict_mask = 0U;
+	op.weights[0] = 0x100U;
+	op.weights[1] = 0x100U;
+	op.weights[2] = 0x100U;
+	op.weights[3] = 0x100U;
+	snprintf(op.ifname, sizeof(op.ifname), "%.15s",
+		 (ifn && *ifn) ? ifn : "pon");
+	(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
+}
+
 static int cmd_stop_policy(void)
 {
 	char rel_args[384], rel_st[384], rel_gf[384], rel_gs[384], rel_hf[384], rel_sp[384];
@@ -1009,6 +1106,7 @@ static int cmd_stop_policy(void)
 			"mac-policy clear\nflow-cap clear\ndomain clear\nsig clear\nenable 0\n";
 		(void)zc_npu_sqm_cmd(stop_cmd, sizeof(stop_cmd) - 1U);
 	}
+	reset_pon_secsch_quiet("pon");
 
 	struct zte_npu_qos_status *qst = calloc(1, sizeof(*qst));
 	if (qst) {
@@ -1378,6 +1476,34 @@ static int cmd_apply_policy(bool write_stamp, bool allow_dedup)
 			} else {
 				op.op = ZTE_NPU_QOS_OP_CLEAR_SCHED;
 				(void)zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
+			}
+		}
+
+		if (err == 0) {
+			if (is_smart && strcmp(wan_phys, "pon") == 0 &&
+			    zc_uci_get_bool(wan, "pon_secsch_enable", false)) {
+				uint8_t sp_m = parse_u8_mask_str(
+					zc_uci_get(wan, "pon_sp_qmask", "0x03"),
+					0x03U);
+				uint32_t q_w[8];
+
+				parse_pon_wrr_weights_uci(
+					zc_uci_get(wan, "pon_wrr_weights", NULL),
+					sp_m, q_w);
+				memset(&op, 0, sizeof(op));
+				op.version = NNP_UAPI_VERSION;
+				op.op = ZTE_NPU_QOS_OP_SECSCH_SET;
+				snprintf(op.ifname, sizeof(op.ifname), "%.15s",
+					 wan_phys);
+				encode_pon_secsch_op(sp_m, q_w, &op);
+				rc = zc_npu_ctl_call(NNP_IOC_QOS_OP, &op, true);
+				if (rc < 0 && rc != -EOPNOTSUPP) {
+					fprintf(stderr, "sqm-npu-ctl: pon secsch %s failed: %s\n",
+						wan_phys, strerror(-rc));
+					err = 1;
+				}
+			} else {
+				reset_pon_secsch_quiet("pon");
 			}
 		}
 	}

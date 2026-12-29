@@ -499,7 +499,7 @@ static void nnp_xmac_program_regs(struct nnp_priv *priv, u32 speed_code,
 		writel(val & ~NNP_XMAC_HALF_DUPLEX, xmac + NNP_XMAC_DUPLEX);
 
 	writel(priv->is_zx279132 ? 0x3e800086U :
-				   (0x3e800086U | NNP_XMAC_RX_IPC),
+				   (0x3e8000c6U | NNP_XMAC_RX_IPC),
 	       xmac + NNP_XMAC_RX_CTRL);
 	writel(0x80000001U, xmac + NNP_XMAC_FRAME_CFG);
 	writel(2U, xmac + NNP_XMAC_MODE_CFG);
@@ -609,15 +609,12 @@ static int nnp_xmac1_10gbaser_preinit(struct nnp_priv *priv)
 		usleep_range(2000, 2500);
 	}
 	ret = nnp_xpcs_10gbaser_quirk(priv);
-	if (!ret)
+	if (!ret && !priv->is_zx279132)
 		ret = nnp_xpcs_set_bypass(priv, true);
 	if (ret)
 		goto out_gate;
 
 	nnp_xmac_program_regs(priv, 0U, DUPLEX_FULL);
-	ret = nnp_xmac_post_uni_rearm(priv);
-	if (ret)
-		goto out_gate;
 
 	val = readl(priv->nppt_base + NNP_SOPC_DUPLEX_REG);
 	writel(val & ~nnp_xmac_sopc_duplex_bit(priv),
@@ -625,7 +622,9 @@ static int nnp_xmac1_10gbaser_preinit(struct nnp_priv *priv)
 
 	writel(readl(xmac + NNP_XMAC_TX_CTRL) | 0x10000U,
 	       xmac + NNP_XMAC_TX_CTRL);
-	writel(0x3e800086U, xmac + NNP_XMAC_RX_CTRL);
+	writel(priv->is_zx279132 ? 0x3e800086U :
+				   (0x3e8000c6U | NNP_XMAC_RX_IPC),
+	       xmac + NNP_XMAC_RX_CTRL);
 	writel(0x80000001U, xmac + NNP_XMAC_FRAME_CFG);
 	writel(readl(xmac + NNP_XMAC_MISC_CFG) | 0x200U,
 	       xmac + NNP_XMAC_MISC_CFG);
@@ -724,8 +723,12 @@ static int nnp_mac_finish(struct phylink_config *config, unsigned int mode,
 	    interface != PHY_INTERFACE_MODE_SGMII)
 		return -EOPNOTSUPP;
 
-	if (nnp_is_xmac1_10gbaser(priv, interface))
-		return nnp_xpcs_10gbaser_setup(priv);
+	if (nnp_is_xmac1_10gbaser(priv, interface)) {
+		ret = nnp_xpcs_10gbaser_setup(priv);
+		if (!ret)
+			ret = nnp_xmac_post_uni_rearm(priv);
+		return ret;
+	}
 
 	if (priv->is_zx279132 && priv->primary_xmac_idx == 1U &&
 	    phylink_autoneg_inband(mode)) {

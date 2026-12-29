@@ -25,7 +25,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	union {
  		struct flow_dissector_key_ipv4_addrs	ipv4;
  		struct flow_dissector_key_ipv6_addrs	ipv6;
-@@ -308,6 +309,8 @@
+@@ -311,6 +312,8 @@
  	bool sqm_hw_probe;
  	bool sqm_web_probe;
  	bool sqm_ack_demote;
@@ -34,7 +34,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  #endif
  };
  
-@@ -515,13 +518,21 @@
+@@ -528,13 +531,21 @@
  
  int nf_flow_table_offload_init(void);
  void nf_flow_table_offload_exit(void);
@@ -60,7 +60,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	switch (proto) {
  	case htons(PPP_IP):
  		return htons(ETH_P_IP);
-@@ -532,14 +543,25 @@
+@@ -545,14 +556,25 @@
  	return 0;
  }
  
@@ -120,7 +120,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  {
  	const struct net_device_path *path;
  	int i;
-@@ -204,6 +207,15 @@
+@@ -206,6 +209,15 @@
  					path->encap.id;
  				info->encap[info->num_encaps].proto =
  					path->encap.proto;
@@ -136,7 +136,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  				info->num_encaps++;
  			}
  			if (path->type == DEV_PATH_PPPOE) {
-@@ -229,6 +241,7 @@
+@@ -231,6 +243,7 @@
  
  				info->encap[info->num_encaps].id = path->bridge.vlan_id;
  				info->encap[info->num_encaps].proto = path->bridge.vlan_proto;
@@ -144,7 +144,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  				info->num_encaps++;
  				break;
  			case DEV_PATH_BR_VLAN_UNTAG:
-@@ -301,7 +314,8 @@
+@@ -303,7 +316,8 @@
  				struct nf_flow_route *route,
  				const struct nf_conn *ct,
  				enum ip_conntrack_dir dir,
@@ -154,7 +154,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  {
  	const struct dst_entry *dst = route->tuple[dir].dst;
  	const void *daddr = &ct->tuplehash[!dir].tuple.src.u3;
-@@ -330,17 +344,27 @@
+@@ -332,17 +346,27 @@
  		if (!tun_dst)
  			return -ENOENT;
  
@@ -184,7 +184,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  			dst_release(tun_dst);
  			return -ENOENT;
  		}
-@@ -354,6 +378,7 @@
+@@ -356,6 +380,7 @@
  
  		info.tun_dst = tun_dst;
  		info.num_tuns = 1;
@@ -192,7 +192,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		info.out_tun.src_v6 = tun_path.tun.src_v6;
  		info.out_tun.dst_v6 = tun_path.tun.dst_v6;
  		info.out_tun.label = tun_path.tun.label;
-@@ -375,7 +400,7 @@
+@@ -377,7 +402,7 @@
  		if (nft_is_valid_ether_device(info.dev) &&
  		    !is_zero_ether_addr(info.h_dest))
  			info.xmit_type = FLOW_OFFLOAD_XMIT_DIRECT;
@@ -201,7 +201,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		return -ENOENT;
  	}
  
-@@ -386,6 +411,7 @@
+@@ -388,6 +413,7 @@
  	for (i = 0; i < info.num_encaps; i++) {
  		route->tuple[!dir].in.encap[i].id = info.encap[i].id;
  		route->tuple[!dir].in.encap[i].proto = info.encap[i].proto;
@@ -209,7 +209,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	}
  
  	if (info.num_tuns) {
-@@ -473,11 +499,12 @@
+@@ -475,11 +501,12 @@
  	nft_default_forward_path(route, other_dst, !dir);
  
  	if (route->tuple[dir].xmit_type	== FLOW_OFFLOAD_XMIT_NEIGH &&
@@ -362,7 +362,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  			vlan_hdr = (struct vlan_hdr *)skb->data;
  			skb_pull_rcsum(skb, VLAN_HLEN);
  			vlan_set_encap_proto(skb, vlan_hdr);
-@@ -745,7 +752,14 @@
+@@ -747,7 +754,14 @@
  	if (err)
  		return err;
  
@@ -378,7 +378,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	skb_clear_hash_if_not_l4(skb);
  
  	if (out_tun->inner_proto == IPPROTO_GRE)
-@@ -798,7 +812,14 @@
+@@ -800,7 +814,14 @@
  	if (err)
  		return err;
  
@@ -394,7 +394,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	skb_clear_hash_if_not_l4(skb);
  
  	if (out_tun->inner_proto == IPPROTO_GRE)
-@@ -831,12 +852,16 @@
+@@ -833,12 +854,16 @@
  	for (i = tuple->encap_num - 1; i >= 0; i--) {
  		switch (tuple->encap[i].proto) {
  		case htons(ETH_P_8021Q):
@@ -414,7 +414,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		case htons(ETH_P_PPP_SES):
  			if (nf_flow_pppoe_push(skb, tuple->encap[i].id,
  					       needed_headroom) < 0)
-@@ -979,21 +1004,14 @@
+@@ -981,21 +1006,14 @@
  	return nf_flow_queue_xmit(state->net, skb, &xmit);
  }
  
@@ -439,7 +439,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  	if (unlikely(tuplehash->tuple.out_tun.active)) {
  		const struct flow_offload_out_tunnel *out_tun =
-@@ -1016,6 +1034,39 @@
+@@ -1018,6 +1036,39 @@
  	}
  
  	return nf_flow_xmit_v4(skb, tuplehash, state, ip_daddr);
@@ -479,7 +479,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  }
  
  static unsigned int
-@@ -1360,21 +1411,14 @@
+@@ -1364,21 +1415,14 @@
  	return nf_flow_queue_xmit(state->net, skb, &xmit);
  }
  
@@ -504,7 +504,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  	if (unlikely(tuplehash->tuple.out_tun.active)) {
  		const struct flow_offload_out_tunnel *out_tun =
-@@ -1399,6 +1443,39 @@
+@@ -1403,6 +1447,39 @@
  	}
  
  	return nf_flow_xmit_v6(skb, tuplehash, state, ip6_daddr);
@@ -591,7 +591,15 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	switch (proto) {
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -19,6 +19,7 @@
+@@ -2,6 +2,7 @@
+ #include <linux/kernel.h>
+ #include <linux/cpumask.h>
+ #include <linux/jhash.h>
++#include <linux/math64.h>
+ #include <linux/moduleparam.h>
+ #include <linux/seq_file.h>
+ #include <linux/init.h>
+@@ -21,6 +22,7 @@
  #include <net/netfilter/nf_conntrack_tuple.h>
  #include <linux/if_arp.h>
  #include <linux/if_vlan.h>
@@ -599,7 +607,16 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  #define NF_FLOW_RULE_ACTION_MAX	32
  #define NF_FLOW_HW_RETRY_MAX_SHIFT 5
-@@ -110,7 +111,8 @@
+@@ -47,6 +49,8 @@
+ static atomic_t nf_ft_cps_cur_sec = ATOMIC_INIT(0);
+ static unsigned long nf_ft_cps_window_jiffies;
+ static bool nf_ft_soft_park_state __read_mostly;
++module_param_named(soft_park_active, nf_ft_soft_park_state, bool, 0444);
++MODULE_PARM_DESC(soft_park_active, "Read-only Soft-Park active state");
+ static DEFINE_SPINLOCK(nf_ft_cps_lock);
+ 
+ struct flow_offload_work {
+@@ -126,7 +130,8 @@
  	struct nf_flow_key *mask = &match->mask;
  	struct nf_flow_key *key = &match->key;
  	struct ip_tunnel_info *tun_info;
@@ -609,7 +626,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  	NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_META, meta);
  	NF_FLOW_DISSECTOR(match, FLOW_DISSECTOR_KEY_CONTROL, control);
-@@ -132,32 +134,49 @@
+@@ -148,32 +153,49 @@
  
  	mask->meta.ingress_ifindex = 0xffffffff;
  
@@ -685,7 +702,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		}
  	}
  
-@@ -271,6 +290,10 @@
+@@ -287,6 +309,10 @@
  		dev = dev_get_by_index(net, other_tuple->iifidx);
  		if (!dev)
  			return -ENOENT;
@@ -696,7 +713,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  		addr = dev->dev_addr;
  		break;
-@@ -323,6 +346,10 @@
+@@ -339,6 +365,10 @@
  		other_tuple = &flow->tuplehash[!dir].tuple;
  		daddr = &other_tuple->src_v4;
  		dst_cache = this_tuple->dst_cache;
@@ -707,7 +724,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  		n = dst_neigh_lookup(dst_cache, daddr);
  		if (!n)
  			return -ENOENT;
-@@ -750,15 +777,18 @@
+@@ -766,15 +796,18 @@
  {
  	const struct flow_offload_tuple *other_tuple;
  	const struct flow_offload_tuple *tuple;
@@ -730,20 +747,94 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  
  	tuple = &flow->tuplehash[dir].tuple;
  
-@@ -1164,6 +1194,12 @@
+@@ -1180,6 +1213,17 @@
  			/* Cached only until this flow is destroyed/re-admitted. */
  			WRITE_ONCE(hw->state, NF_FLOW_HW_UNSUPPORTED);
  			WRITE_ONCE(hw->retry_at, 0);
 +		} else if (result->error == -EAGAIN) {
-+			/* Fast bounded backoff (250ms..2s) for transient deferrals. */
++			/* Fast start (250ms/500ms) for brief deferrals, capping at 8s for sleeping peers. */
 +			WRITE_ONCE(hw->state, NF_FLOW_HW_RETRY);
 +			delay = max_t(u32, msecs_to_jiffies(250), 1U) <<
-+				min_t(u8, hw->failures - 1, 3);
++				min_t(u8, hw->failures - 1, 5);
++			WRITE_ONCE(hw->retry_at, nf_flowtable_time_stamp + delay);
++		} else if (result->error == -ENOSPC) {
++			/* Table-full spillover stays quietly in L2 SW (16s..64s) to avoid lock thrash. */
++			WRITE_ONCE(hw->state, NF_FLOW_HW_RETRY);
++			delay = (16U * HZ) << min_t(u8, hw->failures - 1, 2);
 +			WRITE_ONCE(hw->retry_at, nf_flowtable_time_stamp + delay);
  		} else {
  			WRITE_ONCE(hw->state, NF_FLOW_HW_RETRY);
  			delay = HZ << (hw->failures - 1);
-@@ -1236,7 +1272,7 @@
+@@ -1250,27 +1294,40 @@
+ 	if (exit_th >= enter_th)
+ 		exit_th = enter_th / 2U;
+ 
++	if (time_after_eq(now, READ_ONCE(nf_ft_cps_window_jiffies) + HZ)) {
++		spin_lock_bh(&nf_ft_cps_lock);
++		if (time_after_eq(now, nf_ft_cps_window_jiffies + HZ)) {
++			unsigned long elapsed = now - nf_ft_cps_window_jiffies;
++			u32 prev = (u32)atomic_xchg(&nf_ft_cps_cur_sec, 0);
++			u32 prev_cps;
++
++			/* >= 2s elapsed means at least one full idle 1s window
++			 * passed with 0 new flows; do not carry a stale burst
++			 * count forward and keep soft_park latched forever.
++			 * For 1s <= elapsed < 2s, normalize prev to per-sec CPS.
++			 */
++			if (elapsed >= 2UL * HZ)
++				prev_cps = 0;
++			else
++				prev_cps = (u32)div_u64((u64)prev * HZ, elapsed);
++
++			if (nf_ft_soft_park_state && prev_cps < exit_th)
++				WRITE_ONCE(nf_ft_soft_park_state, false);
++			else if (!nf_ft_soft_park_state && prev_cps > enter_th)
++				WRITE_ONCE(nf_ft_soft_park_state, true);
++			WRITE_ONCE(nf_ft_cps_window_jiffies, now);
++		}
++		spin_unlock_bh(&nf_ft_cps_lock);
++	}
++
+ 	if (!test_and_set_bit(NF_FLOW_HW_ESTABLISHED, &flow->flags)) {
+-		u32 cnt;
+-
+-		if (time_after_eq(now,
+-				  READ_ONCE(nf_ft_cps_window_jiffies) + HZ)) {
+-			spin_lock_bh(&nf_ft_cps_lock);
+-			if (time_after_eq(now, nf_ft_cps_window_jiffies + HZ)) {
+-				u32 prev = (u32)atomic_xchg(&nf_ft_cps_cur_sec, 0);
+-
+-				if (nf_ft_soft_park_state && prev < exit_th)
+-					WRITE_ONCE(nf_ft_soft_park_state, false);
+-				else if (!nf_ft_soft_park_state && prev > enter_th)
+-					WRITE_ONCE(nf_ft_soft_park_state, true);
+-				WRITE_ONCE(nf_ft_cps_window_jiffies, now);
+-			}
+-			spin_unlock_bh(&nf_ft_cps_lock);
+-		}
+-		cnt = (u32)atomic_inc_return(&nf_ft_cps_cur_sec);
++		u32 cnt = (u32)atomic_inc_return(&nf_ft_cps_cur_sec);
++
+ 		if (!READ_ONCE(nf_ft_soft_park_state) && cnt > enter_th) {
+ 			spin_lock_bh(&nf_ft_cps_lock);
+-			WRITE_ONCE(nf_ft_soft_park_state, true);
++			if (!nf_ft_soft_park_state &&
++			    (u32)atomic_read(&nf_ft_cps_cur_sec) > enter_th)
++				WRITE_ONCE(nf_ft_soft_park_state, true);
+ 			spin_unlock_bh(&nf_ft_cps_lock);
+ 		}
+ 	}
+@@ -1284,7 +1341,8 @@
+ 
+ 	spin_lock_bh(&flow->hw_lock);
+ 	for (dir = 0; dir < FLOW_OFFLOAD_DIR_MAX; dir++) {
+-		if (flow->hw[dir].state == NF_FLOW_HW_RETRY)
++		if (flow->hw[dir].state == NF_FLOW_HW_RETRY &&
++		    flow->hw[dir].error != -ENOSPC)
+ 			WRITE_ONCE(flow->hw[dir].retry_at,
+ 				   nf_flowtable_time_stamp);
+ 	}
+@@ -1309,7 +1367,7 @@
  		.error = -ENODEV,
  		.reason = "no hardware offload callback",
  	};
@@ -752,7 +843,7 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  	int err, i = 0;
  
  	nf_flow_offload_init(&cls_flow, proto, priority, cmd,
-@@ -1291,11 +1327,16 @@
+@@ -1364,11 +1422,16 @@
  		if (err < 0) {
  			/*
  			 * One transiently unavailable backend must not be hidden
@@ -771,7 +862,89 @@ Signed-off-by: ZWRT Team <dev@zwrt.org>
  				strscpy(failure.reason,
  					extack._msg ?: nf_flow_hw_error_message(err),
  					sizeof(failure.reason));
-@@ -1859,6 +1900,8 @@
+@@ -1747,32 +1810,42 @@
+ 							   &del_stats);
+ 			}
+ 			spin_lock_bh(&flow->hw_lock);
+-			flow->hw[dir].error = 0;
+-			flow->hw[dir].failures = 0;
+-			WRITE_ONCE(flow->hw[dir].retry_at, 0);
+ 			if (want_stale) {
++				flow->hw[dir].error = 0;
++				flow->hw[dir].failures = 0;
++				WRITE_ONCE(flow->hw[dir].retry_at, 0);
+ 				strscpy(flow->hw[dir].reason,
+ 					"stale topology retired",
+ 					sizeof(flow->hw[dir].reason));
+ 				WRITE_ONCE(flow->hw[dir].state,
+ 					   NF_FLOW_HW_REMOVED);
+ 			} else {
++				/*
++				 * Keep NF_FLOW_HW set with silent 8s retry backoff so
++				 * sleeping Wi-Fi peers cause zero jitter while awake
++				 * nf_flow_table_hw_resync() immediately re-offloads.
++				 */
++				flow->hw[dir].error = -ECANCELED;
++				flow->hw[dir].failures = NF_FLOW_HW_RETRY_MAX_SHIFT;
+ 				strscpy(flow->hw[dir].reason,
+ 					"driver software fallback",
+ 					sizeof(flow->hw[dir].reason));
+ 				WRITE_ONCE(flow->hw[dir].state,
+-					   NF_FLOW_HW_UNTRIED);
++					   NF_FLOW_HW_RETRY);
++				WRITE_ONCE(flow->hw[dir].retry_at,
++					   nf_flowtable_time_stamp + (8U * HZ));
+ 			}
+ 			WRITE_ONCE(flow->hw_mask, flow->hw_mask & ~BIT(dir));
+ 			spin_unlock_bh(&flow->hw_lock);
+ 		}
+ 		nf_flow_hw_sync(flow);
+-		clear_bit(NF_FLOW_HW, &flow->flags);
+-		clear_bit(NF_FLOW_HW_ESTABLISHED, &flow->flags);
+-		WRITE_ONCE(flow->sw_admit_pkts, 0);
+-		WRITE_ONCE(flow->sw_admit_bytes, 0);
+-		if (want_stale)
++		if (want_stale) {
++			clear_bit(NF_FLOW_HW, &flow->flags);
++			clear_bit(NF_FLOW_HW_ESTABLISHED, &flow->flags);
++			WRITE_ONCE(flow->sw_admit_pkts, 0);
++			WRITE_ONCE(flow->sw_admit_bytes, 0);
+ 			flow_offload_teardown(flow);
++		}
+ 		return;
+ 	}
+ 
+@@ -1993,9 +2066,27 @@
+ void nf_flow_offload_add(struct nf_flowtable *flowtable,
+ 			 struct flow_offload *flow)
+ {
+-	if (nf_flowtable_closing(flowtable) ||
+-	    nf_flow_offload_unsupported(flow))
++	if (nf_flowtable_closing(flowtable))
+ 		return;
++
++	if (nf_flow_offload_unsupported(flow)) {
++		int dir;
++
++		spin_lock_bh(&flow->hw_lock);
++		for (dir = 0; dir < FLOW_OFFLOAD_DIR_MAX; dir++) {
++			if (flow->hw[dir].state == NF_FLOW_HW_UNTRIED) {
++				flow->hw[dir].error = -EOPNOTSUPP;
++				strscpy(flow->hw[dir].reason,
++					"unsupported tunnel encap",
++					sizeof(flow->hw[dir].reason));
++				WRITE_ONCE(flow->hw[dir].state,
++					   NF_FLOW_HW_UNSUPPORTED);
++				WRITE_ONCE(flow->hw[dir].retry_at, 0);
++			}
++		}
++		spin_unlock_bh(&flow->hw_lock);
++		return;
++	}
+ 
+ 	set_bit(NF_FLOW_HW, &flow->flags);
+ 	nf_flow_offload_refresh(flowtable, flow);
+@@ -2052,6 +2143,8 @@
  #ifdef CONFIG_NF_FLOW_TABLE_SQM
  		if (READ_ONCE(flow->sqm_hw_probe))
  			interval = min_t(u64, interval, HZ);

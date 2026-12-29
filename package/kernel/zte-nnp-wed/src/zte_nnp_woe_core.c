@@ -124,7 +124,7 @@ static const u64 zx132_woe_tx_pre_egress_hook[24] = {
 	/* 14 */ ZFP_COPY(21, 8, 25, 0, 12, false),     /* r21[19:8] = wcid12 (r25[11:0]) */
 	/* 15 */ ZFP_MOVI(29, 12, 9, 0x0191U, false),   /* V2_CTX1 qid9 = 0x191 (WOE0) */
 	/* 16 */ ZFP_COPY(21, 0, 25, 12, 4, false),     /* r21[3:0] = bss4 (r25[15:12]) */
-	/* 17 */ ZFP_MOVI(8, 6, 1, 0U, false),          /* clear r8[6]: skip PacketL2 prepend */
+	/* 17 */ ZFP_MOVI(8, 5, 2, 0U, false),          /* clear r8[6:5]: skip s5_woe_tx_check_cold */
 	/* 18 */ ZFP_CBR13(20, 28, 6, 6, 50U, 1),       /* dst_port6 != 50 -> keep 0x191 */
 	/* 19 */ ZFP_MOVI(29, 12, 9, 0x0192U, false),   /* V2_CTX1 qid9 = 0x192 (WOE1) */
 	/* 20 */ ZFP_ST_META4(16, 48U),                 /* META+48 (4B) = max(eff_len, 0x48) */
@@ -148,34 +148,35 @@ static_assert(ARRAY_SIZE(zx132_woe_tx_pre_egress_hook) >= ZTE_NPU_EXT_MIN_SLOTS 
  *   - Remaps V2_CTX1 qid9 to ZX279133 WOE TM queues 0x1b1/0x1b3/0x1b5.
  *   - Leaves h1 and pkt_len intact so s5_pad_done zero-pads <60B frames.
  */
-static const u64 zx133_woe_tx_pre_egress_hook[27] = {
-	/*  0 */ ZFP_CBR13(26, 28, 18, 2, 0U, 1),        /* action != FwdPort(0) -> exit */
-	/*  1 */ ZFP_CBR13(4,  28, 6, 6, 49U, 0),        /* dst_port6 == 49 -> woe */
-	/*  2 */ ZFP_CBR13(4,  28, 6, 6, 50U, 0),        /* dst_port6 == 50 -> woe */
-	/*  3 */ ZFP_CBR13(26, 28, 6, 6, 51U, 1),        /* dst_port6 != 51 -> exit */
-	/*  4 */ ZFP_COPY(17, 0, 24, 0, 14, true),       /* r17 = pkt_len (14b) */
-	/*  5 */ ZFP_MOVI(22, 0, 16, 32U, true),         /* r22 = 32 (MT_TXD_SIZE) */
-	/*  6 */ ZFP_CBR13(8,  17, 0, 16, 60U, 5),       /* r17 >= 60 -> skip pad clamp */
-	/*  7 */ ZFP_MOVI(17, 0, 16, 60U, true),         /* r17 = 60 (matches s5_pad_done) */
-	/*  8 */ ZFP_LD_META4(19, 0U),                   /* r19 = META+0 (0x1800) */
-	/*  9 */ ZFP_COPY(18, 16, 17, 0, 16, true),      /* r18[31:16] = eff_len */
-	/* 10 */ ZFP_ALU6_ADD32(16, 17, 22),             /* r16[15:0]  = eff_len + 32 */
-	/* 11 */ ZFP_MOVI(21, 24, 8, 0x01U, true),       /* r21[31:24] = nbuf=1 */
-	/* 12 */ ZFP_MOVI(29, 12, 9, 0x01b1U, false),    /* qid9 = 0x1b1 (Band 0 / Q391) */
-	/* 13 */ ZFP_COPY(21, 8, 25, 0, 12, false),      /* r21[19:8] = wcid12 (r25[11:0]) */
-	/* 14 */ ZFP_CBR13(16, 28, 6, 6, 50U, 1),        /* dst_port6 != 50 -> check 51 */
-	/* 15 */ ZFP_MOVI(29, 12, 9, 0x01b3U, false),    /* qid9 = 0x1b3 (Band 1 / Q393) */
-	/* 16 */ ZFP_COPY(21, 0, 25, 12, 4, false),      /* r21[3:0] = bss4 (r25[15:12]) */
-	/* 17 */ ZFP_CBR13(19, 28, 6, 6, 51U, 1),        /* dst_port6 != 51 -> finalize */
-	/* 18 */ ZFP_MOVI(29, 12, 9, 0x01b5U, false),    /* qid9 = 0x1b5 (Band 2 / Q395) */
-	/* 19 */ ZFP_MOVI(8, 6, 1, 0U, false),           /* clear r8[6]: skip PacketL2 prepend */
-	/* 20 */ ZFP_MOVI(19, 0, 11, 0x0700U, false),    /* r19[10:0] = 0x700 (WOE TX en) */
-	/* 21 */ ZFP_ST_META2_HI(18, 48U),               /* META+48 (2B) = eff_len (OEM d16a_133) */
-	/* 22 */ ZFP_ST_META2_LO(16, 50U),               /* META+50 (2B) = eff_len + 32 */
-	/* 23 */ ZFP_ST_META2_HI(18, 52U),               /* META+52 (2B) = eff_len */
-	/* 24 */ ZFP_ST_META4(21, 54U),                  /* META+54 (4B) = {0x01, wcid12, bss4} */
-	/* 25 */ ZFP_ST_META4(19, 0U),                   /* META+0  (4B) = r19 */
-	/* 26 */ 0ULL,                                   /* EXIT NOP -> hook_ret_pc */
+static const u64 zx133_woe_tx_pre_egress_hook[28] = {
+	/*  0 */ ZFP_CBR13(27, 28, 18, 2, 0U, 1),        /* action != FwdPort(0) -> exit */
+	/*  1 */ ZFP_CBR13(27, 8, 7, 1, 1U, 0),          /* r8[7]==1 (QCA Track B) -> exit to s5_woe_tx_cold */
+	/*  2 */ ZFP_CBR13(5,  28, 6, 6, 49U, 0),        /* dst_port6 == 49 -> woe */
+	/*  3 */ ZFP_CBR13(5,  28, 6, 6, 50U, 0),        /* dst_port6 == 50 -> woe */
+	/*  4 */ ZFP_CBR13(27, 28, 6, 6, 51U, 1),        /* dst_port6 != 51 -> exit */
+	/*  5 */ ZFP_COPY(17, 0, 24, 0, 14, true),       /* r17 = pkt_len (14b) */
+	/*  6 */ ZFP_MOVI(22, 0, 16, 32U, true),         /* r22 = 32 (MT_TXD_SIZE) */
+	/*  7 */ ZFP_CBR13(9,  17, 0, 16, 60U, 5),       /* r17 >= 60 -> skip pad clamp */
+	/*  8 */ ZFP_MOVI(17, 0, 16, 60U, true),         /* r17 = 60 (matches s5_pad_done) */
+	/*  9 */ ZFP_LD_META4(19, 0U),                   /* r19 = META+0 (0x1800) */
+	/* 10 */ ZFP_COPY(18, 16, 17, 0, 16, true),      /* r18[31:16] = eff_len */
+	/* 11 */ ZFP_ALU6_ADD32(16, 17, 22),             /* r16[15:0]  = eff_len + 32 */
+	/* 12 */ ZFP_MOVI(21, 24, 8, 0x01U, true),       /* r21[31:24] = nbuf=1 */
+	/* 13 */ ZFP_MOVI(29, 12, 9, 0x01b1U, false),    /* qid9 = 0x1b1 (Band 0 / Q391) */
+	/* 14 */ ZFP_COPY(21, 8, 25, 0, 12, false),      /* r21[19:8] = wcid12 (r25[11:0]) */
+	/* 15 */ ZFP_CBR13(17, 28, 6, 6, 50U, 1),        /* dst_port6 != 50 -> check 51 */
+	/* 16 */ ZFP_MOVI(29, 12, 9, 0x01b3U, false),    /* qid9 = 0x1b3 (Band 1 / Q393) */
+	/* 17 */ ZFP_COPY(21, 0, 25, 12, 4, false),      /* r21[3:0] = bss4 (r25[15:12]) */
+	/* 18 */ ZFP_CBR13(20, 28, 6, 6, 51U, 1),        /* dst_port6 != 51 -> finalize */
+	/* 19 */ ZFP_MOVI(29, 12, 9, 0x01b5U, false),    /* qid9 = 0x1b5 (Band 2 / Q395) */
+	/* 20 */ ZFP_MOVI(8, 5, 2, 0U, false),           /* clear r8[6:5]: skip s5_woe_tx_check_cold */
+	/* 21 */ ZFP_MOVI(19, 0, 11, 0x0700U, false),    /* r19[10:0] = 0x700 (WOE TX en) */
+	/* 22 */ ZFP_ST_META2_HI(18, 48U),               /* META+48 (2B) = eff_len (OEM d16a_133) */
+	/* 23 */ ZFP_ST_META2_LO(16, 50U),               /* META+50 (2B) = eff_len + 32 */
+	/* 24 */ ZFP_ST_META2_HI(18, 52U),               /* META+52 (2B) = eff_len */
+	/* 25 */ ZFP_ST_META4(21, 54U),                  /* META+54 (4B) = {0x01, wcid12, bss4} */
+	/* 26 */ ZFP_ST_META4(19, 0U),                   /* META+0  (4B) = r19 */
+	/* 27 */ 0ULL,                                   /* EXIT NOP -> hook_ret_pc */
 };
 static_assert(ARRAY_SIZE(zx133_woe_tx_pre_egress_hook) >= ZTE_NPU_EXT_MIN_SLOTS &&
 	      ARRAY_SIZE(zx133_woe_tx_pre_egress_hook) <= ZTE_NPU_EXT_MAX_SLOTS,
@@ -579,7 +580,14 @@ static void zte_nnp_woe_program_132_templates_locked(struct zte_nnp_woe_dev *w)
 		writel(0x00000801U, w->regs + base + ZX132_WOE_SDP0_LOC_DMAD);
 		writel(0x00002801U, w->regs + base + ZX132_WOE_SDP1_LOC_DMAD);
 		writel(0x10U, w->regs + base + ZX132_WOE_TX_TRIGGER_THD);
-		writel(0x2710U, w->regs + base + ZX132_WOE_TIMEOUT);
+		/*
+		 * Match ZX279133 50 us TX batch aggregation timeout (0x32 us vs
+		 * old 0x2710 = 10 ms) so sub-16-packet bursts (ICMP, DNS, TCP
+		 * ACKs) flush immediately without 10 ms tail latency;
+		 * ZX132_WOE_TX_INT_CFG keeps BIT(0) == 0, adding zero extra
+		 * CPU interrupts.
+		 */
+		writel(0x32U, w->regs + base + ZX132_WOE_TIMEOUT);
 		writel(ZTE_NNP_WOE_TX_SLOT_BYTES,
 		       w->regs + base + ZX132_WOE_TX_PAYLOAD_SIZE);
 		writel(0xffffU, w->regs + base + ZX132_WOE_TX_INVALID_SIGN);
@@ -1324,6 +1332,8 @@ static int zte_nnp_woe_probe(struct platform_device *pdev)
 
 	spin_lock_init(&w->ba_downgrade_lock);
 	INIT_WORK(&w->ba_downgrade_work, zte_nnp_wed_ba_downgrade_work_fn);
+	INIT_WORK(&w->bridge_resync_work, zte_nnp_wed_bridge_resync_work_fn);
+	atomic_set(&w->bridge_resync_learn, 0);
 	(void)nnp_wifi_register_rx_punt_cb(zte_nnp_wed_rx_punt_dispatch, w);
 
 	mutex_lock(&g_woe_singleton_lock);
@@ -1340,6 +1350,13 @@ static int zte_nnp_woe_probe(struct platform_device *pdev)
 	if (!w->dts_force_32b_ext)
 		rcu_assign_pointer(mtk_soc_wed_ops, &zte_nnp_mtk_wed_ops);
 	mutex_unlock(&g_woe_singleton_lock);
+
+	w->netdev_nb.notifier_call = zte_nnp_wed_netdev_event;
+	if (register_netdevice_notifier(&w->netdev_nb) == 0)
+		w->netdev_nb_registered = true;
+	else
+		dev_warn(dev, "zte-nnp-wed: netdev notifier registration failed\n");
+	(void)nnp_wifi_register_bridge_event_cb(zte_nnp_wed_nnp_bridge_event_cb);
 
 	dev_info(dev,
 		 "zte-nnp-wed: %s WOE ready regs=%pa ddr=%pa(%zu MiB) rx_slab=%u slots 32b_ext=%u\n",
@@ -1462,6 +1479,18 @@ static void zte_nnp_woe_remove(struct platform_device *pdev)
 
 	if (!w)
 		return;
+
+	/*
+	 * Unregister bridge/netdev notifiers and drain `bridge_resync_work`
+	 * BEFORE taking `g_woe_singleton_lock` to avoid lock-order inversion
+	 * with `rtnl_lock()`.
+	 */
+	nnp_wifi_unregister_bridge_event_cb(zte_nnp_wed_nnp_bridge_event_cb);
+	if (w->netdev_nb_registered) {
+		unregister_netdevice_notifier(&w->netdev_nb);
+		w->netdev_nb_registered = false;
+	}
+	cancel_work_sync(&w->bridge_resync_work);
 
 	mutex_lock(&g_woe_singleton_lock);
 	nnp_wifi_unregister_rx_punt_cb(zte_nnp_wed_rx_punt_dispatch);

@@ -729,7 +729,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  	struct dst_entry *tun_dst;
  	u8 num_tuns;
  	u8 ingress_vlans;
-@@ -121,7 +176,8 @@
+@@ -122,7 +177,8 @@
  		case DEV_PATH_PPPOE:
  		case DEV_PATH_TUN:
  			info->dev = path->dev;
@@ -739,7 +739,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  				memcpy(info->h_source, path->dev->dev_addr, ETH_ALEN);
  
  			if (path->type == DEV_PATH_ETHERNET ||
-@@ -131,14 +187,15 @@
+@@ -133,14 +189,15 @@
  
  			/* DEV_PATH_VLAN, DEV_PATH_PPPOE and DEV_PATH_TUN */
  			if (path->type == DEV_PATH_TUN) {
@@ -762,7 +762,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  			} else {
  				if (info->num_encaps >= NF_FLOW_TABLE_ENCAP_MAX)
  					goto err_out;
-@@ -190,6 +247,25 @@
+@@ -192,6 +249,25 @@
  		}
  	}
  
@@ -788,7 +788,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  	if (nf_flowtable_hw_offload(&ft->data) &&
  	    nft_is_valid_ether_device(info->dev))
  		info->xmit_type = FLOW_OFFLOAD_XMIT_DIRECT;
-@@ -228,17 +304,84 @@
+@@ -230,17 +306,84 @@
  				struct nft_flowtable *ft)
  {
  	const struct dst_entry *dst = route->tuple[dir].dst;
@@ -875,7 +875,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  
  	for (i = 0; i < info.num_encaps; i++) {
  		route->tuple[!dir].in.encap[i].id = info.encap[i].id;
-@@ -246,11 +389,29 @@
+@@ -248,11 +391,29 @@
  	}
  
  	if (info.num_tuns) {
@@ -909,7 +909,7 @@ Signed-off-by: Antigravity <noreply@zte-zx279133.local>
  		route->tuple[dir].dst = info.tun_dst;
  	}
  
-@@ -261,6 +422,8 @@
+@@ -263,6 +424,8 @@
  		memcpy(route->tuple[dir].out.h_source, info.h_source, ETH_ALEN);
  		memcpy(route->tuple[dir].out.h_dest, info.h_dest, ETH_ALEN);
  		route->tuple[dir].xmit_type = info.xmit_type;

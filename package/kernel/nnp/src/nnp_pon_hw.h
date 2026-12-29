@@ -168,7 +168,7 @@ struct nnp_pon_ctx {
 	u32 state_seq;
 	u8  omci_tx_mode;      /* 5 = dual_auto (default), 0 = idm_q0, 3 = lp_oem */
 	u8  omci_ik_mode;      /* enum zte_pon_ik_mode */
-	u8  active_tx_path;    /* 0 = probing, 1 = idm_native, 2 = lp_oem */
+	u8  active_tx_path;    /* 0 = probing, 1 = idm_native, 2 = lp_gem, 3 = lp_flag */
 	u8  loid_auth_status;  /* 0xff = unset */
 	bool service_ready;
 	bool omci_mic_verified;

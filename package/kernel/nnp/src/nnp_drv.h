@@ -91,6 +91,14 @@
 #define NNP_PPU_CLUSTER_PC_READ	BIT(12)
 #define NNP_PPU_CLUSTER_HI_MASK	GENMASK(26, 0)
 #define NNP_PPU_ME_CNT_BASE		0x0922e0U
+/*
+ * ZX279133-only 64-bit accumulating thread-active counter (0x092720/0x092724,
+ * word 0x249c8/0x249c9, enabled by 0x090448 ppu_cluster_set_tread_active_cnt_en);
+ * NOT a 64-thread active bitmask. PPU has 8 MEs (ME 0..7) with 3-bit
+ * bp_thread_id in 0x094004[10:8] (up to 8C64T); 0x0900c8 is
+ * ppu_cluster_get_bp_thread (NOT key_bank), and 0x090014 is 1-bit
+ * ppu_cluster_set_thread_swicth_en.
+ */
 #define NNP_PPU_THREAD_ACTIVE_LO	0x092720U
 #define NNP_PPU_CLUSTER_GRANT_LO	0x092768U
 #define NNP_PPU_BLOCK_RDY		0x0800d0U
@@ -328,6 +336,8 @@
 #define NNP_XPCS_BYPASS_EN		BIT(4)
 
 #define NNP_SMAC_BASE(i)		(0x40000U * ((i) + 1U))
+#define NNP_SMAC_RX_FLOW_CTRL		0x0090U
+#define NNP_SMAC_RX_FLOW_EN		BIT(0)
 #define NNP_SMAC_SOPC_READY(i)		(0x034294U + 4U * (i))
 #define NNP_SMAC_SOPC_SEND_EN(i)	(0x0342b0U + 4U * (i))
 #define NNP_SMAC_MMC_TX_OCTETS		0x0714U
@@ -534,7 +544,6 @@ struct nnp_priv {
 	u32 ssch_port_rate_kbps[NNP_TM_UNI_HW_PORT_MAX];
 	u32 ssch_queue_rate_kbps[NNP_TM_UNI_HW_PORT_MAX * NNP_SSCH_QUEUES_PER_PORT];
 	u8 ssch_port_sp_mask[NNP_TM_UNI_HW_PORT_MAX];
-	u32 plcr_configured_count;
 	struct notifier_block oc_nb;
 	bool oc_nb_registered;
 	u32 fw_crc32;
@@ -676,7 +685,7 @@ int nnp_unload_nnp_live(struct nnp_priv *priv, const char *mod_name_or_all);
 void nnp_hw_quiesce(struct nnp_priv *priv);
 void nnp_hw_prepare_gephy_smac(struct nnp_priv *priv);
 void nnp_smac_link_up(struct nnp_priv *priv, unsigned int smac_idx,
-		       int speed, int duplex);
+		       int speed, int duplex, bool rx_pause);
 void nnp_smac_link_down(struct nnp_priv *priv, unsigned int smac_idx);
 void nnp_zx279132_sync_xmac1_up_mux(struct nnp_priv *priv);
 
@@ -695,9 +704,6 @@ int nnp_format_hwdump_v1_json(const struct nnp_hw_snapshot *snap,
 			       size_t out_cap);
 extern const struct ethtool_ops nnp_ethtool_ops;
 
-#define NNP_PPS_PLCR_CFG		0x058000U
-#define NNP_PPS_PLCR_TICK_DIV		0x058004U
-
 int nnp_tm_configure_port_shaper_locked(struct nnp_priv *priv, u8 uni_hw_port,
 					 u32 rate_kbps);
 int nnp_tm_configure_port_shaper(struct nnp_priv *priv, u8 uni_hw_port,
@@ -712,8 +718,6 @@ int nnp_tm_set_ssch_mode_locked(struct nnp_priv *priv, u8 uni_hw_port,
 int nnp_tm_set_ssch_mode(struct nnp_priv *priv, u8 uni_hw_port, u8 sp_mask8);
 int nnp_tm_configure_companion_port(struct nnp_priv *priv, u8 uni_hw_port,
 				     u32 rate_kbps, bool q5_sp_strict);
-int nnp_plcr_configure_meter(struct nnp_priv *priv, u16 meter_id,
-			      u32 cir_kbps, u32 pir_kbps, u32 burst_ms);
 void nnp_oc_recalibrate(struct nnp_priv *priv);
 
 void nnp_debugfs_init(struct nnp_priv *priv);

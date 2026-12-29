@@ -21,6 +21,7 @@
 #include <linux/uaccess.h>
 
 #include "nnp_pon_hw.h"
+#include "nnp_kmod.h"
 
 static DECLARE_RWSEM(g_nnp_pon_rwsem);
 static struct nnp_pon_ctx *g_nnp_pon;
@@ -153,12 +154,14 @@ static int nnp_pon_tx_omci_pdu_locked(struct nnp_pon_ctx *pon,
 	if (err)
 		return err;
 
-	if (tx_mode == 2U || tx_mode == 3U || path == 2U) {
-		u8 lp_mode = (tx_mode == 2U) ? 2U : 3U;
+	if (tx_mode == 2U || tx_mode == 3U || path == 2U || path == 3U) {
+		u8 lp_mode = (tx_mode == 2U || path == 3U) ? 2U : 3U;
 
 		err = nnp_pon_lp_send_omci(pon, pon->omci_tx_wire,
 					    wire_len, omcc_gem, lp_mode);
-		WRITE_ONCE(pon->active_tx_path, 2U);
+		if (!err)
+			WRITE_ONCE(pon->active_tx_path,
+				   (lp_mode == 2U) ? 3U : 2U);
 	} else if (tx_mode == 0U || path == 1U ||
 		   pon->pon_mode == NNP_PON_MODE_GPON) {
 		if (readl(lp + 0x58U) & 0x01U)
@@ -192,20 +195,22 @@ static int nnp_pon_tx_omci_pdu_locked(struct nnp_pon_ctx *pon,
 
 			err = nnp_pon_lp_send_omci(pon, pon->omci_tx_wire,
 						    wire_len, omcc_gem, 3U);
-			for (i = 0; i < 100; ++i) {
-				nnp_pon_read_ugem_tx_cnt(pon, &lp_after);
-				if (lp_after != lp_before)
-					break;
-				udelay(10);
+			if (!err) {
+				for (i = 0; i < 100; ++i) {
+					nnp_pon_read_ugem_tx_cnt(pon, &lp_after);
+					if (lp_after != lp_before)
+						break;
+					udelay(10);
+				}
 			}
-			if (lp_after != lp_before) {
+			if (!err && lp_after != lp_before) {
 				WRITE_ONCE(pon->active_tx_path, 2U);
 			} else {
 				err = nnp_pon_lp_send_omci(
 					pon, pon->omci_tx_wire, wire_len,
 					omcc_gem, 2U);
 				if (!err)
-					WRITE_ONCE(pon->active_tx_path, 2U);
+					WRITE_ONCE(pon->active_tx_path, 3U);
 			}
 		}
 	}
@@ -915,6 +920,8 @@ static long nnp_pon_chr_ioctl(struct file *file, unsigned int cmd,
 
 	case ZTE_PON_IOC_GET_L2BR: {
 		struct zte_pon_l2br_status *st;
+		struct nnp_kmod_priv *vpriv =
+			pon->core ? nnp_from_base(pon->core) : NULL;
 		u32 k;
 
 		st = kzalloc(sizeof(*st), GFP_KERNEL);
@@ -927,6 +934,65 @@ static long nnp_pon_chr_ioctl(struct file *file, unsigned int cmd,
 		for (k = 0U; k < ZTE_PON_MAX_L2BR_SLOTS; ++k) {
 			st->slots[k].tx_mon_slot = -1;
 			st->slots[k].rx_mon_slot = -1;
+		}
+		if (vpriv && vpriv->v2_drv && vpriv->v2_drv->fw_loaded) {
+			int br_ifidx = READ_ONCE(vpriv->l2_br_ifindex);
+			u16 active_fdb = 0U;
+			u8 lan_mask = 0U;
+			size_t pos = 0U;
+
+			mutex_lock(&vpriv->base.datapath_lock);
+			for (k = 0U; k < ARRAY_SIZE(vpriv->l2_fdb_shadow); ++k) {
+				if (vpriv->l2_fdb_shadow[k].active)
+					active_fdb++;
+			}
+			st->ppu_armed = 1U;
+			st->vid_key_active = 1U;
+			st->fdb_cache_used = active_fdb;
+			st->fdb_hw_programmed =
+				(u16)min_t(u32, vpriv->v2_drv->l2_fdb_installed,
+					   65535U);
+			if (br_ifidx > 0) {
+				struct net_device *br;
+				u32 gi;
+
+				st->active_count = 1U;
+				st->slots[0].active = 1U;
+				st->slots[0].fdb_learned = active_fdb;
+				st->slots[0].fdb_hw_active =
+					st->fdb_hw_programmed;
+				rcu_read_lock();
+				br = dev_get_by_index_rcu(&init_net, br_ifidx);
+				if (br) {
+					strscpy(st->slots[0].br_name, br->name,
+						sizeof(st->slots[0].br_name));
+					st->slots[0].vlan_filtered =
+						br_vlan_enabled(br) ? 1U : 0U;
+				}
+				if (vpriv->base.pon_ndev)
+					strscpy(st->slots[0].pon_ifname,
+						vpriv->base.pon_ndev->name,
+						sizeof(st->slots[0].pon_ifname));
+				for (gi = 0U; gi < vpriv->base.ge_port_count; ++gi) {
+					struct net_device *gdev =
+						vpriv->base.ge_ports[gi].ndev;
+					u8 hp = vpriv->base.ge_ports[gi].hw_port;
+
+					if (!vpriv->base.ge_ports[gi].active ||
+					    !gdev || !netif_is_bridge_port(gdev))
+						continue;
+					if (hp < 8U)
+						lan_mask |= (u8)BIT(hp);
+					pos += scnprintf(
+						st->slots[0].lan_ports + pos,
+						sizeof(st->slots[0].lan_ports) - pos,
+						"%s%s", pos ? "," : "",
+						gdev->name);
+				}
+				rcu_read_unlock();
+				st->slots[0].lan_port_mask = lan_mask;
+			}
+			mutex_unlock(&vpriv->base.datapath_lock);
 		}
 		if (pon->pon_base && pon->mac_initialized) {
 			st->pon_sta_tx_pkts = readl(pon->pon_base + 0x140184U);

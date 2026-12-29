@@ -429,7 +429,20 @@ test_4_v2_bmu_tm_flows() {
 	_snap_delta=$(kv_get "$_snap" bmu_free_delta)
 	_fl=$(cat "$V2DBG/flows" 2>/dev/null || true)
 	_fl_act=$(kv_get "$_fl" total_active)
+	if ! is_uint "$_fl_act"; then
+		_fl_za=$(kv_get "$_fl" zcam_active)
+		_fl_da=$(kv_get "$_fl" ddr_active)
+		is_uint "$_fl_za" || _fl_za=0
+		is_uint "$_fl_da" || _fl_da=0
+		_fl_act=$((_fl_za + _fl_da))
+	fi
 	_fl_quo=$(kv_get "$_fl" quota)
+	if [ "$(kv_get "$_fl" ddr_en)" = "1" ] && [ -r "$V2DBG/ft_stats" ]; then
+		_fl_ddr_max=$(kv_get "$(cat "$V2DBG/ft_stats" 2>/dev/null || true)" ddr_max)
+		is_uint "$_fl_ddr_max" && [ "$_fl_ddr_max" -gt 0 ] && _fl_quo="$_fl_ddr_max"
+	elif [ -z "$_fl_quo" ] && [ -r "$V2DBG/ft_stats" ]; then
+		_fl_quo=$(kv_get "$(cat "$V2DBG/ft_stats" 2>/dev/null || true)" ddr_max)
+	fi
 	_diag=$(head -n 1 "$V2DBG/probe_hw_diag" 2>/dev/null || true)
 	_me_idle=$(sed -n 's/.*"me_not_idle_mask":"\([^"]*\)".*/\1/p' "$V2DBG/me_stats" 2>/dev/null | head -n 1)
 
@@ -631,7 +644,13 @@ test_10_v2_flowtable_hw() {
 	is_uint "$_conn" || _conn=0
 	is_uint "$_hw" || _hw=0
 	is_uint "$_sw" || _sw=0
-	is_uint "$_pct" || _pct=0
+	if ! is_uint "$_pct"; then
+		if [ "$_conn" -gt 0 ]; then
+			_pct=$((_hw * 100 / _conn))
+		else
+			_pct=0
+		fi
+	fi
 
 	_scan=0
 	_scan_note="skipped"
@@ -646,7 +665,12 @@ test_10_v2_flowtable_hw() {
 					st=""; rs=""
 					for (i = 1; i <= NF; i++) {
 						if (index($i, "hw_state=") == 1) st = substr($i, 10)
-						else if (index($i, "reason=") == 1) rs = substr($i, 8)
+						else if (index($i, "state=") == 1) st = substr($i, 7)
+					}
+					if (match($0, /reason="[^"]*"/)) {
+						rs = substr($0, RSTART + 8, RLENGTH - 9)
+					} else if (match($0, /reason=[^ ]+/)) {
+						rs = substr($0, RSTART + 7, RLENGTH - 7)
 					}
 					if (st == "installed") inst++
 					else if (st == "retry") retry++

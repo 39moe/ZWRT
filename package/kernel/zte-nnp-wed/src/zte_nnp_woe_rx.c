@@ -829,8 +829,13 @@ static int zte_nnp_woe_rx_napi_poll(struct napi_struct *napi, int budget)
 		struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
 		bool tx_prog = false;
 
-		if (bc->attached && bc->started && bc->tx_ring_ready &&
-		    spin_trylock_irqsave(&bc->tx_lock, flags)) {
+		if (!bc->attached || !bc->started || !bc->tx_ring_ready)
+			continue;
+		if (!READ_ONCE(bc->tx_timer_need_sync) &&
+		    !READ_ONCE(bc->cpu_dmad_backpressure))
+			continue;
+		if (spin_trylock_irqsave(&bc->tx_lock, flags)) {
+			WRITE_ONCE(bc->tx_timer_need_sync, false);
 			tx_prog = zte_nnp_woe_sync_tx_done_locked(bc);
 			if (tx_prog)
 				work++;
@@ -957,16 +962,25 @@ static enum hrtimer_restart zte_nnp_woe_rx_didx_timer_fn(struct hrtimer *t)
 					need_napi = true;
 			}
 			if (bc->attached && bc->started && bc->tx_ring_ready) {
+				u16 cur_rd = READ_ONCE(bc->tx_dmad_rd);
+				u32 tx_didx = bc->wfdma_tx_regs ?
+					      readl(bc->wfdma_tx_regs +
+						    ZTE_WFDMA_RING_DIDX_OFF) :
+					      (u32)cur_rd;
+				bool tx_stalled = (tx_didx != (u32)cur_rd) &&
+						  (cur_rd == bc->tx_timer_last_rd);
+				bool cpu_pending = w->is_zx279132 &&
+					(READ_ONCE(bc->cpu_dmad_prod) !=
+					 READ_ONCE(bc->cpu_dmad_rd_acked));
+
+				bc->tx_timer_last_rd = cur_rd;
 				any_active = true;
-				if ((bc->wfdma_tx_regs &&
-				     readl(bc->wfdma_tx_regs +
-					   ZTE_WFDMA_RING_DIDX_OFF) !=
-				     (u32)READ_ONCE(bc->tx_dmad_rd)) ||
+				if (tx_stalled ||
 				    READ_ONCE(bc->cpu_dmad_backpressure) ||
-				    (w->is_zx279132 &&
-				     READ_ONCE(bc->cpu_dmad_prod) !=
-				     READ_ONCE(bc->cpu_dmad_rd_acked)))
+				    cpu_pending) {
+					WRITE_ONCE(bc->tx_timer_need_sync, true);
 					need_napi = true;
+				}
 			}
 		}
 	} else {

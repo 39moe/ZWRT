@@ -197,7 +197,7 @@ void nnp_xlate_offload_on_fw_reload(struct nnp_kmod_priv *vpriv)
 
 	st->age_armed = want_arm;
 	if (want_arm)
-		mod_delayed_work(system_wq, &st->age_work,
+		mod_delayed_work(system_percpu_wq, &st->age_work,
 				 msecs_to_jiffies(st->sweep_period_ms));
 }
 

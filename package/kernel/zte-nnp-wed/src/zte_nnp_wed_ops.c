@@ -26,6 +26,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/netdevice.h>
+#include <linux/rtnetlink.h>
 #include <net/flow_offload.h>
 #include <linux/pci.h>
 #include <linux/skbuff.h>
@@ -494,6 +495,16 @@ static int zte_nnp_wed_msg_update(struct mtk_wed_device *dev, int cmd_id,
 		if (!w || !req || len != (int)sizeof(*req))
 			return -EINVAL;
 		zte_nnp_wed_flow_sta_meta(req);
+		/*
+		 * Trigger immediate VAP/bridge sync as soon as mt76 delivers
+		 * a live `vap_ifindex` so same-subnet L2 Wi-Fi -> LAN uplink
+		 * enables `SDT 0[16..18].L2_BRIDGE_EN` without waiting for a
+		 * routed flow (`TC_SETUP_FT`).
+		 */
+		if (req->vap_ifindex > 0) {
+			atomic_set(&w->bridge_resync_learn, 1);
+			schedule_work(&w->bridge_resync_work);
+		}
 		return 0;
 	}
 
@@ -762,6 +773,16 @@ int zte_nnp_wed_rx_punt_dispatch(u8 hw_vport, struct sk_buff *skb, void *ctx)
 		} else if ((has_pm && trap_type == 0x62U) && skb->len >= 16U) {
 			u32 dw0 = get_unaligned_le32(skb->data + 0U);
 			u32 dw1 = get_unaligned_le32(skb->data + 4U);
+			u8 rsn = (u8)((pm_copy.m0 >> 8) & 0xffU);
+
+			switch (rsn) {
+			case 0x12U: bc->rx_punt_reason[0]++; break;
+			case 0x13U: bc->rx_punt_reason[1]++; break;
+			case 0x14U: bc->rx_punt_reason[2]++; break;
+			case 0x17U: bc->rx_punt_reason[3]++; break;
+			case 0x1aU: bc->rx_punt_reason[4]++; break;
+			default:    bc->rx_punt_reason[5]++; break;
+			}
 
 			if (dw0 >= w->ledger.rx_slab_pa && dw0 < slab_end &&
 			    (dw1 & ZTE_WFDMA_CTL_DMA_DONE)) {
@@ -979,6 +1000,10 @@ static void zte_nnp_wed_detach(struct mtk_wed_device *dev)
 		bc->tx_ring_ready = false;
 		bc->rx_ring_ready = false;
 		bc->wed = NULL;
+		WRITE_ONCE(bc->primary_br_ifindex, 0);
+		WRITE_ONCE(bc->primary_vap_ifindex, 0);
+		WRITE_ONCE(bc->primary_vid12, 0U);
+		WRITE_ONCE(bc->primary_br_from_tc, false);
 	}
 	if (dev == w->hif2_wed)
 		w->hif2_wed = NULL;
@@ -1150,6 +1175,470 @@ zte_wed_resolve_netdev_band(struct zte_nnp_woe_dev *w,
 	return w->bands[0].attached ? &w->bands[0] : NULL;
 }
 
+static void zte_wed_eval_sta_bridge(struct zte_nnp_woe_band_ctx *bc,
+				    const struct zte_wed_sta_meta_msg *meta,
+				    bool allow_learn, u16 *out_vid,
+				    u8 *out_ap_iso, u8 *out_bpunt)
+{
+	u16 raw_vid = meta->bss_vid12 & 0x0fffU;
+	u16 vid = raw_vid;
+	u8 ap_iso = meta->ap_isolation ? 1U : 0U;
+	u8 bpunt = (meta->bridge_punt_cpu || meta->is_4addr ||
+		    meta->sw_crypto || ap_iso) ? 1U : 0U;
+	int nnp_br = nnp_wifi_get_primary_br_ifindex();
+
+	if (meta->vap_ifindex > 0) {
+		struct net_device *ndev;
+
+		rcu_read_lock();
+		ndev = dev_get_by_index_rcu(&init_net, meta->vap_ifindex);
+		if (!ndev || ndev->reg_state > NETREG_REGISTERED) {
+			bpunt = 1U;
+		} else {
+			bool vlan_subdev = is_vlan_dev(ndev);
+
+			if (netif_is_bridge_port(ndev)) {
+				struct net_device *br =
+					netdev_master_upper_dev_get_rcu(ndev);
+				u16 br_pvid = 0U, cmp_vid;
+
+				if (!raw_vid && !vlan_subdev && br &&
+				    br_vlan_enabled(br))
+					(void)br_vlan_get_pvid_rcu(ndev,
+								   &br_pvid);
+				cmp_vid = raw_vid ? raw_vid :
+					  (vlan_subdev ?
+						vlan_dev_vlan_id(ndev) :
+						br_pvid);
+				if (br) {
+					int pbr = READ_ONCE(bc->primary_br_ifindex);
+					u16 pvid = READ_ONCE(bc->primary_vid12);
+					bool pbr_stale = (pbr <= 0);
+
+					if (!pbr_stale) {
+						if (nnp_br > 0) {
+							pbr_stale = (pbr != nnp_br);
+						} else {
+							struct net_device *obr =
+								dev_get_by_index_rcu(
+									&init_net,
+									pbr);
+
+							if (!obr ||
+							    !netif_is_bridge_master(obr))
+								pbr_stale = true;
+						}
+					}
+
+					/*
+					 * DBDC / tri-band chips (MT7916/MT7996)
+					 * use chip-global bss_idx (e.g. band1
+					 * primary VAP phy1-ap0 has bss_idx=1,
+					 * never 0!). Align with NNP's canonical
+					 * wired LAN bridge (`nnp_br`) when known,
+					 * re-adopting whenever `br-lan` is
+					 * recreated (`pbr != nnp_br`) or dead,
+					 * and punt guest bridges / secondary VLANs.
+					 */
+					if (nnp_br > 0 && br->ifindex != nnp_br) {
+						bpunt = 1U;
+					} else if (pbr_stale) {
+						if (allow_learn) {
+							WRITE_ONCE(bc->primary_br_ifindex,
+								   br->ifindex);
+							WRITE_ONCE(bc->primary_vid12,
+								   cmp_vid & 0x0fffU);
+							WRITE_ONCE(bc->primary_vap_ifindex,
+								   ndev->ifindex);
+							WRITE_ONCE(bc->primary_br_from_tc,
+								   false);
+						} else {
+							bpunt = 1U;
+						}
+					} else if (br->ifindex != pbr ||
+						   (cmp_vid & 0x0fffU) != pvid) {
+						bpunt = 1U;
+					}
+				}
+				if (br_port_flag_is_set(ndev, BR_ISOLATED)) {
+					ap_iso = 1U;
+					bpunt = 1U;
+				}
+				/*
+				 * Untagged primary-bridge PVID frames arrive
+				 * with `V2_CTX1_SPR[11:0]=0` (matching `SDT 1`
+				 * switchdev PVID->0 normalization), so key
+				 * `SDT 12` with `vid12=0` unless tagged.
+				 */
+				if (!raw_vid && !vlan_subdev && !bpunt)
+					vid = 0U;
+				else if (!vid)
+					vid = cmp_vid;
+			} else {
+				int pbr = READ_ONCE(bc->primary_br_ifindex);
+				int pvap = READ_ONCE(bc->primary_vap_ifindex);
+				bool pbr_alive = false;
+				bool pvap_alive = false;
+
+				if (pbr > 0) {
+					struct net_device *obr =
+						dev_get_by_index_rcu(&init_net,
+								     pbr);
+
+					pbr_alive = obr &&
+						    netif_is_bridge_master(obr);
+				}
+				if (pvap > 0) {
+					struct net_device *ovap =
+						dev_get_by_index_rcu(&init_net,
+								     pvap);
+
+					pvap_alive = ovap &&
+						     ovap->reg_state <=
+							NETREG_REGISTERED;
+				}
+				if (nnp_br > 0 || pbr_alive ||
+				    (pvap_alive && ndev->ifindex != pvap)) {
+					bpunt = 1U;
+				} else if (allow_learn) {
+					if (!pbr_alive && pbr > 0) {
+						WRITE_ONCE(bc->primary_br_ifindex,
+							   0);
+						WRITE_ONCE(bc->primary_vid12, 0U);
+						WRITE_ONCE(bc->primary_br_from_tc,
+							   false);
+					}
+					if (!pvap_alive || pvap <= 0)
+						WRITE_ONCE(bc->primary_vap_ifindex,
+							   ndev->ifindex);
+				} else {
+					bpunt = 1U;
+				}
+			}
+			if (!vid && vlan_subdev)
+				vid = vlan_dev_vlan_id(ndev);
+		}
+		rcu_read_unlock();
+	}
+	*out_vid = vid & 0x0fffU;
+	*out_ap_iso = ap_iso;
+	*out_bpunt = bpunt;
+}
+
+static void zte_wed_resync_band_stas(struct zte_nnp_woe_dev *w,
+				     struct zte_nnp_woe_band_ctx *bc,
+				     bool allow_learn)
+{
+	int nnp_br, pbr, pvap;
+	u16 wcid, hi;
+
+	if (!w || !w->nnp_ops || !bc || !READ_ONCE(bc->attached))
+		return;
+
+	/*
+	 * Refresh primary bridge & PVID state before iterating WCIDs so:
+	 *  - recreated `br-lan` (`nnp_br != pbr` or `pbr == 0`) re-adopts the
+	 *    remembered `primary_vap_ifindex` and its PVID first (preventing
+	 *    lower-WCID secondary-VLAN VAPs from hijacking primary);
+	 *  - live `vlan_filtering` toggles or `bridge vlan` PVID edits on the
+	 *    same bridge (`pbr == nnp_br`) refresh `primary_vid12` immediately;
+	 *  - dead bridges / departed primary VAPs are cleared cleanly.
+	 */
+	nnp_br = nnp_wifi_get_primary_br_ifindex();
+	pbr = READ_ONCE(bc->primary_br_ifindex);
+	pvap = READ_ONCE(bc->primary_vap_ifindex);
+	if (nnp_br > 0) {
+		bool adopted = false;
+		bool drop_pvap = false;
+
+		if (pvap > 0) {
+			rcu_read_lock();
+			{
+				struct net_device *vndev =
+					dev_get_by_index_rcu(&init_net, pvap);
+				if (!vndev ||
+				    vndev->reg_state > NETREG_REGISTERED) {
+					drop_pvap = true;
+				} else if (netif_is_bridge_port(vndev)) {
+					struct net_device *vbr =
+						netdev_master_upper_dev_get_rcu(
+							vndev);
+					if (vbr && vbr->ifindex == nnp_br) {
+						u16 new_vid = 0U;
+
+						if (is_vlan_dev(vndev))
+							new_vid = vlan_dev_vlan_id(
+								vndev);
+						else if (br_vlan_enabled(vbr))
+							(void)br_vlan_get_pvid_rcu(
+								vndev, &new_vid);
+						WRITE_ONCE(bc->primary_br_ifindex,
+							   nnp_br);
+						WRITE_ONCE(bc->primary_vid12,
+							   new_vid & 0x0fffU);
+						if (pbr != nnp_br)
+							WRITE_ONCE(bc->primary_br_from_tc,
+								   false);
+						adopted = true;
+					} else if (vbr &&
+						   netif_is_bridge_master(vbr)) {
+						drop_pvap = true;
+					}
+				}
+			}
+			rcu_read_unlock();
+		}
+		if (!adopted) {
+			if (pbr != nnp_br) {
+				WRITE_ONCE(bc->primary_br_ifindex, 0);
+				WRITE_ONCE(bc->primary_vid12, 0U);
+				WRITE_ONCE(bc->primary_br_from_tc, false);
+			}
+			if (drop_pvap)
+				WRITE_ONCE(bc->primary_vap_ifindex, 0);
+		}
+	} else {
+		bool pbr_alive = false;
+
+		rcu_read_lock();
+		if (pbr > 0) {
+			struct net_device *obr =
+				dev_get_by_index_rcu(&init_net, pbr);
+			pbr_alive = obr && netif_is_bridge_master(obr);
+		}
+		if (!pbr_alive && pbr > 0) {
+			WRITE_ONCE(bc->primary_br_ifindex, 0);
+			WRITE_ONCE(bc->primary_vid12, 0U);
+			WRITE_ONCE(bc->primary_br_from_tc, false);
+			pbr = 0;
+		}
+		if (pvap > 0) {
+			struct net_device *vndev =
+				dev_get_by_index_rcu(&init_net, pvap);
+			if (!vndev || vndev->reg_state > NETREG_REGISTERED) {
+				WRITE_ONCE(bc->primary_vap_ifindex, 0);
+			} else if (netif_is_bridge_port(vndev)) {
+				struct net_device *vbr =
+					netdev_master_upper_dev_get_rcu(vndev);
+				if (vbr && netif_is_bridge_master(vbr) &&
+				    ((pbr <= 0 && allow_learn) ||
+				     (pbr > 0 && vbr->ifindex == pbr))) {
+					u16 new_vid = 0U;
+
+					if (is_vlan_dev(vndev))
+						new_vid =
+							vlan_dev_vlan_id(vndev);
+					else if (br_vlan_enabled(vbr))
+						(void)br_vlan_get_pvid_rcu(
+							vndev, &new_vid);
+					WRITE_ONCE(bc->primary_br_ifindex,
+						   vbr->ifindex);
+					WRITE_ONCE(bc->primary_vid12,
+						   new_vid & 0x0fffU);
+				}
+			}
+		}
+		rcu_read_unlock();
+	}
+
+	hi = zte_nnp_wed_flow_sta_hi();
+	if (hi >= NNP_WIFI_MAX_WCID)
+		hi = NNP_WIFI_MAX_WCID - 1U;
+	for (wcid = 1U; wcid <= hi; ++wcid) {
+		struct zte_wed_sta_resync_snap snap;
+		struct nnp_wifi_sta_cfg cfg;
+		u16 vid = 0U;
+		u8 ap_iso = 0U, bpunt = 0U;
+
+		if (!zte_nnp_wed_flow_get_resync_snap(wcid, bc->band_idx,
+						      &snap))
+			continue;
+		zte_wed_eval_sta_bridge(bc, &snap.drv_meta, allow_learn,
+					&vid, &ap_iso, &bpunt);
+		if (vid == snap.eff_vid12 &&
+		    ap_iso == snap.eff_ap_isolation &&
+		    bpunt == snap.eff_bridge_punt_cpu &&
+		    (snap.drv_meta.vap_ifindex <= 0 ||
+		     snap.drv_meta.vap_ifindex == snap.eff_vap_ifindex))
+			continue;
+
+		if (snap.drv_meta.vap_ifindex > 0 &&
+		    snap.drv_meta.vap_ifindex != snap.eff_vap_ifindex &&
+		    w->nnp_ops->register_vport) {
+			struct net_device *vndev =
+				dev_get_by_index(&init_net,
+						 snap.drv_meta.vap_ifindex);
+
+			if (vndev) {
+				if (vndev->reg_state <= NETREG_REGISTERED)
+					(void)w->nnp_ops->register_vport(
+						bc->band_idx, bc->chip_gen,
+						vndev, bc->rx_offload_en, NULL);
+				dev_put(vndev);
+			}
+		}
+
+		memset(&cfg, 0, sizeof(cfg));
+		ether_addr_copy(cfg.sta_mac, snap.mac);
+		ether_addr_copy(cfg.mld_mac,
+				snap.is_mlo ? snap.mld_mac : snap.mac);
+		cfg.wcid12 = wcid;
+		cfg.band_idx = snap.band_idx;
+		cfg.bss_idx = snap.bss_idx;
+		cfg.chip_gen = bc->chip_gen;
+		cfg.authorized = snap.authorized;
+		cfg.is_mlo = snap.is_mlo;
+		cfg.vap_ifindex = snap.drv_meta.vap_ifindex;
+		cfg.bss_vid12 = vid;
+		cfg.ap_isolation = ap_iso;
+		cfg.bridge_punt_cpu = bpunt;
+		cfg.valid_links_mask = snap.valid_links_mask ?
+				       snap.valid_links_mask :
+				       (u8)BIT(bc->band_idx);
+		memcpy(cfg.link_wcids12, snap.link_wcids12,
+		       sizeof(cfg.link_wcids12));
+		if (!cfg.is_mlo && cfg.link_wcids12[bc->band_idx] == 0U)
+			cfg.link_wcids12[bc->band_idx] = wcid;
+
+		if (w->nnp_ops->sta_upsert(&cfg) == 0)
+			zte_nnp_wed_flow_set_sta_effective(wcid, vid, ap_iso,
+							   bpunt, NULL);
+	}
+}
+
+void zte_nnp_wed_bridge_resync_work_fn(struct work_struct *work)
+{
+	struct zte_nnp_woe_dev *w =
+		container_of(work, struct zte_nnp_woe_dev, bridge_resync_work);
+	bool allow_learn;
+	unsigned int b;
+
+	/*
+	 * Serialize under `rtnl_lock` (matching canonical lock order
+	 * `rtnl_lock -> g_wifi_bind_lock -> datapath_lock`) so resync always
+	 * observes completed `nnp_netdev_event` / `br_switchdev` state and
+	 * never races `zte_nnp_wed_setup_tc()`.
+	 */
+	rtnl_lock();
+	allow_learn = atomic_xchg(&w->bridge_resync_learn, 0) != 0;
+	if (nnp_wifi_get_primary_br_ifindex() > 0)
+		allow_learn = true;
+	for (b = 0U; b < w->max_bands && b < ZTE_NNP_WOE_MAX_BANDS; ++b) {
+		if (READ_ONCE(w->bands[b].attached))
+			zte_wed_resync_band_stas(w, &w->bands[b], allow_learn);
+	}
+	rtnl_unlock();
+}
+
+void zte_nnp_wed_nnp_bridge_event_cb(int primary_br_ifindex)
+{
+	struct zte_nnp_woe_dev *w = zte_nnp_woe_get_singleton();
+
+	if (!w)
+		return;
+	if (primary_br_ifindex > 0)
+		atomic_set(&w->bridge_resync_learn, 1);
+	schedule_work(&w->bridge_resync_work);
+}
+
+int zte_nnp_wed_netdev_event(struct notifier_block *nb,
+			     unsigned long event, void *ptr)
+{
+	struct zte_nnp_woe_dev *w =
+		container_of(nb, struct zte_nnp_woe_dev, netdev_nb);
+	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
+	unsigned int b;
+
+	if (!dev)
+		return NOTIFY_DONE;
+
+	switch (event) {
+	case NETDEV_CHANGEUPPER: {
+		struct netdev_notifier_changeupper_info *info = ptr;
+		struct net_device *upper = info ? info->upper_dev : NULL;
+
+		if (!upper || !netif_is_bridge_master(upper))
+			break;
+		if (!info->linking) {
+			for (b = 0U; b < w->max_bands &&
+				     b < ZTE_NNP_WOE_MAX_BANDS; ++b) {
+				struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
+
+				if (dev->ifindex ==
+				    READ_ONCE(bc->primary_vap_ifindex)) {
+					/*
+					 * Keep `primary_vap_ifindex` so a
+					 * recreated `br-lan` re-adopts the
+					 * original primary VAP before any
+					 * secondary-VLAN VAP on that band.
+					 */
+					WRITE_ONCE(bc->primary_br_from_tc,
+						   false);
+					WRITE_ONCE(bc->primary_br_ifindex, 0);
+					WRITE_ONCE(bc->primary_vid12, 0U);
+				}
+			}
+		} else {
+			int nnp_br = nnp_wifi_get_primary_br_ifindex();
+			bool can_learn = (nnp_br > 0 &&
+					  upper->ifindex == nnp_br);
+
+			if (!can_learn) {
+				for (b = 0U; b < w->max_bands &&
+					     b < ZTE_NNP_WOE_MAX_BANDS; ++b) {
+					struct zte_nnp_woe_band_ctx *bc =
+						&w->bands[b];
+					int pvap;
+
+					if (!READ_ONCE(bc->attached))
+						continue;
+					pvap = READ_ONCE(
+						bc->primary_vap_ifindex);
+					if (dev->ifindex == pvap ||
+					    (nnp_br <= 0 && pvap <= 0 &&
+					     READ_ONCE(bc->primary_br_ifindex) <=
+						0)) {
+						can_learn = true;
+						break;
+					}
+				}
+			}
+			if (can_learn)
+				atomic_set(&w->bridge_resync_learn, 1);
+		}
+		schedule_work(&w->bridge_resync_work);
+		break;
+	}
+	case NETDEV_UNREGISTER: {
+		bool hit = false;
+
+		for (b = 0U; b < w->max_bands &&
+			     b < ZTE_NNP_WOE_MAX_BANDS; ++b) {
+			struct zte_nnp_woe_band_ctx *bc = &w->bands[b];
+			bool match_br = (dev->ifindex ==
+					 READ_ONCE(bc->primary_br_ifindex));
+			bool match_vap = (dev->ifindex ==
+					  READ_ONCE(bc->primary_vap_ifindex));
+
+			if (match_br || match_vap) {
+				WRITE_ONCE(bc->primary_br_from_tc, false);
+				WRITE_ONCE(bc->primary_br_ifindex, 0);
+				WRITE_ONCE(bc->primary_vid12, 0U);
+				if (match_vap)
+					WRITE_ONCE(bc->primary_vap_ifindex, 0);
+				hit = true;
+			}
+		}
+		if (hit)
+			schedule_work(&w->bridge_resync_work);
+		break;
+	}
+	default:
+		break;
+	}
+	return NOTIFY_DONE;
+}
+
 static int zte_nnp_wed_setup_tc(struct mtk_wed_device *wed,
 				struct net_device *dev,
 				enum tc_setup_type type, void *type_data)
@@ -1159,44 +1648,97 @@ static int zte_nnp_wed_setup_tc(struct mtk_wed_device *wed,
 
 	if (!w || !wed || !dev || !type_data)
 		return -EOPNOTSUPP;
-	bc = zte_wed_resolve_netdev_band(w, wed, dev);
-	if (!bc)
-		return -EOPNOTSUPP;
-	bc->hw_vport = (u8)(NNP_WIFI_VPORT_BAND0 + bc->band_idx);
-	if (READ_ONCE(bc->primary_br_ifindex) <= 0) {
-		struct net_device *br;
-
-		rcu_read_lock();
-		br = netdev_master_upper_dev_get_rcu(dev);
-		if (br && netif_is_bridge_master(br))
-			WRITE_ONCE(bc->primary_br_ifindex, br->ifindex);
-		rcu_read_unlock();
-	}
 	{
 		struct flow_block_offload *f =
 			(type == TC_SETUP_FT) ? type_data : NULL;
-		int oret, ret;
 
 		/*
-		 * Bind P0-a observer BEFORE base `nnp_ft_block_cb` so on
-		 * FLOW_CLS_REPLACE `zte_flow_npu_prepare` runs first and
-		 * guarantees vport/STA state before the base looks up the peer.
+		 * Refuse new flowtable binds on VAPs already tearing down
+		 * (NETREG_UNREGISTERING after NETDEV_UNREGISTER; #576), while
+		 * keeping FLOW_BLOCK_UNBIND completely unblocked so module refs
+		 * and block callbacks always release cleanly.
 		 */
-		oret = zte_nnp_wed_flow_obs_setup((u32)type, type_data);
-		if (oret && oret != -EOPNOTSUPP && oret != -ENOENT)
-			dev_warn(w->dev, "zte-nnp-wed: flow observer %s: %d\n",
-				 netdev_name(dev), oret);
+		if (f && f->command == FLOW_BLOCK_BIND &&
+		    dev->reg_state > NETREG_REGISTERED)
+			return -ENODEV;
 
-		ret = nnp_wifi_flow_setup_tc(bc->band_idx, bc->chip_gen,
-					     dev, bc->rx_offload_en,
-					     (u32)type, type_data);
-		if (ret && !oret && f && f->command == FLOW_BLOCK_BIND) {
-			struct flow_block_offload unbind = *f;
+		bc = zte_wed_resolve_netdev_band(w, wed, dev);
+		if (!bc)
+			return -EOPNOTSUPP;
+		bc->hw_vport = (u8)(NNP_WIFI_VPORT_BAND0 + bc->band_idx);
+		if (f && f->command == FLOW_BLOCK_UNBIND &&
+		    dev->ifindex == READ_ONCE(bc->primary_vap_ifindex)) {
+			int pbr = READ_ONCE(bc->primary_br_ifindex);
+			int nnp_br = nnp_wifi_get_primary_br_ifindex();
+			bool still_valid = false;
 
-			unbind.command = FLOW_BLOCK_UNBIND;
-			(void)zte_nnp_wed_flow_obs_setup((u32)type, &unbind);
+			if (dev->reg_state <= NETREG_REGISTERED && pbr > 0 &&
+			    (nnp_br <= 0 || pbr == nnp_br)) {
+				rcu_read_lock();
+				if (netif_is_bridge_port(dev)) {
+					struct net_device *br =
+						netdev_master_upper_dev_get_rcu(
+							dev);
+
+					still_valid = (br &&
+						       br->ifindex == pbr);
+				}
+				rcu_read_unlock();
+			}
+			WRITE_ONCE(bc->primary_br_from_tc, false);
+			if (!still_valid) {
+				WRITE_ONCE(bc->primary_br_ifindex, 0);
+				WRITE_ONCE(bc->primary_vid12, 0U);
+				WRITE_ONCE(bc->primary_vap_ifindex, 0);
+			}
+			zte_wed_resync_band_stas(w, bc, false);
 		}
-		return ret;
+		if (dev->reg_state <= NETREG_REGISTERED &&
+		    f && f->command == FLOW_BLOCK_BIND) {
+			struct net_device *br;
+			int nnp_br = nnp_wifi_get_primary_br_ifindex();
+			int old_pbr = READ_ONCE(bc->primary_br_ifindex);
+			int new_br = 0;
+			u16 new_vid = 0U;
+			bool pbr_dead = false;
+
+			rcu_read_lock();
+			br = netdev_master_upper_dev_get_rcu(dev);
+			if (br && netif_is_bridge_master(br)) {
+				new_br = br->ifindex;
+				if (is_vlan_dev(dev))
+					new_vid = vlan_dev_vlan_id(dev);
+				else if (br_vlan_enabled(br))
+					(void)br_vlan_get_pvid_rcu(dev,
+								   &new_vid);
+			}
+			if (old_pbr > 0) {
+				struct net_device *obr =
+					dev_get_by_index_rcu(&init_net,
+							     old_pbr);
+
+				pbr_dead = (!obr ||
+					    !netif_is_bridge_master(obr));
+			}
+			rcu_read_unlock();
+			if (new_br > 0 &&
+			    (nnp_br <= 0 || new_br == nnp_br) &&
+			    (!READ_ONCE(bc->primary_br_from_tc) || pbr_dead ||
+			     (nnp_br > 0 && old_pbr != nnp_br))) {
+				WRITE_ONCE(bc->primary_br_ifindex, new_br);
+				WRITE_ONCE(bc->primary_vid12,
+					   new_vid & 0x0fffU);
+				WRITE_ONCE(bc->primary_vap_ifindex,
+					   dev->ifindex);
+				WRITE_ONCE(bc->primary_br_from_tc, true);
+				zte_wed_resync_band_stas(w, bc, true);
+			}
+		}
+
+		/* Direct nf_flow_table -> NPU single deduplicated block_cb */
+		return nnp_wifi_flow_setup_tc(bc->band_idx, bc->chip_gen,
+					      dev, bc->rx_offload_en,
+					      (u32)type, type_data);
 	}
 }
 
@@ -1292,73 +1834,27 @@ static int zte_nnp_wed_sta_update(struct mtk_wed_device *dev,
 	cfg.remove = info->remove;
 	if (!info->remove &&
 	    zte_nnp_wed_flow_get_sta_meta(info->wcid, &meta)) {
-		u16 vid = meta.bss_vid12 & 0x0fffU;
-		u8 ap_iso = meta.ap_isolation ? 1U : 0U;
-		u8 bpunt = (meta.bridge_punt_cpu || meta.is_4addr ||
-			    meta.sw_crypto || ap_iso) ? 1U : 0U;
+		u16 vid = 0U;
+		u8 ap_iso = 0U, bpunt = 0U;
 
 		cfg.vap_ifindex = meta.vap_ifindex;
-		if (meta.vap_ifindex > 0) {
-			struct net_device *ndev;
+		if (meta.vap_ifindex > 0 && w->nnp_ops->register_vport) {
+			struct net_device *vndev =
+				dev_get_by_index(&init_net, meta.vap_ifindex);
 
-			rcu_read_lock();
-			ndev = dev_get_by_index_rcu(&init_net,
-						    meta.vap_ifindex);
-			if (ndev) {
-				if (netif_is_bridge_port(ndev)) {
-					struct net_device *br =
-						netdev_master_upper_dev_get_rcu(ndev);
-
-					if (!vid && br && br_vlan_enabled(br)) {
-						u16 pvid = 0U;
-
-						if (br_vlan_get_pvid_rcu(
-							    ndev, &pvid) == 0 &&
-						    pvid)
-							vid = pvid;
-					}
-					if (br) {
-						if (info->bss_idx == 0U) {
-							WRITE_ONCE(bc->primary_br_ifindex,
-								   br->ifindex);
-							WRITE_ONCE(bc->primary_vid12,
-								   vid & 0x0fffU);
-						} else {
-							int pbr = READ_ONCE(bc->primary_br_ifindex);
-							u16 pvid = READ_ONCE(bc->primary_vid12);
-
-							/*
-							 * Secondary/guest VAP: punt via SDT 17 if on
-							 * a different bridge, different bridge VLAN,
-							 * or if primary bridge is not yet known (guest
-							 * STA associated before any primary STA).
-							 */
-							if (pbr <= 0 || br->ifindex != pbr ||
-							    (vid & 0x0fffU) != pvid)
-								bpunt = 1U;
-						}
-					}
-					if (br_port_flag_is_set(ndev,
-								BR_ISOLATED)) {
-						ap_iso = 1U;
-						bpunt = 1U;
-					}
-				} else if (info->bss_idx != 0U) {
-					/* Unbridged secondary/guest VAP -> punt to mac80211 */
-					bpunt = 1U;
-				}
-				if (!vid && is_vlan_dev(ndev))
-					vid = vlan_dev_vlan_id(ndev);
+			if (vndev) {
+				if (vndev->reg_state <= NETREG_REGISTERED)
+					(void)w->nnp_ops->register_vport(
+						band_idx, bc->chip_gen, vndev,
+						bc->rx_offload_en, NULL);
+				dev_put(vndev);
 			}
-			rcu_read_unlock();
 		}
-		cfg.bss_vid12 = vid & 0x0fffU;
+		zte_wed_eval_sta_bridge(bc, &meta, true, &vid, &ap_iso,
+					&bpunt);
+		cfg.bss_vid12 = vid;
 		cfg.ap_isolation = ap_iso;
 		cfg.bridge_punt_cpu = bpunt;
-		meta.bss_vid12 = cfg.bss_vid12;
-		meta.ap_isolation = ap_iso;
-		meta.bridge_punt_cpu = bpunt;
-		zte_nnp_wed_flow_sta_meta(&meta);
 	}
 	if (!info->is_mlo) {
 		cfg.valid_links_mask = (u8)BIT(band_idx);
@@ -1381,9 +1877,14 @@ static int zte_nnp_wed_sta_update(struct mtk_wed_device *dev,
 			}
 		}
 	}
+	if (!info->remove)
+		zte_nnp_wed_flow_set_sta_effective(info->wcid, cfg.bss_vid12,
+						   cfg.ap_isolation,
+						   cfg.bridge_punt_cpu, &cfg);
 
-	/* P0-a: STA cache + flush tracked flows on remove / de-authorize */
-	zte_nnp_wed_flow_sta_event(info, band_idx);
+	/* Audit-17: Reject delayed remove(wcid_old) if WCID was reused by new STA */
+	if (!zte_nnp_wed_flow_sta_event(info, band_idx))
+		return 0;
 	ret = w->nnp_ops->sta_upsert(&cfg);
 	if (ret) {
 		dev_warn_ratelimited(w->dev,

@@ -345,121 +345,7 @@ int nnp_ft_compile_l2_encap_actions(const struct nnp_ft_l2_action_acc *acc,
 				    struct nnp_ft_nh_spec *out_nh_spec,
 				    bool *out_needs_nh);
 
-/* FG-W3-027 / P2-T2.1: Exact silicon `PPS+0x50004` 4-way CRC-16 reverse-49B bucket slots */
-uint16_t nnp_ft_zcam_crc16_rev49_poly(uint8_t zcam_tid, const uint8_t *key_rw,
-				      uint8_t key_bytes, uint16_t poly);
-uint16_t nnp_ft_zcam_crc16_rev49(uint8_t zcam_tid, const uint8_t *key_rw,
-				 uint8_t key_bytes);
-uint8_t nnp_ft_zcam_hw_index8(uint8_t zcam_tid, const uint8_t *key_rw,
-			      uint8_t key_bytes);
-void nnp_ft_zcam_4way_slots(uint8_t zcam_tid, const uint8_t *key_rw,
-			    uint8_t key_bytes,
-			    uint16_t out_slots[NNP_HW_ZCAM_WAYS]);
-
-int nnp_ft_build_sdt2_ipv4(const struct nnp_ft_v4_compile_in *in,
-			   struct nnp_leg_sdt2_ipv4_flow_key *out_key_logical,
-			   uint8_t out_key_rw16[16],
-			   struct nnp_leg_sdt2_ipv4_flow_val *out_val_le);
-
-int nnp_ft_build_sdt3_ipv6(const struct nnp_ft_v6_compile_in *in,
-			   struct nnp_sdt3_ipv6_flow_key *out_key_logical,
-			   uint8_t out_key_rw32[32],
-			   struct nnp_sdt3_ipv6_flow_val *out_val_le);
-
-int nnp_ft_build_sdt4_nh(uint16_t nh_index,
-			 const struct nnp_ft_nh_spec *spec,
-			 uint32_t refcnt_shadow,
-			 uint8_t out_key_rw4[4],
-			 struct nnp_leg_sdt4_nh_encap_val *out_val_le);
-
-int nnp_ft_build_sdt5_pppoe(const struct nnp_ft_pppoe_sess_spec *spec,
-			    struct nnp_leg_sdt5_pppoe_sess_key *out_key_logical,
-			    uint8_t out_key_rw8[8],
-			    struct nnp_leg_sdt5_pppoe_sess_val *out_val_le);
-
-/* Unified Lifecycle & Refcounted Flow/NH/PPPoE Manager APIs (W3-G26..G30, W3-G57) */
-void nnp_ft_manager_init(struct nnp_ft_manager *mgr, uint16_t idle_timeout_ticks);
-void nnp_ft_manager_bind_sdts(struct nnp_ft_manager *mgr,
-			      bool has_sdt2, uint8_t sdt2_tid,
-			      bool has_sdt3, uint8_t sdt3_tid,
-			      bool has_sdt4, uint8_t sdt4_tid);
-void nnp_ft_manager_bind_sdt5(struct nnp_ft_manager *mgr,
-			      bool has_sdt5, uint8_t sdt5_tid);
-void nnp_ft_manager_bump_aging(struct nnp_ft_manager *mgr, uint16_t epoch_step,
-			       bool bump_gen4);
-
-int nnp_ft_manager_acquire_nh(struct nnp_ft_manager *mgr,
-			      const struct nnp_ft_nh_spec *spec,
-			      nnp_ft_zcam_hw_write_fn hw_write, void *hw_ctx,
-			      uint16_t *out_nh_idx);
-int nnp_ft_manager_release_nh(struct nnp_ft_manager *mgr, uint16_t nh_idx,
-			      nnp_ft_zcam_hw_write_fn hw_write, void *hw_ctx);
-
-/*
- * W3-G58 (`FG-W3-058` — M12 ZFP4 O(1) Zero-Drop Roam Redir):
- * Atomic single-cell `SDT[4]` Next-Hop hot-update & STA DMAC redirect APIs.
- * `opt_vlan_vid`: `0xffff` = preserve VLAN op/TCI; `0` = strip to untagged;
- * `1..4094` = set single 802.1Q `0x8100` `VLAN_PUSH` VID.
- */
-int nnp_ft_manager_update_nh_inplace(struct nnp_ft_manager *mgr,
-				     uint16_t nh_idx,
-				     const struct nnp_ft_nh_spec *new_spec,
-				     nnp_ft_zcam_hw_write_fn hw_write,
-				     void *hw_ctx);
-int nnp_ft_manager_roam_redirect_dmac(struct nnp_ft_manager *mgr,
-				      const uint8_t sta_dmac[6],
-				      uint8_t new_dst_hw_port,
-				      uint16_t opt_vlan_vid,
-				      nnp_ft_zcam_hw_write_fn hw_write,
-				      void *hw_ctx,
-				      uint32_t *out_updated_nhs);
-
-int nnp_ft_manager_acquire_pppoe_sess(struct nnp_ft_manager *mgr,
-				      const struct nnp_ft_pppoe_sess_spec *spec,
-				      nnp_ft_zcam_hw_write_fn hw_write,
-				      void *hw_ctx, uint16_t *out_sess_idx);
-int nnp_ft_manager_release_pppoe_sess(struct nnp_ft_manager *mgr,
-				      uint16_t sess_idx,
-				      nnp_ft_zcam_hw_write_fn hw_write,
-				      void *hw_ctx);
-int nnp_ft_manager_attach_ingress_pppoe(struct nnp_ft_manager *mgr,
-					uint64_t cookie, uint8_t in_wan_port,
-					const uint8_t *opt_peer_mac,
-					uint16_t session_id,
-					uint16_t inner_vid16,
-					uint8_t out_lan_port,
-					nnp_ft_zcam_hw_write_fn hw_write,
-					void *hw_ctx);
-
-int nnp_ft_manager_install_v4(struct nnp_ft_manager *mgr, uint64_t cookie,
-			      uint8_t in_port,
-			      const struct nnp_ft_v4_compile_in *v4_in,
-			      const struct nnp_ft_nh_spec *opt_nh_spec,
-			      nnp_ft_zcam_hw_write_fn hw_write, void *hw_ctx);
-
-int nnp_ft_manager_install_v6(struct nnp_ft_manager *mgr, uint64_t cookie,
-			      uint8_t in_port,
-			      const struct nnp_ft_v6_compile_in *v6_in,
-			      const struct nnp_ft_nh_spec *opt_nh_spec,
-			      nnp_ft_zcam_hw_write_fn hw_write, void *hw_ctx);
-
-int nnp_ft_manager_destroy_cookie(struct nnp_ft_manager *mgr, uint64_t cookie,
-				  nnp_ft_zcam_hw_write_fn hw_write, void *hw_ctx);
-
-/* W3-G29: Automatic flush of all flows whose `in_port` or `out_port` matches `hw_port` */
-uint32_t nnp_ft_manager_flush_port(struct nnp_ft_manager *mgr, uint8_t hw_port,
-				   nnp_ft_zcam_hw_write_fn hw_write, void *hw_ctx);
-
-/* W3-G30: Synchronized flow/NH flush on base hot-swap or `.nnp` capability drop */
-uint32_t nnp_ft_manager_sync_caps(struct nnp_ft_manager *mgr,
-				  uint64_t new_active_caps_mask,
-				  bool hw_already_wiped,
-				  nnp_ft_zcam_hw_write_fn hw_write, void *hw_ctx);
-
-/* W3-G36: Active wrap-around-safe sweep preventing 16-bit epoch zombie resurrection */
-uint32_t nnp_ft_manager_sweep_expired(struct nnp_ft_manager *mgr,
-				      nnp_ft_zcam_hw_write_fn hw_write,
-				      void *hw_ctx);
+/* Legacy V1 ZCAM / Flow-Manager / ACL-Manager / WOE-Manager prototypes pruned; live path is `nnp_drv_core.c` + `nnp_flow_offload.c`. */
 
 /*
  * W3-G31 (`FG-W3-031`): IDM 64B Cacheline DMA Alignment, ARMv8 Two-Phase TX BD
@@ -632,22 +518,7 @@ struct nnp_sqm_policy_spec {
 
 int nnp_ft_compile_sdt14_acl_key(const struct nnp_leg_acl_rule_spec *spec,
 				 uint8_t out_key_rw16[16]);
-int nnp_ft_compile_sdt14_acl_rule(const struct nnp_leg_acl_rule_spec *spec,
-				  uint8_t out_key_rw16[16],
-				  uint8_t out_val_le16[16]);
-void nnp_acl_mgr_init(struct nnp_acl_zcam_mgr *mgr, uint8_t zcam_tid);
-int nnp_acl_mgr_upsert(struct nnp_acl_zcam_mgr *mgr,
-		       const struct nnp_leg_acl_rule_spec *spec,
-		       nnp_acl_zcam_slot_write_fn hw_write, void *hw_ctx,
-		       uint8_t *out_zblock, uint8_t *out_zaddr);
-int nnp_acl_mgr_delete(struct nnp_acl_zcam_mgr *mgr,
-		       const struct nnp_leg_acl_rule_spec *key_spec,
-		       nnp_acl_zcam_slot_write_fn hw_write, void *hw_ctx);
-uint32_t nnp_acl_mgr_flush_all(struct nnp_acl_zcam_mgr *mgr,
-			       nnp_acl_zcam_slot_write_fn hw_write,
-			       void *hw_ctx);
-int nnp_ft_compile_sdt11_sqm_policy(const struct nnp_sqm_policy_spec *spec,
-				    uint8_t out_row16[16]);
+/* Legacy V1 ACL / SQM / WOE manager prototypes removed (superseded by `nnp_drv_core.c`). */
 
 /*
  * W3-G90 (`FG-W3-090a/b`): Stage-4 ZFP4 `SDT 12` (`ZCAM 8B -> 16B`, 4-way x 256)
@@ -704,28 +575,7 @@ typedef int (*nnp_woe_zcam_slot_write_fn)(void *hw_ctx, uint8_t sdt_no,
 					  const uint8_t val_le16[16],
 					  bool valid);
 
-int nnp_ft_compile_sdt12_woe_sta_key(const uint8_t sta_dmac[6],
-				     uint16_t bss_vid12,
-				     uint8_t out_key_rw8[8]);
-int nnp_ft_compile_sdt12_woe_sta_rule(const struct nnp_leg_woe_sta_spec *spec,
-				      uint8_t out_key_rw8[8],
-				      uint8_t out_val_le16[16]);
-void nnp_woe_mgr_init(struct nnp_woe_zcam_mgr *mgr, uint8_t zcam_tid);
-int nnp_woe_mgr_upsert(struct nnp_woe_zcam_mgr *mgr,
-		       const struct nnp_leg_woe_sta_spec *spec,
-		       nnp_woe_zcam_slot_write_fn hw_write, void *hw_ctx,
-		       uint8_t *out_zblock, uint8_t *out_zaddr);
-int nnp_woe_mgr_update_ba_mask(struct nnp_woe_zcam_mgr *mgr,
-			       const uint8_t sta_dmac[6], uint16_t bss_vid12,
-			       uint8_t new_ba_mask8,
-			       nnp_woe_zcam_slot_write_fn hw_write,
-			       void *hw_ctx);
-int nnp_woe_mgr_delete(struct nnp_woe_zcam_mgr *mgr,
-		       const uint8_t sta_dmac[6], uint16_t bss_vid12,
-		       nnp_woe_zcam_slot_write_fn hw_write, void *hw_ctx);
-uint32_t nnp_woe_mgr_flush_all(struct nnp_woe_zcam_mgr *mgr,
-			       nnp_woe_zcam_slot_write_fn hw_write,
-			       void *hw_ctx);
+/* Legacy V1 WOE manager prototypes removed (superseded by `nnp_drv_core.c`). */
 
 #ifdef __cplusplus
 }

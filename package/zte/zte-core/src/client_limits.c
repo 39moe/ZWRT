@@ -20,7 +20,8 @@ static void client_limits_usage(FILE *out)
 	fprintf(out,
 		"Usage:\n"
 		"  zte-core client-limits [list]\n"
-		"  zte-core client-limits set <MAC> <upload_bps> <download_bps> [burst_bytes]\n"
+		"  zte-core client-limits set <MAC> <upload_bytes_s> <download_bytes_s> [burst_bytes]\n"
+		"    (rates are Bytes/sec: 125000 = 1 Mbps, 5000000 = 40 Mbps)\n"
 		"  zte-core client-limits clear <MAC>\n");
 }
 

@@ -11,7 +11,7 @@ Signed-off-by: ZWRT Engineering <dev@zwrt.org>
 
 --- a/net/netfilter/nf_flow_table_path.c
 +++ b/net/netfilter/nf_flow_table_path.c
-@@ -174,6 +174,7 @@
+@@ -116,6 +116,7 @@
  		switch (path->type) {
  		case DEV_PATH_ETHERNET:
  		case DEV_PATH_IEEE80211:
@@ -19,7 +19,7 @@ Signed-off-by: ZWRT Engineering <dev@zwrt.org>
  		case DEV_PATH_DSA:
  		case DEV_PATH_VLAN:
  		case DEV_PATH_PPPOE:
-@@ -185,6 +186,7 @@
+@@ -126,6 +127,7 @@
  
  			if (path->type == DEV_PATH_ETHERNET ||
  			    path->type == DEV_PATH_IEEE80211 ||

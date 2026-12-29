@@ -1232,7 +1232,9 @@ static int cmd_npu_status(void)
 	int prism_tun_active = (tun_buf[0] != '\0' && parse_kv_ull(tun_buf, "enabled") == 1ULL) ? 1 : 0;
 
 	uint32_t zcam_flows = 0, ddr_flows = 0;
-	int ctl_fd = open(FP_NPU_CTL_DEV_PATH, O_RDONLY);
+	int ctl_fd = open("/dev/nnp", O_RDONLY | O_CLOEXEC);
+	if (ctl_fd < 0)
+		ctl_fd = open(FP_NPU_CTL_DEV_PATH, O_RDONLY | O_CLOEXEC);
 	if (ctl_fd >= 0) {
 		struct zte_npu_flow_record one_rec;
 		struct zte_npu_flows_req freq;

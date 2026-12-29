@@ -1,6 +1,6 @@
 # NNP（Native NPU Programmable Microcode Offload）架构对比与外挂指令槽开发指南
 
-[返回文档目录](../README.md) · [返回项目首页](../../README.md)
+**简体中文** | [English](nnp-architecture-and-ext-hooks.en.md) · [外挂指令槽使用总表与申请表](nnp-ext-hooks-slot-ledger.md) · [返回文档目录](../README.md) · [返回项目首页](../../README.md)
 
 > **分支说明**：本文档对应 ZWRT **`nnp`** 测试分支（全自研开源裸机微码栈）。目前 `nnp` 分支处于持续测试与架构完善阶段；日常生产稳定使用请继续以 **`next`** 分支为准。
 
@@ -99,9 +99,9 @@ NNP 通过 `package/kernel/nnp/src/nnp_ext_api.h`（编译后同步安装到 `st
 
 | Hook 枚举常量 | 挂载阶段 | `133 / nnp.bin` (`anchor / ret`) | `133 / nnp-eth` (`anchor / ret`) | `132 / nnp.bin` (`anchor / ret`) | `132 / nnp-eth` (`anchor / ret`) |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| `ZTE_NPU_HOOK_INGRESS_RAW` (`0`) | 原始入向解析前 | `45 / 46` | `45 / 46` | `45 / 46` | `45 / 46` |
-| `ZTE_NPU_HOOK_POST_L3` (`1`) | L3/流表命中后 | `786 / 787` | `780 / 781` | `794 / 795` | `788 / 789` |
-| `ZTE_NPU_HOOK_PRE_EGRESS` (`2`) | 出向封装后、送往硬件口前（如 `woe133_tx_meta`） | `1118 / 1119` | `1112 / 1113` | `1127 / 1128` | `1121 / 1122` |
+| `ZTE_NPU_HOOK_INGRESS_RAW` (`0`) | 原始入向解析前 | `46 / 47` | `46 / 47` | `46 / 47` | `46 / 47` |
+| `ZTE_NPU_HOOK_POST_L3` (`1`) | L3/流表命中后 | `790 / 791` | `784 / 785` | `798 / 799` | `792 / 793` |
+| `ZTE_NPU_HOOK_PRE_EGRESS` (`2`) | 出向封装后、送往硬件口前（如 `woe133_tx_meta` / `woe132_tx_meta`） | `1128 / 1129` | `1122 / 1123` | `1137 / 1138` | `1131 / 1132` |
 
 3. **`SPA_PROG`（端口入口直驱微码，如 `woe133_rx_ingress` / `woe132_rx_ingress`）**：
    - 用于需要接管特定无线入口端口的 Pass 1 → Pass 2 流水线：
@@ -192,7 +192,7 @@ flowchart LR
     E --> F["6. 原子切换 JMP / SPA<br/>返回 handle"]
 ```
 
-1. **离线设计与登记**：编写外挂微码前，先确认所需槽数与目标芯片（`ZX279133` / `ZX279132`），并在 `Kbuild` / 文档中明确说明模块名、Hook 锚点与寄存器/Metadata 读写范围（禁污染核心 `Meta40`/`Meta52`/`Meta56` 约定字段）；若引入永久性或公共微码变更，同步登记至工作区微码台账并跑通汇编与槽位校验脚本。
+1. **离线设计与登记**：编写外挂微码前，先在 **[`nnp-ext-hooks-slot-ledger.md`](nnp-ext-hooks-slot-ledger.md)（外挂指令槽使用总表与申请表）** 查重并填写标准申请表，明确所需槽数、目标芯片（`ZX279133` / `ZX279132`）、模块名、Hook 锚点与寄存器/Metadata 读写范围（禁污染核心 `Meta40`/`Meta52`/`Meta56` 约定字段），并在 PR 中同步提交台账更新。
 2. **常规 Hook 动态申领**：调用 `zte_npu_ext_hook_register(hook_id, name, words, slot_count, &handle)`：
    - 核心自动执行：① 全量指令合法性校验 → ② 从 `[4096..8176)` 位图申请 4 槽对齐块 → ③ 预检锚点当前跳转链 → ④ 先写高地址指令槽并逐字回读校验 → ⑤ 经 `-ESTALE` 原子一致性检查后改写锚点 `JMP` 接入流水线。
 3. **`SPA_PROG` 入口程序申领**：填充 `struct zte_npu_ext_spa_prog_desc`（指定 `pass1_ports_mask` ⊆ `49..54` 与 `pass2_ports_mask` ⊆ `16..47`）并调用 `zte_npu_ext_spa_prog_register(&desc, &handle)`：
@@ -228,6 +228,6 @@ flowchart LR
 | `/sys/kernel/debug/nnp/status` | 芯片型号、`nnp.bin` 状态、12 个特性位开关与端口启用状态、收发包计数 |
 | `/sys/kernel/debug/nnp/tables` | 全部已绑定 `SDT` 表的存储介质、Key/Row 规格、容量与活跃条目数、`SDT 0` 端口配置 |
 | `/sys/kernel/debug/nnp/ext_hooks` | 动态指令池剩余槽数（`free_slots/4080`）、已挂载 Hook 句柄/PC 区间与 `SPA_PROG` 掩码 |
-| `/sys/kernel/debug/nnp/ft_stats` | DDR v4 (`262,144`) 与 ZCAM v6 活跃/安装/删除/老化统计、`nh` 与 `ppp_sess` 计数 |
+| `/sys/kernel/debug/nnp/ft_stats` | DDR v4 (`262,144`) 与 ZCAM v6 活跃/安装/删除/老化统计、`SE_STAT 0x1d`（`base_blk=0x9081`, 1024 组）实时包/字节计数、`nh` 与 `ppp_sess` 计数 |
 | `/sys/kernel/debug/nnp/me_stats` | 8 核 ME 忙闲掩码（`me_not_idle_mask`）、SOP/EOP 守恒、BMU 空闲缓冲与 IDM 队列统计 |
 | `/sys/kernel/debug/nnp/woe` | Wi-Fi 硬件加速状态、`rx_raw_ports`、`FREE_RING` 回收计数与 `idm_bp` 背压状态 |

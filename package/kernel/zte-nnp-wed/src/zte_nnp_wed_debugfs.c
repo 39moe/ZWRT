@@ -115,7 +115,7 @@ static int zte_wed_status_show(struct seq_file *m, void *v)
 					  0xfffU;
 			}
 			seq_printf(m,
-				   "band%u: attached=%u started=%u ring=%u vport=%u bar0=0x%08x tok=[%u..%u](%u) free=%u inflight=%u quar=%u tkpla=%llu txfree=%llu early_def=%llu early_res=%llu dup_drop=%llu bad_drop=%llu cpu_dmad=%llu didx_fwd=%llu rx_recycled=%llu rx_refilled=%llu tx_irq=%llu rx_irq=%llu punt_ok=%llu punt_drop=%llu tx_dmad_rd=%u woe_txd_rd=%u tx_wait=%u bad_didx=%u cpu_prod=%u cpu_done=%u cpu_peak=%u cpu_full=%u cpu_kick=%u tx_heal=%u rx_heal=%u tx_batch=%llu dup_tok=%u/%u rx_napi=%llu ddone_wait=%llu ddone_max_us=%u rx_pend=%u\n",
+				   "band%u: attached=%u started=%u ring=%u vport=%u bar0=0x%08x tok=[%u..%u](%u) free=%u inflight=%u quar=%u tkpla=%llu txfree=%llu early_def=%llu early_res=%llu dup_drop=%llu bad_drop=%llu cpu_dmad=%llu didx_fwd=%llu rx_recycled=%llu rx_refilled=%llu",
 				   b, bc->attached ? 1U : 0U, bc->started ? 1U : 0U,
 				   bc->hw_ring_idx, bc->hw_vport,
 				   bc->pcie_bar0_bus_base, bc->token_start,
@@ -123,9 +123,14 @@ static int zte_wed_status_show(struct seq_file *m, void *v)
 				   (u32)(bc->token_start + bc->token_count - 1U) : 0U,
 				   bc->token_count, tf, ti, tq,
 				   tkp, txf, edef, eres, dup, bad, cdm,
-				   bc->rx_didx_fwd, rxr, rxf,
+				   bc->rx_didx_fwd, rxr, rxf);
+			seq_printf(m,
+				   " tx_irq=%llu rx_irq=%llu punt_ok=%llu punt_drop=%llu punt_r=12:%llu,13:%llu,14:%llu,17:%llu,1a:%llu,oth:%llu tx_dmad_rd=%u woe_txd_rd=%u tx_wait=%u bad_didx=%u cpu_prod=%u cpu_done=%u cpu_peak=%u cpu_full=%u cpu_kick=%u tx_heal=%u rx_heal=%u tx_batch=%llu dup_tok=%u/%u rx_napi=%llu ddone_wait=%llu ddone_max_us=%u rx_pend=%u\n",
 				   bc->tx_irq_cnt, bc->rx_irq_cnt,
 				   bc->rx_punt_ok, bc->rx_punt_drop,
+				   bc->rx_punt_reason[0], bc->rx_punt_reason[1],
+				   bc->rx_punt_reason[2], bc->rx_punt_reason[3],
+				   bc->rx_punt_reason[4], bc->rx_punt_reason[5],
 				   tx_drd, woe_trd,
 				   bc->tx_space_wait, bc->tx_bad_didx,
 				   bc->cpu_dmad_prod, cpu_dn,
@@ -152,7 +157,7 @@ static int zte_wed_status_show(struct seq_file *m, void *v)
 				 bc->rx_ring_depth) : 0U;
 
 			seq_printf(m,
-				   "band%u_hw: ctrl=0x%x tx_desc=0x%08x rx_desc=0x%08x tx_wr=0x%08x tx_rd=0x%08x rx_wr=0x%08x cpu=%u/%u/%u txdmad=%u/%u txd=%u/%u rx=%u/%u/%u rx_bl=%u/%u buf=%u/%u tok=%u/%u tx_sta=0x%x\n",
+				   "band%u_hw: ctrl=0x%x tx_desc=0x%08x rx_desc=0x%08x tx_wr=0x%08x tx_rd=0x%08x rx_wr=0x%08x cpu=%u/%u/%u txdmad=%u/%u",
 				   b,
 				   readl(w->regs + cb + ZX132_WOE_CTRL),
 				   bc->wfdma_tx_desc_pa,
@@ -164,7 +169,9 @@ static int zte_wed_status_show(struct seq_file *m, void *v)
 				   readl(w->regs + cb + ZX132_WOE_CPU_DMAD_RD),
 				   readl(w->regs + cb + ZX132_WOE_CPU_DMAD_RD_UPD),
 				   readl(w->regs + cb + ZX132_WOE_TX_DMAD_WR),
-				   readl(w->regs + cb + ZX132_WOE_TX_DMAD_RD),
+				   readl(w->regs + cb + ZX132_WOE_TX_DMAD_RD));
+			seq_printf(m,
+				   " txd=%u/%u rx=%u/%u/%u rx_bl=%u/%u buf=%u/%u tok=%u/%u tx_sta=0x%x\n",
 				   readl(w->regs + cb + ZX132_WOE_TX_TXD_RING_WR),
 				   readl(w->regs + cb + ZX132_WOE_TX_TXD_RING_RD),
 				   rx_wr, rx_rd,

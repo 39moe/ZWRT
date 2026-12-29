@@ -120,6 +120,8 @@ define Device/zte_g7615
   DEVICE_PACKAGES += \
 	kmod-mt7915e \
 	kmod-mt7916-firmware \
+	kmod-zte-nnp-wed \
+	zte-nnp-wed-diag \
 	wpad-openssl \
 	zte-wlan-caldata \
 	$(ZTE_WIFI_MESH_PACKAGES)
@@ -131,4 +133,15 @@ define Device/zte_g7615
   SUPPORTED_DEVICES += zte,g7615 zte,g7615-cu zte,g7615-ct
 endef
 TARGET_DEVICES += zte_g7615
+
+define Device/zte_g7615-nowifi
+  $(Device/zte-zx279132-onu-syzygy)
+  BOARD_NAME := zte_g7615
+  DEVICE_VENDOR := ZTE
+  DEVICE_MODEL := ZXHN G7615
+  DEVICE_VARIANT := NoWiFi
+  DEVICE_DTS := zx279132-zte-g7615-nowifi
+  SUPPORTED_DEVICES += zte,g7615 zte,g7615-cu zte,g7615-ct
+endef
+TARGET_DEVICES += zte_g7615-nowifi
 endif

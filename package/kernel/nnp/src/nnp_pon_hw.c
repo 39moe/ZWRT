@@ -1584,6 +1584,7 @@ static void nnp_pon_poll_xgmac_locked(struct nnp_pon_ctx *pon)
 		nnp_pon_set_tx_power(pon, true);
 		nnp_pon_hw_set_upstream(pon, true);
 		nnp_pon_hw_set_sn_alloc_en(pon, true);
+		nnp_pon_sync_carrier(pon);
 		nnp_pon_uapi_notify_state(pon);
 	} else if (pon->ploam_fsm.onu_state == 3U && !pon->disabled &&
 		   !pon->emergency_stop) {
@@ -2410,7 +2411,7 @@ static irqreturn_t nnp_pon_irq_handler(int irq, void *data)
 	writel(active, pon->pon_base + NNP_PON_TOP_INT_STATUS);
 	spin_unlock_irqrestore(&pon->lock, flags);
 	if (!READ_ONCE(pon->stopping))
-		mod_delayed_work(system_wq, &pon->poll_work, 0);
+		mod_delayed_work(system_percpu_wq, &pon->poll_work, 0);
 	return IRQ_HANDLED;
 }
 

@@ -75,7 +75,7 @@ struct zte_pon_info {
 	__u32 ugem_omcc_tx_pkts;
 	__u32 serdes_pll_reg;
 	__u32 serdes_rx_reg;
-	__u8  active_tx_path;   /* 0=probing, 1=idm_native, 2=lp_oem */
+	__u8  active_tx_path;   /* 0=probing, 1=idm_native, 2=lp_gem, 3=lp_flag */
 	__u8  omci_tx_mode;
 	__u8  omci_ik_mode;
 	__u8  bosa_opsd;        /* 0=off, 1=on, 0xff=unwired/na */

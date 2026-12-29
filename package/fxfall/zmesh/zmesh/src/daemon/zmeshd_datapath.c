@@ -424,7 +424,9 @@ static void invoke_npu_roam_flush(struct zmeshd_datapath *dp,
 
 #ifdef __linux__
 	if (dp->npu_fd < 0 && !dp->npu_probed_absent) {
-		dp->npu_fd = open(ZMESH_NPU_DEV_PATH, O_RDWR | O_CLOEXEC);
+		dp->npu_fd = open("/dev/nnp", O_RDWR | O_CLOEXEC);
+		if (dp->npu_fd < 0)
+			dp->npu_fd = open(ZMESH_NPU_DEV_PATH, O_RDWR | O_CLOEXEC);
 		if (dp->npu_fd < 0 && (errno == ENOENT || errno == ENODEV || errno == ENXIO))
 			dp->npu_probed_absent = true;
 	}

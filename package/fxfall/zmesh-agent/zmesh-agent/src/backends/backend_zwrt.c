@@ -2685,7 +2685,9 @@ static void zwrt_flush_npu_roam(const uint8_t sta_mac[6])
 		uint32_t flushed_fdb;
 		uint32_t flushed_flows;
 	} req;
-	int fd = open("/dev/zx279133-ctl", O_RDWR | O_CLOEXEC);
+	int fd = open("/dev/nnp", O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		fd = open("/dev/zx279133-ctl", O_RDWR | O_CLOEXEC);
 	if (fd >= 0) {
 		memset(&req, 0, sizeof(req));
 		memcpy(req.sta_mac, sta_mac, 6U);

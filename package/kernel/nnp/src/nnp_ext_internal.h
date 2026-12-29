@@ -50,10 +50,29 @@ bool nnp_wifi_resolve_netdev_vport(const struct nnp_kmod_priv *vpriv,
 				   bool *out_rx_offload_en);
 int nnp_wifi_ft_setup_tc(struct nnp_kmod_priv *vpriv,
 			 struct net_device *dev, u32 tc_type, void *type_data);
-bool nnp_wifi_flow_consume_deferred(unsigned long cookie, int *out_err);
+void nnp_wifi_notify_bridge_event(int primary_br_ifindex);
+void nnp_kmod_sync_l2_bridge_ports_locked(struct nnp_kmod_priv *vpriv);
+void nnp_l2_fdb_evict_mac_locked(struct nnp_kmod_priv *vpriv,
+				 const u8 *dmac, u16 vid12);
+void nnp_wifi_sync_l2_bridge_vports_locked(struct nnp_kmod_priv *vpriv,
+					   int primary_br_ifindex);
 void nnp_flow_offload_flush_wifi_peer_locked(struct nnp_kmod_priv *vpriv,
 					     u16 wcid12, const u8 sta_mac[6],
 					     const u8 mld_mac[6], bool is_mlo);
+u32 nnp_flow_offload_demote_wifi_peer_locked(struct nnp_kmod_priv *vpriv,
+					     u16 wcid12, const u8 sta_mac[6],
+					     const u8 mld_mac[6], bool is_mlo);
+void nnp_flow_offload_count_wifi_flows_locked(const struct nnp_kmod_priv *vpriv,
+					      u32 *out_ul, u32 *out_dl);
+int nnp_wifi_check_flow_gate(const struct nnp_kmod_priv *vpriv,
+			     const u8 *sta_mac, bool is_egress,
+			     u8 fallback_band, u16 req_vid12,
+			     u8 l4_proto, u16 sport, u16 dport,
+			     u8 *out_pri_vport6, u16 *out_pri_wcid12,
+			     u8 *out_pri_bss6, u8 *out_ba_mask8,
+			     u32 *out_mlo_ext32);
+u16 nnp_wifi_lookup_wcid_by_mac(const struct nnp_kmod_priv *vpriv,
+				const u8 sta_mac[6]);
 int nnp_wifi_lookup_peer_mlo_ext(const struct nnp_kmod_priv *vpriv,
 				 const u8 dmac[6], u16 fallback_wcid12,
 				 u8 fallback_band, u8 fallback_bss,

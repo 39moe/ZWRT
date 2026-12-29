@@ -475,6 +475,12 @@ struct zte_npu_mesh_roam_req {
  * ========================================================================= */
 #define NNP_HOOK_COUNT		3U
 
+/* `nnp_info.reserved` binary-compatible 16-bit DDR tier/paging telemetry */
+#define NNP_INFO_RSVD_DDR_TIER_MASK	0x0003U
+#define NNP_INFO_RSVD_DDR_CHUNKS_SHIFT	2U
+#define NNP_INFO_RSVD_DDR_CHUNKS_MASK	0x007fU
+#define NNP_INFO_RSVD_DDR_EN		(1U << 15)
+
 struct nnp_info {
 	__u32 version;
 	__u16 abi_major;
@@ -550,6 +556,73 @@ struct nnp_ext_hook_req {
 	_IOR(NNP_IOC_MAGIC, 0x0d, struct zte_npu_qos_telemetry)
 #define NNP_IOC_GET_INFO \
 	_IOR(NNP_IOC_MAGIC, 0x0e, struct nnp_info)
+
+/* Binary UAPI 0x0e (_IOWR 216B, distinct ioctl code 0xc0d84e0eU from _IOR GET_INFO) */
+#define ZTE_NPU_TUN_V2_OP_APPLY_FULL	1U
+#define ZTE_NPU_TUN_V2_OP_UPDATE_PORTS	2U
+#define ZTE_NPU_TUN_V2_OP_DIRECT_BATCH	3U
+#define ZTE_NPU_TUN_V2_OP_DIRECT_FLUSH	4U
+#define ZTE_NPU_TUN_V2_OP_GET_STATS	5U
+#define ZTE_NPU_TUN_V2_OP_DISABLE	6U
+
+#define ZTE_NPU_TUN_V2_F_ENABLED	(1U << 0)
+#define ZTE_NPU_TUN_V2_F_ROUTE_FIB	(1U << 1)
+#define ZTE_NPU_TUN_V2_F_PPU_DPORT	(1U << 2)
+#define ZTE_NPU_TUN_V2_F_DL_DIRECT	(1U << 3)
+
+#define ZTE_NPU_TUN_V2_S_ACTIVE		(1U << 0)
+#define ZTE_NPU_TUN_V2_S_PPU_TUN_ARMED	(1U << 1)
+#define ZTE_NPU_TUN_V2_S_PPU_DPORT_ARMED (1U << 2)
+#define ZTE_NPU_TUN_V2_S_DL_DIRECT_READY (1U << 3)
+#define ZTE_NPU_TUN_V2_S_IS_ZX279132	(1U << 4)
+#define ZTE_NPU_TUN_V2_PORT_BYTES	(4096U * 4U)
+
+struct zte_npu_direct_ip_item {
+	__u8  family;
+	__u8  is_del;
+	__u16 ttl_sec;
+	__u8  addr[16];
+};
+
+struct zte_npu_tun_v2_req {
+	__u32 version;
+	__u32 op;
+	__u32 flags;
+	__u32 route_fwmark;
+	char  tun_name[16];
+	char  lan_name[16];
+	__u32 fakeip4_net;
+	__u8  fakeip4_plen;
+	__u8  fakeip6_plen;
+	__u16 lan_mac_count;
+	__u64 fakeip6_hi;
+	__u64 fakeip6_lo;
+	__u32 bypass_v4_count;
+	__u32 bypass_v6_count;
+	__u32 lan_acl_v4_count;
+	__u32 lan_acl_v6_count;
+	__u32 direct_batch_count;
+	__u32 port_bitmap_bytes;
+	__u64 bypass_v4_ptr;
+	__u64 bypass_v6_ptr;
+	__u64 lan_acl_v4_ptr;
+	__u64 lan_acl_v6_ptr;
+	__u64 lan_macs_ptr;
+	__u64 port_bitmap_ptr;
+	__u64 direct_batch_ptr;
+	__u32 status_flags;
+	__u32 direct_ht_entries;
+	__u64 rx_fakeip_hits;
+	__u64 rx_route_hits;
+	__u64 rx_dport_bypasses;
+	__u64 rx_cn_acl_bypasses;
+	__u64 rx_direct_ht_hits;
+	__u64 tx_dl_direct_pkts;
+	__u64 tx_dl_sqm_punts;
+};
+
+#define NNP_IOC_TUN_CFG_V2 \
+	_IOWR(NNP_IOC_MAGIC, 0x0e, struct zte_npu_tun_v2_req)
 #define NNP_IOC_EXT_HOOK_OP \
 	_IOWR(NNP_IOC_MAGIC, 0x0f, struct nnp_ext_hook_req)
 
