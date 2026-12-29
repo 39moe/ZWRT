@@ -1,0 +1,41 @@
+#!/bin/sh
+# Hide internal companion conduit netdevs (e.g. eth0 / mini-olt) in LuCI on
+# ZX279133 boards where XMAC0 hosts ZX279201 companion sub-interfaces
+# (lan1 / fttr0 / mini-olt) so users cannot accidentally bridge or bind them.
+
+[ -x /sbin/uci ] && [ -r /etc/config/luci ] || exit 0
+
+NPPT_DT="/proc/device-tree/soc/ethernet@19000000"
+[ -d "$NPPT_DT" ] || exit 0
+
+has_companion=0
+for prop in zte,companion-lan zte,companion-fttr zte,companion-miniolt; do
+	[ -e "$NPPT_DT/$prop" ] && has_companion=1
+done
+[ "$has_companion" -eq 1 ] || exit 0
+
+parent="eth0"
+if [ -r "$NPPT_DT/label" ]; then
+	lbl="$(tr -d '\0\r\n' < "$NPPT_DT/label" 2>/dev/null)"
+	[ -n "$lbl" ] && parent="$lbl"
+fi
+
+changed=0
+add_ignore_pattern() {
+	local pat="$1"
+	local list=""
+
+	list="$(uci -q get luci.main.iface_patterns_ignore 2>/dev/null)"
+	case " $list " in
+	*" $pat "*) return 0 ;;
+	esac
+	uci -q add_list "luci.main.iface_patterns_ignore=$pat" && changed=1
+}
+
+add_ignore_pattern "^${parent}\$"
+if [ -e "$NPPT_DT/zte,companion-miniolt" ]; then
+	add_ignore_pattern "^mini-olt\$"
+fi
+
+[ "$changed" -eq 1 ] && uci -q commit luci
+exit 0
