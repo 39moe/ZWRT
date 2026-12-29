@@ -5,9 +5,10 @@ on:
       upstream_branch:
         description: '上游分支'
         required: true
-        default: 'next'
+        default: 'nnp'
         type: choice
         options:
+          - 'nnp'
           - 'next'
           - 'master'
       device:
@@ -59,7 +60,7 @@ concurrency:
 env:
   TZ: Asia/Shanghai
   UPSTREAM_REPO: https://github.com/fxfall/ZWRT.git
-  UPSTREAM_BRANCH: ${{ github.event.inputs.upstream_branch || 'next' }}
+  UPSTREAM_BRANCH: ${{ github.event.inputs.upstream_branch || 'nnp' }}
   DEVICE: ${{ github.event.inputs.device || 'zte_g7615av5' }}
   WITH_INITRAMFS: ${{ github.event.inputs.with_initramfs || 'false' }}
   WITH_IPTV: ${{ github.event.inputs.with_iptv || 'true' }}
@@ -208,6 +209,7 @@ jobs:
       - name: Generate .config
         env:
           BUILD_DATE: ${{ steps.date.outputs.date }}
+          INPUT_INITRAMFS: ${{ github.event.inputs.with_initramfs }}
         run: |
           set -e -o pipefail
           cat > .config <<EOF
@@ -217,8 +219,13 @@ jobs:
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
           EOF
-          if [ "${WITH_INITRAMFS}" != "false" ]; then
+
+          # 修复 initramfs 开关：直接判断 workflow_dispatch 的布尔输入
+          if [ "${INPUT_INITRAMFS}" = "true" ] || [ "${WITH_INITRAMFS}" = "true" ]; then
             echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y" >> .config
+            echo "--- 已启用 initramfs.itb 生成 ---"
+          else
+            echo "--- 未启用 initramfs.itb 生成 ---"
           fi
 
           add_pkg() { echo "CONFIG_PACKAGE_$1=y" >> .config; }
