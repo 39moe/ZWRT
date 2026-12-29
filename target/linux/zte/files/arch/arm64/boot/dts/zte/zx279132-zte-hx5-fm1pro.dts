@@ -396,7 +396,28 @@
  * on this board (14c3:7906 Gen1 + 14c3:790a Gen1); pcie2 stays disabled.
  */
 &msi0 { status = "okay"; };
-&pcie0 { status = "okay"; };
+&pcie0 {
+	status = "okay";
+
+	pcie@0,0 {
+		device_type = "pci";
+		reg = <0x0000 0 0 0 0>;
+		#address-cells = <3>;
+		#size-cells = <2>;
+		ranges;
+
+		wifi@0,0 {
+			compatible = "mediatek,mt76";
+			reg = <0x0000 0 0 0 0>;
+			/*
+			 * MT7916 primary endpoint (0000:01:00.0, 14c3:7906);
+			 * staged in preinit by 86_zte_wlan_caldata from JFFS2
+			 * "wlan" partition. Falls back to eFuse/default if missing.
+			 */
+			mediatek,eeprom-file = "mediatek/mt7916_eeprom.bin";
+		};
+	};
+};
 &msi1 { status = "okay"; };
 &pcie1 { status = "okay"; };
 
