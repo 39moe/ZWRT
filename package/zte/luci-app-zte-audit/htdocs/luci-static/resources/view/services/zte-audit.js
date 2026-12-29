@@ -345,7 +345,6 @@ var REPORT_KPI_ICONS = {
 	integrity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>'
 };
 
-var RULE_MAIN_TABS = [];
 
 function fmtTime(ts, withDate) {
 	var n = Number(ts);
@@ -409,10 +408,6 @@ function parseLooseInt(val) {
 	if (!/^-?\d+$/.test(s))
 		return NaN;
 	return parseInt(s, 10);
-}
-
-function sanitizeRuleId(id) {
-	return String(id || '').replace(/[^a-zA-Z0-9_]/g, '');
 }
 
 function protoBadgeClass(proto) {
@@ -748,7 +743,8 @@ function chartSmoothPath(points, closeFrom) {
 			d += ' L' + q1[0].toFixed(1) + ' ' + q1[1].toFixed(1);
 			if (j > 0)
 				d += ' C' + e1x.toFixed(1) + ' ' + e1y.toFixed(1) +
-				     ' ' + e2x.toFixed(1) + ' ' + e2y.toFixed(1);
+				     ' ' + e2x.toFixed(1) + ' ' + e2y.toFixed(1) +
+				     ' ' + q2[0].toFixed(1) + ' ' + q2[1].toFixed(1);
 		}
 		d += ' Z';
 	}
@@ -914,8 +910,6 @@ function trendBucketTip(s, idx) {
 function attachChartInteractions(chartEl, s) {
 	if (!chartEl || !s || !(s.buckets || []).length)
 		return;
-	var svg = chartEl.querySelector('svg');
-	var line = chartEl.querySelector('.zaudit-hover-line');
 	var catchEl = chartEl.querySelector('.zaudit-hover-catch');
 	var tip = chartEl.querySelector('.zaudit-tooltip');
 	var buckets = s.buckets || [];
@@ -927,7 +921,12 @@ function attachChartInteractions(chartEl, s) {
 	}
 	if (!catchEl)
 		return;
-	catchEl.addEventListener('mousemove', function(ev) {
+	if (catchEl.__zacChart) {
+		_nativeRemove.call(catchEl, 'mousemove', catchEl.__zacChart.move);
+		_nativeRemove.call(catchEl, 'mouseleave', catchEl.__zacChart.leave);
+	}
+	var onMove = function(ev) {
+		var line = chartEl.querySelector('.zaudit-hover-line');
 		var rect = catchEl.getBoundingClientRect();
 		var rel = (ev.clientX - rect.left) / Math.max(1, rect.width);
 		var idx = Math.max(0, Math.min(buckets.length - 1,
@@ -935,13 +934,14 @@ function attachChartInteractions(chartEl, s) {
 
 		tip.innerHTML = trendBucketTip(s, idx);
 		tip.classList.add('is-visible');
+		var chartRect = chartEl.getBoundingClientRect();
 		var tw = tip.offsetWidth, th = tip.offsetHeight;
-		var left = ev.clientX - chartEl.getBoundingClientRect().left + 12;
+		var left = ev.clientX - chartRect.left + 12;
 		if (left + tw > chartEl.clientWidth - 4)
-			left = Math.max(4, ev.clientX - chartEl.getBoundingClientRect().left - tw - 12);
+			left = Math.max(4, ev.clientX - chartRect.left - tw - 12);
 		tip.style.left = left + 'px';
-		tip.style.top = Math.max(4, ev.clientY - chartEl.getBoundingClientRect().top - th - 8) + 'px';
-		if (line && svg) {
+		tip.style.top = Math.max(4, ev.clientY - chartRect.top - th - 8) + 'px';
+		if (line) {
 			var L = 46, R = 652, slot = (R - L) / buckets.length;
 			var x = L + idx * slot + slot / 2;
 
@@ -949,12 +949,18 @@ function attachChartInteractions(chartEl, s) {
 			line.setAttribute('x2', x.toFixed(1));
 			line.classList.add('is-visible');
 		}
-	});
-	catchEl.addEventListener('mouseleave', function() {
+	};
+	var onLeave = function() {
 		tip.classList.remove('is-visible');
+		var line = chartEl.querySelector('.zaudit-hover-line');
+
 		if (line)
 			line.classList.remove('is-visible');
-	});
+	};
+
+	catchEl.__zacChart = { move: onMove, leave: onLeave };
+	_nativeAdd.call(catchEl, 'mousemove', onMove);
+	_nativeAdd.call(catchEl, 'mouseleave', onLeave);
 }
 
 function buildDonutSvg(s) {
@@ -1024,42 +1030,65 @@ function attachDonutInteractions(wrap, s, legendRows) {
 	if (!wrap || !s)
 		return;
 	var segs = wrap.querySelectorAll('.zaudit-donut-seg');
-	var centerVal = wrap.querySelector('.zaudit-donut-center-val');
-	var centerSub = wrap.querySelector('.zaudit-donut-center-sub');
-	var total = 0;
 	var series = [
 		{ key: 'dns_hits', label: 'DNS' }, { key: 'http_hits', label: 'HTTP' },
 		{ key: 'tls_hits', label: 'TLS' }, { key: 'quic_hits', label: 'QUIC' },
 		{ key: 'l4_hits', label: 'L4' }
 	];
+	var total = 0;
 
 	series.forEach(function(v) { total += Number(s[v.key] || 0); });
+
+	function legendRowsLive() {
+		var card = wrap.closest ? wrap.closest('.zac-card') : null;
+
+		if (!card)
+			return legendRows || [];
+		var live = card.querySelectorAll('.zac-donut-legend .zac-legend-row');
+
+		return live.length ? Array.prototype.slice.call(live) : (legendRows || []);
+	}
+
 	segs.forEach(function(seg) {
 		var idx = Number(seg.getAttribute('data-donut-idx'));
 		var v = series[idx];
 		var val = Number(s[v.key] || 0);
 
-		seg.addEventListener('mouseenter', function() {
+		if (seg.__zacDonut) {
+			_nativeRemove.call(seg, 'mouseenter', seg.__zacDonut.enter);
+			_nativeRemove.call(seg, 'mouseleave', seg.__zacDonut.leave);
+		}
+		var onEnter = function() {
+			var centerVal = wrap.querySelector('.zaudit-donut-center-val');
+			var centerSub = wrap.querySelector('.zaudit-donut-center-sub');
+
 			seg.classList.add('is-hover');
 			if (centerVal)
 				centerVal.textContent = fmtCompact(val);
 			if (centerSub)
 				centerSub.textContent = v.label + ' ' +
 					(total > 0 ? (val * 100 / total).toFixed(1) + '%' : '');
-			(legendRows || []).forEach(function(r, i) {
+			legendRowsLive().forEach(function(r, i) {
 				r.classList.toggle('is-active', i === idx);
 			});
-		});
-		seg.addEventListener('mouseleave', function() {
+		};
+		var onLeave = function() {
+			var centerVal = wrap.querySelector('.zaudit-donut-center-val');
+			var centerSub = wrap.querySelector('.zaudit-donut-center-sub');
+
 			seg.classList.remove('is-hover');
 			if (centerVal)
 				centerVal.textContent = fmtCompact(total);
 			if (centerSub)
 				centerSub.textContent = '';
-			(legendRows || []).forEach(function(r) {
+			legendRowsLive().forEach(function(r) {
 				r.classList.remove('is-active');
 			});
-		});
+		};
+
+		seg.__zacDonut = { enter: onEnter, leave: onLeave };
+		_nativeAdd.call(seg, 'mouseenter', onEnter);
+		_nativeAdd.call(seg, 'mouseleave', onLeave);
 	});
 }
 
@@ -1681,11 +1710,14 @@ function captureUiState(rootEl) {
 			});
 		}
 	}
+	var scroller = document.querySelector('.main-right');
 	return {
 		path: path,
 		tag: active && active.tagName ? active.tagName : '',
 		id: active && active.id ? active.id : '',
 		scrolls: scrolls,
+		scrollerTop: scroller ? scroller.scrollTop : 0,
+		scrollerLeft: scroller ? scroller.scrollLeft : 0,
 		winX: window.scrollX || 0,
 		winY: window.scrollY || 0
 	};
@@ -1697,6 +1729,11 @@ function restoreUiState(rootEl, state) {
 	try {
 		window.scrollTo(state.winX || 0, state.winY || 0);
 	} catch (e) { /* non-scrollable viewport */ }
+	var scroller = document.querySelector('.main-right');
+	if (scroller) {
+		scroller.scrollTop = state.scrollerTop || 0;
+		scroller.scrollLeft = state.scrollerLeft || 0;
+	}
 	var nodes = rootEl.querySelectorAll('.zac-table-wrap, .zaudit-table-wrap, .zac-nav, .zaudit-tabs, .zac-workspace');
 	for (var i = 0; i < state.scrolls.length; i++) {
 		var sc = state.scrolls[i];
@@ -1751,16 +1788,81 @@ function hasOpenAuditModal() {
 	return false;
 }
 
+function syncScrollFade(el) {
+	if (!el || !el.classList)
+		return;
+	var can = el.scrollWidth > el.clientWidth + 2;
+	el.classList.toggle('has-fade-left', can && el.scrollLeft > 2);
+	el.classList.toggle('has-fade-right', can && el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+}
+
+function syncAllScrollFades(root) {
+	if (!root)
+		return;
+	root.querySelectorAll('.zaudit-tabs, .zaudit-dim-chips').forEach(syncScrollFade);
+}
+
 function bindGlobalAuditHandlers() {
 	if (globalHandlersBound)
 		return;
 	globalHandlersBound = true;
+	document.addEventListener('scroll', function(ev) {
+		var t = ev.target;
+		if (t && t.classList && (t.classList.contains('zaudit-tabs') || t.classList.contains('zaudit-dim-chips')))
+			syncScrollFade(t);
+	}, true);
 	document.addEventListener('visibilitychange', function() {
 		if (document.hidden)
 			return;
 		var v = activeAuditView;
 		if (v && v.rootEl && document.body.contains(v.rootEl))
 			v.onVisibilityResume();
+	});
+	window.addEventListener('beforeunload', function(ev) {
+		var v = activeAuditView;
+		if (v && v.isDraftDirty && v.isDraftDirty()) {
+			ev.preventDefault();
+			ev.returnValue = '';
+			return '';
+		}
+	});
+	document.addEventListener('click', function(ev) {
+		var v = activeAuditView;
+		var openMenus = document.querySelectorAll('.zaudit-menu-wrap.is-open');
+		for (var mi = 0; mi < openMenus.length; mi++) {
+			var w = openMenus[mi];
+			if (ev.target && ev.target.closest && ev.target.closest('.zaudit-menu-wrap') === w)
+				continue;
+			w.classList.remove('is-open');
+			var mb = w.querySelector('[aria-haspopup]');
+			if (mb)
+				mb.setAttribute('aria-expanded', 'false');
+		}
+		if (!v || !v.rootEl || !document.body.contains(v.rootEl))
+			return;
+		if (v._navOpen && ev.target && ev.target.closest && ev.target.closest('header')) {
+			ev.preventDefault();
+			ev.stopPropagation();
+			v.setNavOpen(false);
+			return;
+		}
+		if (!v._moreOpen)
+			return;
+		if (ev.target && ev.target.closest && ev.target.closest('.zac-more'))
+			return;
+		v.setMoreOpen(false);
+	}, true);
+	window.addEventListener('resize', function() {
+		var v = activeAuditView;
+		if (!v)
+			return;
+		v._headerOffset = null;
+		if (v._navOpen && window.innerWidth >= 960)
+			v.setNavOpen(false);
+		if (v.rootEl && document.body.contains(v.rootEl)) {
+			v.syncConsoleMetrics();
+			syncAllScrollFades(v.rootEl);
+		}
 	});
 	document.addEventListener('keydown', function(ev) {
 		if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey)
@@ -1771,10 +1873,43 @@ function bindGlobalAuditHandlers() {
 		var t = ev.target;
 		var tag = t && t.tagName ? t.tagName : '';
 		var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (t && t.isContentEditable);
+		if (ev.key === 'Escape') {
+			var openMenus = v.rootEl.querySelectorAll('.zaudit-menu-wrap.is-open');
+			if (openMenus.length) {
+				ev.preventDefault();
+				for (var mi = 0; mi < openMenus.length; mi++) {
+					openMenus[mi].classList.remove('is-open');
+					var mb = openMenus[mi].querySelector('[aria-haspopup]');
+					if (mb)
+						mb.setAttribute('aria-expanded', 'false');
+				}
+				return;
+			}
+			if (v._filterOpen && window.matchMedia && window.matchMedia('(max-width: 960px)').matches) {
+				ev.preventDefault();
+				v.setFilterOpen(false);
+				return;
+			}
+			if (v._moreOpen) {
+				ev.preventDefault();
+				v.setMoreOpen(false);
+				return;
+			}
+			if (v._navOpen) {
+				ev.preventDefault();
+				v.setNavOpen(false);
+				return;
+			}
+		}
 		if (ev.key === '/' && !typing) {
 			var q = v.rootEl.querySelector('.zac-filter-input:not(.is-mac)');
 			if (q) {
 				ev.preventDefault();
+				if (q.offsetParent === null) {
+					var tg = v.rootEl.querySelector('.zac-filter-toggle');
+					if (tg)
+						tg.click();
+				}
 				q.focus();
 				if (q.select)
 					q.select();
@@ -1784,15 +1919,148 @@ function bindGlobalAuditHandlers() {
 			ev.preventDefault();
 			if (t.value) {
 				t.value = '';
-				if (t.classList.contains('is-mac'))
+				if (t.classList.contains('is-mac')) {
+					v._draftMac = null;
 					v.applyFilter({ mac: '' });
-				else
+				} else {
+					v._draftQuery = null;
 					v.applyFilter({ q: '' });
+				}
 			} else {
 				t.blur();
 			}
 		}
 	});
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Incremental DOM patching                                            */
+/*                                                                     */
+/* Polling used to rebuild the whole view on every tick, which caused   */
+/* full style/layout passes and dropped focus/scroll state.  We record  */
+/* the event listeners attached while a fresh tree is built and morph   */
+/* the live tree into it: unchanged nodes stay mounted, changed text    */
+/* and attributes are patched in place and handlers are swapped so they */
+/* always close over the newest render.                                 */
+/* ------------------------------------------------------------------ */
+
+var _captureDepth = 0;
+var _nativeAdd = EventTarget.prototype.addEventListener;
+var _nativeRemove = EventTarget.prototype.removeEventListener;
+
+if (!EventTarget.prototype.__zauditPatched) {
+	EventTarget.prototype.addEventListener = function(type, fn, opts) {
+		if (_captureDepth > 0 && fn && this && this.nodeType === 1) {
+			var list = this.__lev || (this.__lev = []);
+
+			list.push([ type, fn, opts ]);
+		}
+		return _nativeAdd.call(this, type, fn, opts);
+	};
+	EventTarget.prototype.__zauditPatched = true;
+}
+
+function buildTree(fn) {
+	_captureDepth++;
+	try {
+		return fn();
+	} finally {
+		_captureDepth--;
+	}
+}
+
+function morphAttrs(oldEl, newEl) {
+	var i, a, n = newEl.attributes;
+
+	for (i = oldEl.attributes.length - 1; i >= 0; i--) {
+		a = oldEl.attributes[i];
+		if (!newEl.hasAttribute(a.name))
+			oldEl.removeAttribute(a.name);
+	}
+	for (i = 0; i < n.length; i++) {
+		a = n[i];
+		if (oldEl.getAttribute(a.name) !== a.value)
+			oldEl.setAttribute(a.name, a.value);
+	}
+}
+
+function morphEvents(oldEl, newEl) {
+	var oldList = oldEl.__lev, newList = newEl.__lev, i, ev;
+
+	if (oldList) {
+		for (i = 0; i < oldList.length; i++) {
+			ev = oldList[i];
+			_nativeRemove.call(oldEl, ev[0], ev[1], ev[2]);
+		}
+	}
+	if (newList) {
+		for (i = 0; i < newList.length; i++) {
+			ev = newList[i];
+			_nativeAdd.call(oldEl, ev[0], ev[1], ev[2]);
+		}
+	}
+	oldEl.__lev = newList;
+}
+
+function morphProps(oldEl, newEl) {
+	var tag = oldEl.tagName;
+
+	if (tag === 'INPUT') {
+		if (oldEl.type === 'checkbox' || oldEl.type === 'radio') {
+			if (oldEl.checked !== newEl.checked)
+				oldEl.checked = newEl.checked;
+		} else if (oldEl.type !== 'file' && oldEl.value !== newEl.value) {
+			oldEl.value = newEl.value;
+		}
+	} else if (tag === 'SELECT') {
+		if (oldEl.value !== newEl.value)
+			oldEl.value = newEl.value;
+	} else if (tag === 'TEXTAREA') {
+		if (oldEl.value !== newEl.value)
+			oldEl.value = newEl.value;
+	}
+}
+
+function morphNode(oldNode, newNode) {
+	if (oldNode.nodeType !== newNode.nodeType)
+		return newNode;
+
+	if (oldNode.nodeType === 3 || oldNode.nodeType === 8) {
+		if (oldNode.nodeValue !== newNode.nodeValue)
+			oldNode.nodeValue = newNode.nodeValue;
+		return oldNode;
+	}
+	if (oldNode.nodeType !== 1)
+		return oldNode;
+
+	if (oldNode.tagName !== newNode.tagName || newNode.hasAttribute('data-morph-replace'))
+		return newNode;
+
+	morphAttrs(oldNode, newNode);
+	morphEvents(oldNode, newNode);
+	morphChildren(oldNode, newNode);
+	morphProps(oldNode, newNode);
+	return oldNode;
+}
+
+function morphChildren(oldParent, newParent) {
+	var i, o, n, r, oc = Array.prototype.slice.call(oldParent.childNodes),
+	    nc = Array.prototype.slice.call(newParent.childNodes), len = Math.max(oc.length, nc.length);
+
+	for (i = 0; i < len; i++) {
+		o = oc[i];
+		n = nc[i];
+		if (!o) {
+			oldParent.appendChild(n);
+		} else if (!n) {
+			oldParent.removeChild(o);
+		} else {
+			r = morphNode(o, n);
+			if (r !== o)
+				oldParent.replaceChild(r, o);
+		}
+	}
 }
 
 return view.extend({
@@ -1844,6 +2112,16 @@ return view.extend({
 	_reportCache: null,
 	_reportPending: {},
 	_barObserver: null,
+	_draftQuery: null,
+	_draftMac: null,
+	_navOpen: false,
+	_moreOpen: false,
+	_renderCtx: null,
+	_reqStart: 0,
+	_cmdbarH: 0,
+	_headerOffset: null,
+	_metricsBar: null,
+	_tabScrollKey: null,
 
 	parseSqmApps: function(raw) {
 		var map = {};
@@ -2023,15 +2301,8 @@ return view.extend({
 			var link = document.createElement('link');
 			link.id = 'zaudit-css';
 			link.rel = 'stylesheet';
-			link.href = L.resource('zte-audit/zte-audit.css') + '?v=1.0.0-r10';
+			link.href = L.resource('zte-audit/zte-audit.css') + '?v=1.0.0-r18';
 			document.head.appendChild(link);
-		}
-		if (!document.getElementById('zaudit-console-css')) {
-			var clink = document.createElement('link');
-			clink.id = 'zaudit-console-css';
-			clink.rel = 'stylesheet';
-			clink.href = L.resource('zte-audit/console.css') + '?v=1.0.0-r3';
-			document.head.appendChild(clink);
 		}
 		return Promise.all([
 			L.resolveDefault(uci.load('zte_audit'), null),
@@ -2051,98 +2322,142 @@ return view.extend({
 
 	fetchLive: function(statusOverride) {
 		var self = this;
-		var statusPromise = statusOverride ? Promise.resolve(statusOverride) :
-			L.resolveDefault(callAuditStatus(), { running: 0, enabled: 0 });
-		return statusPromise.then(L.bind(function(st) {
-			st = st || { running: 0, enabled: 0 };
-			var data = emptyData(st);
-			if (!st.running)
-				return data;
-			if (this.lastData) {
-				data.list = this.lastData.list || data.list;
-				data.clients = this.lastData.clients || data.clients;
-				data.domains = this.lastData.domains || data.domains;
-				data.rules = this.lastData.rules || data.rules;
-				data.logs = this.lastData.logs || data.logs;
-				data.summary = this.lastData.summary || data.summary;
-				data.report = this.lastData.report || data.report;
-				data.reports = this.lastData.reports || data.reports;
-				data.admission = this.lastData.admission || data.admission;
-				data.inventory = this.lastData.inventory || data.inventory;
-				data.alerts = this.lastData.alerts || data.alerts;
-				data.policies = this.lastData.policies || data.policies;
-				data.fleet = this.lastData.fleet || data.fleet;
-			}
-			var need = this.consoleNeeds();
-			var jobs = {};
-			var keys = [];
+		var lastSt = this.lastData && this.lastData.status;
+		var parallel = !!statusOverride || !!(lastSt && lastSt.running);
 
-			var push = function(key, promise) {
-				jobs[key] = promise;
-				keys.push(key);
-			};
-
-			if (need.summary)
-				push('summary', L.resolveDefault(callAuditSummary(this.overviewWindow), null));
-			if (need.rules)
-				push('rules', L.resolveDefault(callAuditRules(), null));
-			if (need.logs)
-				push('logs', L.resolveDefault(callAuditLogs(64,
-					this.logScope === 'all' ? '' : this.logScope), null));
-			if (need.inventory)
-				push('inventory', L.resolveDefault(callAuditInventory(), null));
-			if (need.admission)
-				push('admission', L.resolveDefault(callAuditAdmission(), null));
-			if (need.list)
-				push('list', callAuditList(this.pageSize, (this.page - 1) * this.pageSize,
-					this.filterMac, this.filterProto, this.filterAction, this.filterQuery,
-					self.listSince(), 0, this.filterSort));
-			if (need.clients)
-				push('clients', L.resolveDefault(callAuditClients(), null));
-			if (need.domains)
-				push('domains', L.resolveDefault(callAuditDomains(), null));
-			if (need.alerts)
-				push('alerts', L.resolveDefault(callAuditAlerts(this.alertArchive || 0), null));
-			if (need.policies)
-				push('policies', L.resolveDefault(callAuditAlertPolicies(), null));
-			if (need.fleet)
-				push('fleet', L.resolveDefault(callAuditFleet(), null));
-
-			var extras = [];
-
-			if (need.report) {
-				extras.push(this.fetchReport(this.reportDim, this.reportWindow)
-					.then(function(rep) { data.report = rep; }));
-			}
-			if (need.rankReport) {
-				var dim = this.rankDim;
-
-				extras.push(this.fetchReport(dim, this.overviewWindow)
-					.then(function(rep) {
-						data.reports = data.reports || {};
-						data.reports[dim] = rep;
-					}).catch(function() { /* keep the previous snapshot */ }));
-			}
-
-			return Promise.all(keys.map(function(k) { return jobs[k]; })
-				.concat(extras)).then(function(res) {
-				var m = {};
-
-				keys.forEach(function(k, i) { m[k] = res[i]; });
-				if (m.list) data.list = m.list;
-				if (m.clients) data.clients = m.clients;
-				if (m.domains) data.domains = m.domains;
-				if (m.summary) data.summary = m.summary;
-				if (m.rules) data.rules = m.rules;
-				if (m.logs) data.logs = m.logs;
-				if (m.inventory) data.inventory = m.inventory;
-				if (m.admission) data.admission = m.admission;
-				if (m.alerts) data.alerts = m.alerts;
-				if (m.policies) data.policies = m.policies;
-				if (m.fleet) data.fleet = m.fleet;
-				return data;
+		/* When the engine is known to be running, fire status and the
+		 * module payloads in the same tick so LuCI batches them into a
+		 * single /ubus request (one round-trip per refresh instead of two). */
+		if (!parallel) {
+			return L.resolveDefault(callAuditStatus(), { running: 0, enabled: 0 }).then(function(st) {
+				st = st || { running: 0, enabled: 0 };
+				if (!st.running)
+					return emptyData(st);
+				return self.fetchLive(st);
 			});
-		}, this));
+		}
+
+		var statusPromise = statusOverride ? Promise.resolve(statusOverride) :
+			callAuditStatus().catch(function(err) {
+				var msg = (err && err.message) ? err.message : String(err);
+
+				/* Daemon stopped => ubus object gone; treat as standby, but let
+				 * transport failures surface as a refresh error instead of
+				 * pretending the engine is merely stopped. */
+				if (/-32000|not found|not registered/i.test(msg))
+					return { running: 0, enabled: 0 };
+				throw err;
+			});
+		var need = this.consoleNeeds();
+		var jobs = {};
+		var keys = [];
+		var extras = [];
+		var data = emptyData(lastSt || { running: 0, enabled: 0 });
+
+		if (this.lastData) {
+			data.list = this.lastData.list || data.list;
+			data.clients = this.lastData.clients || data.clients;
+			data.domains = this.lastData.domains || data.domains;
+			data.rules = this.lastData.rules || data.rules;
+			data.logs = this.lastData.logs || data.logs;
+			data.summary = this.lastData.summary || data.summary;
+			data.report = this.lastData.report || data.report;
+			data.reports = this.lastData.reports || data.reports;
+			data.admission = this.lastData.admission || data.admission;
+			data.inventory = this.lastData.inventory || data.inventory;
+			data.alerts = this.lastData.alerts || data.alerts;
+			data.policies = this.lastData.policies || data.policies;
+			data.fleet = this.lastData.fleet || data.fleet;
+		}
+
+		var push = function(key, promise) {
+			jobs[key] = promise;
+			keys.push(key);
+		};
+
+		if (need.summary)
+			push('summary', L.resolveDefault(callAuditSummary(this.overviewWindow), null));
+		if (need.rules)
+			push('rules', L.resolveDefault(callAuditRules(), null));
+		if (need.logs)
+			push('logs', L.resolveDefault(callAuditLogs(64,
+				this.logScope === 'all' ? '' : this.logScope), null));
+		if (need.inventory)
+			push('inventory', L.resolveDefault(callAuditInventory(), null));
+		if (need.admission)
+			push('admission', L.resolveDefault(callAuditAdmission(), null));
+		if (need.list)
+			push('list', callAuditList(this.pageSize, (this.page - 1) * this.pageSize,
+				this.filterMac, this.filterProto, this.filterAction, this.filterQuery,
+				self.listSince(), 0, this.filterSort).then(function(v) {
+					return { ok: true, value: v };
+				}, function(e) {
+					return { ok: false, error: e };
+				}));
+		if (need.clients)
+			push('clients', L.resolveDefault(callAuditClients(), null));
+		if (need.domains)
+			push('domains', L.resolveDefault(callAuditDomains(), null));
+		if (need.alerts)
+			push('alerts', L.resolveDefault(callAuditAlerts(this.alertArchive || 0), null));
+		if (need.policies)
+			push('policies', L.resolveDefault(callAuditAlertPolicies(), null));
+		if (need.fleet)
+			push('fleet', L.resolveDefault(callAuditFleet(), null));
+
+		if (need.report) {
+			extras.push(this.fetchReport(this.reportDim, this.reportWindow)
+				.then(function(rep) { data.report = rep; }));
+		}
+		if (need.rankReport) {
+			var dim = this.rankDim;
+
+			extras.push(this.fetchReport(dim, this.overviewWindow)
+				.then(function(rep) {
+					data.reports = data.reports || {};
+					data.reports[dim] = rep;
+				}).catch(function() { /* keep the previous snapshot */ }));
+		}
+
+		var jobList = keys.map(function(k) { return jobs[k]; });
+
+		return Promise.all([ statusPromise ].concat(jobList, extras)).then(function(res) {
+			var st = res[0] || { running: 0, enabled: 0 };
+
+			if (!st.running)
+				return emptyData(st);
+
+			data.status = st;
+			var m = {};
+
+			keys.forEach(function(k, i) {
+				var v = res[i + 1];
+
+				if (k === 'list') {
+					if (v && v.ok === false) {
+						m._listError = v.error;
+						v = null;
+					} else {
+						v = v ? v.value : null;
+					}
+				}
+				m[k] = v;
+			});
+			if (m._listError)
+				throw m._listError;
+			if (m.list) data.list = m.list;
+			if (m.clients) data.clients = m.clients;
+			if (m.domains) data.domains = m.domains;
+			if (m.summary) data.summary = m.summary;
+			if (m.rules) data.rules = m.rules;
+			if (m.logs) data.logs = m.logs;
+			if (m.inventory) data.inventory = m.inventory;
+			if (m.admission) data.admission = m.admission;
+			if (m.alerts) data.alerts = m.alerts;
+			if (m.policies) data.policies = m.policies;
+			if (m.fleet) data.fleet = m.fleet;
+			return data;
+		});
 	},
 
 	/*
@@ -2161,33 +2476,26 @@ return view.extend({
 			switch (this.activeTab) {
 			case 'clients':
 				need.clients = true;
-				need.list = true;
 				break;
 			case 'domains':
 				need.domains = true;
-				need.list = true;
 				break;
 			case 'report':
 				need.report = true;
-				need.list = true;
 				break;
 			case 'admission':
 				need.admission = true;
-				need.list = true;
 				break;
 			case 'rules':
 				need.rules = true;
 				need.policies = true;
 				need.logs = true;
-				need.list = true;
 				break;
 			case 'settings':
 				need.fleet = true;
 				break;
 			default:
 				need.list = true;
-				need.clients = true;
-				need.domains = true;
 				break;
 			}
 			return need;
@@ -2331,18 +2639,28 @@ return view.extend({
 	},
 
 	setLoadingUi: function(loading) {
-		if (this.rootEl) {
-			this.rootEl.classList.toggle('is-loading', !!loading);
+		loading = !!loading;
+		if (!this.rootEl)
+			return;
+		if (this.rootEl.getAttribute('aria-busy') !== (loading ? 'true' : 'false'))
 			this.rootEl.setAttribute('aria-busy', loading ? 'true' : 'false');
-		}
-		var btn = this.rootEl && this.rootEl.querySelector('[data-role="refresh-btn"]');
+		var bar = this.rootEl.querySelector('[data-role="loading-bar"]');
+
+		if (bar && bar.hidden !== !loading)
+			bar.hidden = !loading;
+		var btn = this.rootEl.querySelector('[data-role="refresh-btn"]');
+
 		if (!btn)
 			return;
-		btn.disabled = !!loading;
-		btn.setAttribute('aria-busy', loading ? 'true' : 'false');
+		if (btn.disabled !== loading)
+			btn.disabled = loading;
+		if (btn.getAttribute('aria-busy') !== (loading ? 'true' : 'false'))
+			btn.setAttribute('aria-busy', loading ? 'true' : 'false');
 		var lbl = btn.querySelector('[data-role="btn-label"]');
-		if (lbl)
-			lbl.textContent = loading ? '刷新中…' : '刷新';
+		var text = loading ? '刷新中…' : '刷新';
+
+		if (lbl && lbl.textContent !== text)
+			lbl.textContent = text;
 	},
 
 	updateClock: function() {
@@ -2352,11 +2670,17 @@ return view.extend({
 		if (!el)
 			return;
 		var now = Math.floor(Date.now() / 1000);
-		el.textContent = fmtClock(now, true);
+		var text = fmtClock(now, true);
+		if (el.textContent !== text)
+			el.textContent = text;
+		var iso = new Date(now * 1000).toISOString();
+		if (el.getAttribute('datetime') !== iso)
+			el.setAttribute('datetime', iso);
 		var last = this.lastUpdated ? fmtTime(Math.floor(this.lastUpdated / 1000)) : '-';
-		el.setAttribute('datetime', new Date(now * 1000).toISOString());
-		el.setAttribute('title', '当前时间 · 上次刷新 ' + last +
-			(this.autoRefresh ? ' · 每 5 秒自动刷新' : ' · 自动刷新已暂停'));
+		var title = '当前时间 · 上次刷新 ' + last +
+			(this.autoRefresh ? ' · 每 5 秒自动刷新' : ' · 自动刷新已暂停');
+		if (el.getAttribute('title') !== title)
+			el.setAttribute('title', title);
 	},
 
 	startClock: function() {
@@ -2461,9 +2785,11 @@ return view.extend({
 	setAutoRefresh: function(enabled) {
 		this.autoRefresh = !!enabled;
 		writePref(PREF_AUTO_REFRESH, this.autoRefresh ? '1' : '0');
+		if (this.rootEl)
+			this.refreshDomOnly();
 		this.updateClock();
 		if (this.autoRefresh)
-			this.refreshView(true);
+			this.refreshView(true, true);
 	},
 
 	onVisibilityResume: function() {
@@ -2476,7 +2802,7 @@ return view.extend({
 		var ae = document.activeElement;
 		if (ae && (/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable))
 			return;
-		this.refreshView(false);
+		this.refreshView(false, true);
 	},
 
 	waitAuditState: function(wantEnabled, triesLeft) {
@@ -2953,10 +3279,10 @@ return view.extend({
 	},
 
 	applyFilter: function(patch) {
-		if (patch.mac !== undefined) this.filterMac = patch.mac;
+		if (patch.mac !== undefined) { this.filterMac = patch.mac; this._draftMac = null; }
 		if (patch.proto !== undefined) this.filterProto = patch.proto;
 		if (patch.action !== undefined) this.filterAction = patch.action;
-		if (patch.q !== undefined) this.filterQuery = patch.q;
+		if (patch.q !== undefined) { this.filterQuery = patch.q; this._draftQuery = null; }
 		if (patch.window !== undefined) this.filterWindow = patch.window;
 		if (patch.sort !== undefined) this.filterSort = patch.sort;
 		this.page = 1;
@@ -2964,22 +3290,30 @@ return view.extend({
 	},
 
 	switchTab: function(tab) {
+		this._navOpen = false;
+		this._moreOpen = false;
 		if (this.activeTab === tab && this.consoleModule === 'workspace')
 			return;
+		var self = this;
 		var hadTabFocus = !!(document.activeElement &&
 			document.activeElement.getAttribute &&
 			document.activeElement.getAttribute('role') === 'tab');
-		this.consoleModule = 'workspace';
-		this.activeTab = tab;
-		if (tab === 'rules')
-			this.ensureRulesDraft();
-		this.refreshDomOnly();
-		if (hadTabFocus && this.rootEl) {
-			var nt = this.rootEl.querySelector('#zaudit-tab-' + tab);
-			if (nt)
-				nt.focus();
-		}
-		this.refreshView(true);
+
+		this.guardDirty(function() {
+			self._filterOpen = false;
+			self.consoleModule = 'workspace';
+			self.activeTab = tab;
+			if (tab === 'rules')
+				self.ensureRulesDraft();
+			self.resetContentScroll();
+			self.refreshDomOnly();
+			if (hadTabFocus && self.rootEl) {
+				var nt = self.rootEl.querySelector('#zaudit-tab-' + tab);
+				if (nt)
+					nt.focus();
+			}
+			self.refreshView(true);
+		});
 	},
 
 	setPage: function(page) {
@@ -3079,98 +3413,21 @@ return view.extend({
 		var self = this;
 		var recs = (data.list && data.list.records) || [];
 		var total = Number((data.list && data.list.total_matched) || 0);
-		var clients = (data.clients && data.clients.clients) || [];
 		var running = !!(data.status && data.status.running && data.status.enabled);
 		var maxPage = Math.max(1, Math.ceil(total / this.pageSize));
 		if (this.page > maxPage && total > 0)
 			this.page = maxPage;
 		var offset = (this.page - 1) * this.pageSize;
 
-		var macSelect = E('select', {
-			'aria-label': '按终端筛选',
-			change: function(ev) {
-				self.applyFilter({ mac: ev.target.value });
-			}
-		}, [ E('option', { value: '' }, '全部终端 (' + clients.length + ')') ].concat(
-			clients.map(function(c) {
-				var label = (c.hostname ? c.hostname + ' (' + c.last_ip + ')' : c.last_ip + ' [' + c.mac + ']');
-				return E('option', {
-					value: c.mac,
-					selected: self.filterMac === c.mac ? 'selected' : null
-				}, label);
-			})
-		));
-
-		var protoSelect = E('select', {
-			'aria-label': '按协议筛选',
-			change: function(ev) {
-				self.applyFilter({ proto: ev.target.value });
-			}
-		}, [
-			[ '', '全部协议' ],
-			[ 'QUIC', 'QUIC v1/v2 (HTTP/3)' ],
-			[ 'TLS', 'TLS 1.2/1.3 (HTTPS)' ],
-			[ 'HTTP', 'HTTP 明文' ],
-			[ 'DNS', 'DNS 域名查询' ],
-			[ 'L4', '其他 L4 连接' ]
-		].map(function(opt) {
-			return E('option', {
-				value: opt[0],
-				selected: self.filterProto === opt[0] ? 'selected' : null
-			}, opt[1]);
-		}));
-
-		var actSelect = E('select', {
-			'aria-label': '按动作筛选',
-			change: function(ev) {
-				self.applyFilter({ action: ev.target.value });
-			}
-		}, [
-			[ '', '全部动作' ],
-			[ 'ALLOW', '已放行 (NPU 卸载)' ],
-			[ 'SQM_BLOCK', 'SQM 策略阻断' ]
-		].map(function(opt) {
-			return E('option', {
-				value: opt[0],
-				selected: self.filterAction === opt[0] ? 'selected' : null
-			}, opt[1]);
-		}));
-
-		var windowSelect = E('select', {
-			'aria-label': '按时间范围筛选',
-			change: function(ev) {
-				self.applyFilter({ window: Number(ev.target.value) || 0 });
-			}
-		}, FILTER_WINDOWS.map(function(opt) {
-			return E('option', {
-				value: String(opt[0]),
-				selected: Number(self.filterWindow) === opt[0] ? 'selected' : null
-			}, opt[1]);
-		}));
-
 		var sortSelect = E('select', {
 			'aria-label': '排序方式',
-			change: function(ev) {
-				self.applyFilter({ sort: ev.target.value });
-			}
+			change: function(ev) { self.applyFilter({ sort: ev.target.value }); }
 		}, SORT_OPTIONS.map(function(opt) {
 			return E('option', {
 				value: opt[0],
 				selected: self.filterSort === opt[0] ? 'selected' : null
 			}, opt[1]);
 		}));
-
-		var searchInput = E('input', {
-			type: 'text',
-			'aria-label': '搜索域名、IP、终端名或 MAC',
-			placeholder: '搜索域名 / IP / 终端名 / MAC...',
-			value: this.filterQuery,
-			keydown: function(ev) {
-				if (ev.key === 'Enter') {
-					self.applyFilter({ q: ev.target.value.trim() });
-				}
-			}
-		});
 
 		var pageSizeSelect = E('select', {
 			'aria-label': '每页条数',
@@ -3183,93 +3440,133 @@ return view.extend({
 			return E('option', {
 				value: String(n),
 				selected: self.pageSize === n ? 'selected' : null
-			}, '每页 ' + n + ' 条');
+			}, n + ' 条');
 		}));
 
-		var activeFilters = [];
-		if (this.filterMac) activeFilters.push('终端 ' + this.filterMac);
-		if (this.filterProto) activeFilters.push('协议 ' + this.filterProto);
-		if (this.filterAction) activeFilters.push('动作 ' + this.filterAction);
-		if (this.filterQuery) activeFilters.push('关键词 “' + this.filterQuery + '”');
-		if (Number(this.filterWindow) > 0) activeFilters.push('时间 ' + windowLabel(this.filterWindow));
+		var resetAll = function() {
+			self.filterMac = '';
+			self.filterProto = '';
+			self.filterAction = '';
+			self.filterQuery = '';
+			self.filterWindow = 0;
+			self.filterSort = 'time_desc';
+			self._draftQuery = null;
+			self._draftMac = null;
+			self.page = 1;
+			self.refreshView(true);
+		};
+
+		var chips = [];
+		var addChip = function(label, patch) {
+			chips.push(E('button', {
+				type: 'button',
+				'class': 'zaudit-chip',
+				title: '点击移除该筛选',
+				'aria-label': '移除筛选：' + label,
+				click: function() { self.applyFilter(patch); }
+			}, [
+				E('span', {}, label),
+				E('span', { 'class': 'zaudit-chip-x', 'aria-hidden': 'true' }, '×')
+			]));
+		};
+
+		if (this.filterMac) addChip('终端 ' + this.filterMac, { mac: '' });
+		if (this.filterProto) addChip('协议 ' + this.filterProto, { proto: '' });
+		if (this.filterAction) addChip('动作 ' + this.filterAction, { action: '' });
+		if (this.filterQuery) addChip('关键词 “' + this.filterQuery + '”', { q: '' });
+		if (Number(this.filterWindow) > 0)
+			addChip('时间 ' + windowLabel(this.filterWindow), { window: 0 });
 		if (this.filterSort && this.filterSort !== 'time_desc') {
 			var sortLabel = this.filterSort;
 			SORT_OPTIONS.forEach(function(o) {
 				if (o[0] === self.filterSort)
 					sortLabel = o[1];
 			});
-			activeFilters.push('排序 ' + sortLabel);
+			addChip('排序 ' + sortLabel, { sort: 'time_desc' });
 		}
 
-		var toolbar = E('div', { 'class': 'zaudit-toolbar' }, [
-			macSelect,
-			protoSelect,
-			actSelect,
-			windowSelect,
-			sortSelect,
-			searchInput,
-			E('button', {
-				'type': 'button',
-				'class': 'cbi-button cbi-button-action',
-				click: function() {
-					self.applyFilter({ q: searchInput.value.trim() });
-				}
-			}, '筛选'),
-			E('button', {
-				'type': 'button',
-				'class': 'cbi-button zaudit-btn-ghost',
-				click: function() {
-					self.filterMac = '';
-					self.filterProto = '';
-					self.filterAction = '';
-					self.filterQuery = '';
-					self.filterWindow = 0;
-					self.filterSort = 'time_desc';
-					self.page = 1;
-					self.refreshView(true);
-				}
-			}, '重置'),
-			pageSizeSelect,
-			E('button', {
-				'type': 'button',
-				'class': 'cbi-button zaudit-btn-ghost',
-				click: function(ev) {
-					self.exportCsv(ev.currentTarget);
-				}
-			}, '导出 CSV'),
-			E('button', {
-				'type': 'button',
-				'class': 'cbi-button cbi-button-remove',
-				click: function() {
-					ui.showModal('确认清空行为审计记录', [
-						E('p', {}, '确认清空当前内存、内核环与持久化快照中的全部 NPU 行为审计记录及规则命中统计吗？此操作不可撤销；告警历史、规则配置与操作日志会保留。'),
-						E('div', { 'class': 'button-row' }, [
-							E('button', {
-								'type': 'button',
-								'class': 'btn cbi-button cbi-button-neutral',
-								'click': ui.hideModal
-							}, '取消'),
-							E('button', {
-								'type': 'button',
-								'class': 'btn cbi-button cbi-button-negative',
-								'click': function() {
-									ui.hideModal();
-									callAuditClear(self.actor || '', auditSessionId()).then(function(res) {
-										if (res && res.ok === false)
-											throw new Error(res.error || '守护进程返回失败');
-										ui.addTimeLimitedNotification(null, E('p', '审计记录已清空。'), 2500, 'notice');
-										self.page = 1;
-										self._reportCache = null;
-										self.refreshView(true);
-									}).catch(function(err) {
-										ui.addNotification(null, E('p', '清空失败: ' + ((err && err.message) ? err.message : String(err))), 'danger');
-									});
+		var openClearConfirm = function() {
+			ui.showModal('确认清空行为审计记录', [
+				E('p', {}, '确认清空当前内存、内核环与持久化快照中的全部 NPU 行为审计记录及规则命中统计吗？此操作不可撤销；告警历史、规则配置与操作日志会保留。'),
+				E('div', { 'class': 'button-row' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button cbi-button-neutral',
+						'click': ui.hideModal
+					}, '取消'),
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button cbi-button-negative',
+						click: function() {
+							ui.hideModal();
+							callAuditClear(self.actor || '', auditSessionId()).then(function(res) {
+								if (res && res.ok === false)
+									throw new Error(res.error || '守护进程返回失败');
+								ui.addTimeLimitedNotification(null, E('p', '审计记录已清空。'), 2500, 'notice');
+								self.page = 1;
+								self._reportCache = null;
+								self.refreshView(true);
+							}).catch(function(err) {
+								ui.addNotification(null, E('p', '清空失败: ' + ((err && err.message) ? err.message : String(err))), 'danger');
+							});
+						}
+					}, '确认清空')
+				])
+			], 'cbi-modal');
+		};
+
+		var toolbar = E('div', { 'class': 'zaudit-toolbar is-slim' }, [
+			E('div', { 'class': 'zaudit-toolbar-left' }, [
+				E('label', { 'class': 'zaudit-inline-field' }, [
+					E('span', {}, '排序'), sortSelect
+				]),
+				E('label', { 'class': 'zaudit-inline-field' }, [
+					E('span', {}, '每页'), pageSizeSelect
+				])
+			]),
+			E('div', { 'class': 'zaudit-toolbar-right' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button zaudit-btn-ghost',
+					title: '导出当前筛选结果为 CSV',
+					click: function(ev) { self.exportCsv(ev.currentTarget); }
+				}, '导出 CSV'),
+				E('div', { 'class': 'zaudit-menu-wrap' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button zaudit-btn-ghost zaudit-records-more',
+						'data-role': 'records-more',
+						'aria-haspopup': 'menu',
+						'aria-expanded': 'false',
+						title: '更多记录操作',
+						click: function(ev) {
+							ev.stopPropagation();
+							var wrap = this.parentNode;
+							var open = !wrap.classList.contains('is-open');
+							wrap.classList.toggle('is-open', open);
+							this.setAttribute('aria-expanded', open ? 'true' : 'false');
+						}
+					}, '更多'),
+					E('div', { 'class': 'zaudit-menu', role: 'menu' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'zaudit-menu-item is-danger',
+							role: 'menuitem',
+							click: function(ev) {
+								ev.stopPropagation();
+								var wrap = this.closest ? this.closest('.zaudit-menu-wrap') : null;
+								if (wrap) {
+									wrap.classList.remove('is-open');
+									var b = wrap.querySelector('[aria-haspopup]');
+									if (b)
+										b.setAttribute('aria-expanded', 'false');
 								}
-							}, '确认清空')
-						])
-					], 'cbi-modal');
-				}
-			}, '清空记录')
+								openClearConfirm();
+							}
+						}, '清空记录…')
+					])
+				])
+			])
 		]);
 
 		var rows = recs.length ? recs.map(function(r) {
@@ -3306,8 +3603,8 @@ return view.extend({
 					}
 				}
 			}, [
-				E('td', {}, fmtTime(r.ts)),
-				E('td', {}, [
+				E('td', { 'class': 'col-time' }, fmtTime(r.ts)),
+				E('td', { 'class': 'col-client' }, [
 					E('button', {
 						'type': 'button',
 						'class': r.mac && r.mac !== '-' ? 'zaudit-linkbtn' : '',
@@ -3319,8 +3616,8 @@ return view.extend({
 					}, clientLabel),
 					E('div', { 'class': 'zaudit-cell-sub' }, r.mac || '-')
 				]),
-				E('td', {}, E('div', { 'class': 'zaudit-badges' }, tags)),
-				E('td', { 'class': 'host-col' }, nonNull([
+				E('td', { 'class': 'col-tags' }, E('div', { 'class': 'zaudit-badges' }, tags)),
+				E('td', { 'class': 'host-col col-target' }, nonNull([
 					E('button', {
 						'type': 'button',
 						'class': 'zaudit-linkbtn zaudit-hostbtn',
@@ -3332,9 +3629,9 @@ return view.extend({
 					}, targetText),
 					extraText ? E('span', { 'class': 'zaudit-cell-extra' }, extraText) : null
 				])),
-				E('td', { 'class': 'zaudit-mono' }, (r.peer_ip || '-') + ':' + (r.peer_port || 0)),
-				E('td', { 'class': 'num-col' }, r.hits > 1 ? ('×' + fmtNum(r.hits)) : '1'),
-				E('td', { 'class': 'zaudit-actions-col' }, [
+				E('td', { 'class': 'zaudit-mono col-peer' }, (r.peer_ip || '-') + ':' + (r.peer_port || 0)),
+				E('td', { 'class': 'num-col col-hits' }, r.hits > 1 ? ('×' + fmtNum(r.hits)) : '1'),
+				E('td', { 'class': 'zaudit-actions-col col-act' }, [
 					E('button', {
 						'type': 'button',
 						'class': 'zaudit-mini-btn',
@@ -3346,10 +3643,10 @@ return view.extend({
 				])
 			]);
 		}) : [
-			E('tr', {}, [
+			E('tr', { 'class': 'zaudit-empty-row' }, [
 				E('td', { colspan: 7, 'class': 'zaudit-empty' },
 				  !running ? 'NPU 行为审计当前处于关闭待机状态，开启后新建连接的首包会被实时捕获。'
-				  : (activeFilters.length ? '没有符合当前筛选条件的连接行为记录。' : '暂无连接行为记录（新连接建立首包时实时捕获）。'))
+				  : (chips.length ? '没有符合当前筛选条件的连接行为记录。' : '暂无连接行为记录（新连接建立首包时实时捕获）。'))
 			])
 		];
 
@@ -3372,14 +3669,19 @@ return view.extend({
 			])
 		]) : null;
 
-		return E('div', { 'class': 'zaudit-card' }, nonNull([
+		return E('div', { 'class': 'zaudit-card zaudit-records-card' }, nonNull([
 			toolbar,
-			activeFilters.length ? E('div', { 'class': 'zaudit-filter-chips' }, [
-				E('span', { 'class': 'zaudit-chips-label' }, '当前筛选'),
-				E('span', { 'class': 'zaudit-chip' }, activeFilters.join(' · '))
-			]) : null,
-			E('div', { 'class': 'zaudit-table-wrap' }, [
-				E('table', { 'class': 'zaudit-table' }, [
+			chips.length ? E('div', { 'class': 'zaudit-filter-chips' }, [
+				E('span', { 'class': 'zaudit-chips-label' }, '当前筛选')
+			].concat(chips, [
+				E('button', {
+					type: 'button',
+					'class': 'zaudit-chip-clear',
+					click: resetAll
+				}, '清除全部')
+			])) : null,
+			E('div', { 'class': 'zaudit-table-wrap zaudit-records-wrap' }, [
+				E('table', { 'class': 'zaudit-table is-records' }, [
 					E('thead', {}, [
 						E('tr', {}, [
 							E('th', { scope: 'col' }, '最近时间'),
@@ -3387,15 +3689,16 @@ return view.extend({
 							E('th', { scope: 'col' }, '协议 / 特征'),
 							E('th', { scope: 'col' }, '访问域名 / SNI / URI'),
 							E('th', { scope: 'col' }, '远端地址'),
-							E('th', { scope: 'col', 'class': 'num-col' }, '聚合次数'),
+							E('th', { scope: 'col', 'class': 'num-col' }, '次数'),
 							E('th', { scope: 'col', 'class': 'zaudit-actions-col' }, '操作')
 						])
 					]),
 					E('tbody', {}, rows)
 				])
 			]),
+			E('div', { 'class': 'zaudit-table-hint' }, '左右滑动查看完整记录 · 点击行查看完整字段'),
 			pager,
-			E('div', { 'class': 'zaudit-hint' }, '点击任意行查看完整字段；点击终端、域名或“详情”可快速筛选或展开。')
+			E('div', { 'class': 'zaudit-hint' }, '点击任意行查看完整字段；点击终端或域名可快速加入筛选。')
 		]));
 	},
 
@@ -3591,6 +3894,14 @@ return view.extend({
 			}
 		}, '还原已保存');
 
+		var actionsBar = E('div', { 'class': 'zaudit-form-actions' }, [
+			E('div', { 'class': 'zaudit-form-actions-left' }, [
+				addBtn,
+				resetBtn
+			]),
+			saveBtn
+		]);
+
 		var syncChrome = function() {
 			var dirty = self.rulesDirty();
 			var invalidCount = 0;
@@ -3600,6 +3911,7 @@ return view.extend({
 			});
 			dirtyBadge.textContent = self._saving ? '正在保存…' : (dirty ? '有未保存更改' : '已与配置同步');
 			dirtyBadge.className = 'zaudit-dirty-badge' + (dirty ? ' is-dirty' : '');
+			actionsBar.classList.toggle('is-dirty', dirty && !self._saving);
 			saveBtn.disabled = !!self._saving || !dirty || invalidCount > 0;
 			resetBtn.disabled = !!self._saving || !dirty;
 			addBtn.disabled = !!self._saving || list.length >= MAX_RULES;
@@ -3752,7 +4064,7 @@ return view.extend({
 		list.forEach(function(r, idx) { syncRuleError(r, idx); });
 		syncChrome();
 
-		return E('div', { 'class': 'zaudit-card' }, [
+		return E('div', { 'class': 'zaudit-card zaudit-editor-card' }, [
 			E('div', { 'class': 'zaudit-card-head' }, [
 				E('span', {}, '规则配置（被动匹配，不修改或阻断流量）'),
 				dirtyBadge
@@ -3761,13 +4073,7 @@ return view.extend({
 				'最多 ' + MAX_RULES + ' 条规则；支持包含/精确/前缀/后缀/通配(glob)、IP CIDR 网段、端口范围、终端主机名、生效时间窗与白名单例外。白名单命中的记录不再触发其他规则；匹配命中后计入规则告警、按级别外发并按 60 秒节流写入追踪日志。'),
 			rowCards.length ? E('div', { 'class': 'zaudit-rule-list' }, rowCards) :
 				E('div', { 'class': 'zaudit-empty-inline' }, '尚未配置规则。点击“添加规则”创建关注域名、阻断动作或特定终端告警。'),
-			E('div', { 'class': 'zaudit-form-actions' }, [
-				E('div', { 'class': 'zaudit-form-actions-left' }, [
-					addBtn,
-					resetBtn
-				]),
-				saveBtn
-			])
+			actionsBar
 		]);
 	},
 
@@ -4214,10 +4520,12 @@ return view.extend({
 		}));
 		var refreshBtn = E('button', {
 			'type': 'button',
-			'class': 'cbi-button zaudit-btn-ghost',
+			'class': 'zaudit-iconbtn zaudit-report-refresh-btn',
+			'aria-label': '重新生成当前维度报表',
 			title: '重新生成当前维度报表',
 			click: function() { self.refreshReport(true); }
-		}, '刷新报表');
+		}, rawSvg('span', { 'class': 'zaudit-svg-ico', 'aria-hidden': 'true' },
+			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5A8 8 0 1 0 18.4 17"/><path d="M20.5 5v6h-6"/></svg>'));
 		var csvBtn = E('button', {
 			'type': 'button',
 			'class': 'cbi-button zaudit-btn-accent',
@@ -4263,7 +4571,7 @@ return view.extend({
 							E('button', {
 								'type': 'button',
 								'class': 'cbi-button zaudit-btn-ghost',
-								click: function() { self.switchTab('settings'); }
+								click: function() { self.openWorkspace('settings'); }
 							}, '前往设置')
 						])
 					])
@@ -4529,10 +4837,13 @@ return view.extend({
 						]),
 						E('button', {
 							'type': 'button',
-							'class': 'zaudit-copy-btn',
+							'class': 'zaudit-iconbtn zaudit-crc-copy',
+							'aria-label': '复制 CRC32',
+							title: '复制 CRC32',
 							disabled: crcHex ? null : 'disabled',
 							click: function() { self.copyReportField('CRC32', crcHex); }
-						}, '复制')
+						}, rawSvg('span', { 'class': 'zaudit-svg-ico', 'aria-hidden': 'true' },
+							'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'))
 					]),
 					E('div', { 'class': 'zaudit-trace-note' },
 						'CRC32 覆盖完整 CSV 文本，可与归档 CSV 重新核对；报表生成与导出动作均写入操作审计日志，便于集中管理侧追溯。'),
@@ -4742,10 +5053,17 @@ return view.extend({
 		return E('div', { 'class': 'zaudit-stack' }, [
 			E('div', { 'class': 'zaudit-kpis' }, kpis),
 			E('div', { 'class': 'zaudit-card' }, [
-				E('div', { 'class': 'zaudit-card-head' }, [
+				E('div', { 'class': 'zaudit-card-head zaudit-admission-head' }, [
 					E('span', {}, '内网准入台账 / 终端接入规范'),
 					E('span', { 'class': 'zaudit-card-sub' },
-						'观察模式 · 策略条目 ' + fmtNum(adm.authorized_entries) + ' 条授权 · 不主动阻断流量')
+						'观察模式 · 策略条目 ' + fmtNum(adm.authorized_entries) + ' 条授权 · 不主动阻断流量'),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button zaudit-btn-ghost zaudit-head-export',
+						'data-role': 'admission-export',
+						title: '导出审计日志 JSONL',
+						click: function() { self.exportText('logs', 'zte-audit-logs.jsonl'); }
+					}, '导出日志 JSONL')
 				]),
 				E('div', { 'class': 'zaudit-table-wrap' }, [
 					E('table', { 'class': 'zaudit-table' }, [
@@ -4761,15 +5079,6 @@ return view.extend({
 							E('th', { scope: 'col' }, '主要域名')
 						]) ]),
 						E('tbody', {}, rows)
-					])
-				]),
-				E('div', { 'class': 'zaudit-form-actions' }, [
-					E('div', { 'class': 'zaudit-form-actions-left' }, [
-						E('button', {
-							'type': 'button',
-							'class': 'cbi-button zaudit-btn-ghost',
-							click: function() { self.exportText('logs', 'zte-audit-logs.jsonl'); }
-						}, '导出审计日志 JSONL')
 					])
 				]),
 				E('div', { 'class': 'zaudit-hint' },
@@ -4923,6 +5232,14 @@ return view.extend({
 			buildField('alert_archive_interval_sec')
 		]);
 
+		var actionsBar = E('div', { 'class': 'zaudit-form-actions' }, [
+			E('div', { 'class': 'zaudit-form-actions-left' }, [
+				resetBtn,
+				defaultsBtn
+			]),
+			saveBtn
+		]);
+
 		var sync = function() {
 			var errors = self.validateSettingsDraft();
 			Object.keys(SETTING_FIELDS).forEach(function(key) {
@@ -4941,6 +5258,7 @@ return view.extend({
 			var hasErr = Object.keys(errors).length > 0;
 			dirtyBadge.textContent = self._saving ? '正在保存并重载…' : (dirty ? '有未保存更改' : '已与配置同步');
 			dirtyBadge.className = 'zaudit-dirty-badge' + (dirty ? ' is-dirty' : '');
+			actionsBar.classList.toggle('is-dirty', dirty && !self._saving);
 			saveBtn.disabled = !!self._saving || !dirty || hasErr;
 			saveBtn.textContent = self._saving ? '保存中…' : '保存并应用';
 			resetBtn.disabled = !!self._saving || !dirty;
@@ -4961,7 +5279,7 @@ return view.extend({
 		sync();
 
 		return E('div', { 'class': 'zaudit-stack' }, [
-			E('div', { 'class': 'zaudit-card' }, [
+			E('div', { 'class': 'zaudit-card zaudit-editor-card' }, [
 				E('div', { 'class': 'zaudit-card-head' }, [
 					E('span', {}, '引擎与 NPU 协同设置'),
 					dirtyBadge
@@ -5004,13 +5322,7 @@ return view.extend({
 					buildField('alert_silence_sec'),
 					buildField('export_max_lines')
 				]),
-				E('div', { 'class': 'zaudit-form-actions' }, [
-					E('div', { 'class': 'zaudit-form-actions-left' }, [
-						resetBtn,
-						defaultsBtn
-					]),
-					saveBtn
-				])
+				actionsBar
 			]),
 			E('div', { 'class': 'zaudit-hint' }, '“恢复默认参数”仅重置参数项，不改变当前启用状态；修改后需点击“保存并应用”才会写入 UCI 并重载守护进程。企业对接的 Syslog/Webhook 仅在告警达到级别阈值时外发，采集端需为数字 IP。')
 		]);
@@ -5055,8 +5367,7 @@ return view.extend({
 			[ 'domains', '热门域名排行', null ],
 			[ 'report', '合规报表', null ],
 			[ 'admission', '终端准入', Number(st.admission_unknown || 0) > 0 ? fmtNum(st.admission_unknown) : null ],
-			[ 'rules', '规则与告警', Number(st.rule_alerts || 0) > 0 ? fmtNum(st.rule_alerts) : (Number(st.rules_invalid || 0) > 0 ? '!' : null) ],
-			[ 'settings', '引擎与 NPU 协同设置', null ]
+			[ 'rules', '规则与告警', Number(st.rule_alerts || 0) > 0 ? fmtNum(st.rule_alerts) : (Number(st.rules_invalid || 0) > 0 ? '!' : null) ]
 		];
 		var tabButtons = tabsDef.map(function(t) {
 			var active = self.activeTab === t[0];
@@ -5071,7 +5382,7 @@ return view.extend({
 				'class': 'zaudit-tab' + (active ? ' active' : '') + (t[0] === 'rules' && t[2] === '!' ? ' has-warn' : ''),
 				click: function() { self.openWorkspace(t[0]); },
 				keydown: function(ev) {
-					var keys = [ 'stream', 'clients', 'domains', 'report', 'admission', 'rules', 'settings' ];
+					var keys = [ 'stream', 'clients', 'domains', 'report', 'admission', 'rules' ];
 					var pos = keys.indexOf(self.activeTab);
 					var next = -1;
 
@@ -5124,37 +5435,232 @@ return view.extend({
 			return;
 		var h = Math.round(bar.getBoundingClientRect().height);
 
-		if (h > 0)
+		if (h > 0 && h !== this._cmdbarH) {
+			this._cmdbarH = h;
 			this.rootEl.style.setProperty('--zac-cmdbar-h', h + 'px');
+		}
+		if (this._headerOffset == null) {
+			var header = document.querySelector('header');
+			var scroller = document.querySelector('.main-right') || document.querySelector('.main');
+			var hh = 5;
+
+			if (header && scroller) {
+				var overlap = Math.round(header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top);
+				if (overlap >= 0 && overlap < 120)
+					hh = overlap;
+			}
+			this._headerOffset = hh;
+			this.rootEl.style.setProperty('--zac-header-h', hh + 'px');
+		}
+	},
+
+	setNavOpen: function(open) {
+		open = !!open;
+		var was = !!this._navOpen;
+
+		this._navOpen = open;
+		if (open && this._moreOpen)
+			this._moreOpen = false;
+		if (open)
+			this.setFilterOpen(false);
+		this.syncOverlayState();
+		if (!this.rootEl)
+			return;
+		if (open && !was) {
+			var target = this.rootEl.querySelector('.zac-nav-item.is-active') ||
+				this.rootEl.querySelector('.zac-nav-item');
+
+			if (target)
+				target.focus({ preventScroll: true });
+		} else if (!open && was) {
+			var ae = document.activeElement;
+			var nav = this.rootEl.querySelector('.zac-nav');
+
+			if (nav && ae && nav.contains(ae)) {
+				var toggle = this.rootEl.querySelector('[data-role="nav-toggle"]');
+
+				if (toggle)
+					toggle.focus({ preventScroll: true });
+			}
+		}
+	},
+
+	setMoreOpen: function(open) {
+		open = !!open;
+		var was = !!this._moreOpen;
+
+		this._moreOpen = open;
+		if (open && this._navOpen)
+			this._navOpen = false;
+		if (open)
+			this.setFilterOpen(false);
+		this.syncOverlayState();
+		if (!this.rootEl)
+			return;
+		if (open && !was) {
+			var first = this.rootEl.querySelector('.zac-more-panel .zac-more-row');
+
+			if (first)
+				first.focus({ preventScroll: true });
+		} else if (!open && was) {
+			var ae = document.activeElement;
+			var panel = this.rootEl.querySelector('.zac-more-panel');
+
+			if (panel && ae && panel.contains(ae)) {
+				var toggle = this.rootEl.querySelector('[data-role="more-toggle"]');
+
+				if (toggle)
+					toggle.focus({ preventScroll: true });
+			}
+		}
+	},
+
+	syncOverlayState: function() {
+		if (!this.rootEl)
+			return;
+		this.rootEl.classList.toggle('is-nav-open', !!this._navOpen);
+		this.rootEl.classList.toggle('is-more-open', !!this._moreOpen);
+		var nt = this.rootEl.querySelector('[data-role="nav-toggle"]');
+		var mt = this.rootEl.querySelector('[data-role="more-toggle"]');
+
+		if (nt)
+			nt.setAttribute('aria-expanded', this._navOpen ? 'true' : 'false');
+		if (mt)
+			mt.setAttribute('aria-expanded', this._moreOpen ? 'true' : 'false');
+	},
+
+	resetContentScroll: function() {
+		var sc = document.querySelector('.main-right');
+		if (sc)
+			sc.scrollTop = 0;
+		try { window.scrollTo(0, 0); } catch (e) {}
+		this._tabScrollKey = null;
+	},
+
+	setFilterOpen: function(open) {
+		open = !!open;
+		this._filterOpen = open;
+		if (!this.rootEl)
+			return;
+		var bar = this.rootEl.querySelector('.zac-cmdbar');
+		if (bar)
+			bar.classList.toggle('is-filter-open', open);
+		var tg = this.rootEl.querySelector('.zac-filter-toggle');
+		if (tg)
+			tg.setAttribute('aria-expanded', open ? 'true' : 'false');
+		if (open) {
+			if (this._navOpen)
+				this.setNavOpen(false);
+			if (this._moreOpen)
+				this.setMoreOpen(false);
+			var row = this.rootEl.querySelector('.zac-cmdbar-row.is-filters');
+			if (row) {
+				try { row.focus({ preventScroll: true }); } catch (e) {}
+			}
+		} else {
+			var ae = document.activeElement;
+			var row2 = this.rootEl.querySelector('.zac-cmdbar-row.is-filters');
+			if (row2 && ae && row2.contains(ae) && tg)
+				tg.focus({ preventScroll: true });
+		}
+	},
+
+	isDraftDirty: function() {
+		if (this.consoleModule !== 'workspace')
+			return false;
+		if (this.activeTab === 'rules' && this.rulesDirty())
+			return true;
+		if (this.activeTab === 'settings' && this._draft && this.draftDirty())
+			return true;
+		return false;
+	},
+
+	discardDraft: function() {
+		if (this.activeTab === 'rules') {
+			this._rulesDraft = null;
+			this._rulesRemoved = [];
+		} else if (this.activeTab === 'settings') {
+			this._draft = null;
+		}
+		this._sig = '';
+	},
+
+	guardDirty: function(proceed) {
+		if (!this.isDraftDirty()) {
+			proceed();
+			return;
+		}
+		var self = this;
+		ui.showModal('有未保存的更改', [
+			E('p', {}, '当前页面有未保存的更改，继续离开将丢失草稿。'),
+			E('div', { 'class': 'button-row' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-neutral',
+					click: ui.hideModal
+				}, '继续编辑'),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-negative',
+					click: function() {
+						ui.hideModal();
+						self.discardDraft();
+						proceed();
+					}
+				}, '放弃更改并离开')
+			])
+		], 'cbi-modal');
 	},
 
 	openModule: function(key) {
+		if (this._navOpen || this._moreOpen) {
+			this._navOpen = false;
+			this._moreOpen = false;
+		}
 		if (!key || this.consoleModule === key)
 			return;
-		this.consoleModule = key;
-		this._sig = '';
-		this.refreshDomOnly();
-		this.refreshView(true);
+		var self = this;
+		this.guardDirty(function() {
+			self.setFilterOpen(false);
+			self.consoleModule = key;
+			if (self.activeTab === 'settings')
+				self.activeTab = 'stream';
+			self._sig = '';
+			self.resetContentScroll();
+			self.refreshDomOnly();
+			self.refreshView(true);
+		});
 	},
 
 	openWorkspace: function(tab) {
 		var prevMod = this.consoleModule;
-		this.consoleModule = 'workspace';
+		var self = this;
+
+		if (this._navOpen || this._moreOpen) {
+			this._navOpen = false;
+			this._moreOpen = false;
+		}
 		if (prevMod === 'workspace' && this.activeTab === tab) {
 			this.refreshDomOnly();
 			return;
 		}
-		this.activeTab = tab;
-		if (tab === 'rules')
-			this.ensureRulesDraft();
-		this._sig = '';
-		this.refreshDomOnly();
-		this.refreshView(true);
+		this.guardDirty(function() {
+			self.setFilterOpen(false);
+			self.consoleModule = 'workspace';
+			self.activeTab = tab;
+			if (tab === 'rules')
+				self.ensureRulesDraft();
+			self._sig = '';
+			self.resetContentScroll();
+			self.refreshDomOnly();
+			self.refreshView(true);
+		});
 	},
 
 	drillToStream: function(patch) {
 		this.consoleModule = 'workspace';
 		this.activeTab = 'stream';
+		this.resetContentScroll();
 		this.applyFilter(patch);
 	},
 
@@ -5178,20 +5684,6 @@ return view.extend({
 		this.drillToStream({ q: String(port || '') });
 	},
 
-	workspaceBadge: function(tab, st) {
-		switch (tab) {
-		case 'clients':
-			return st && st.running ? Number(st.active_clients || 0) : null;
-		case 'rules':
-			return Number(st.rule_alerts || 0) > 0 ? fmtNum(st.rule_alerts)
-				: (Number(st.rules_invalid || 0) > 0 ? '!' : null);
-		case 'admission':
-			return Number(st.admission_unknown || 0) > 0 ? fmtNum(st.admission_unknown) : null;
-		default:
-			return null;
-		}
-	},
-
 	notifyDraftPending: function() {
 		ui.addTimeLimitedNotification(null,
 			E('p', '引擎设置页有未保存的更改，请先保存或还原后再切换审计总开关。'), 3000, 'notice');
@@ -5210,6 +5702,8 @@ return view.extend({
 
 		var alerts = this.computeAlerts(data);
 		var ctx = this.consoleCtx();
+
+		ctx.alerts = alerts;
 
 		var alertEl = alerts.length ? E('div', { 'class': 'zaudit-alerts', 'aria-live': 'polite' }, alerts.map(function(a) {
 			return E('div', { 'class': 'zaudit-alert is-' + a.level }, nonNull([
@@ -5233,15 +5727,17 @@ return view.extend({
 
 			modTitle = ws.label;
 			modDesc = ws.desc;
-			content = E('div', { 'class': 'zac-workspace' }, [
-				this.buildWorkspaceTabs(data),
+			var settingsPage = this.activeTab === 'settings';
+
+			content = E('div', { 'class': 'zac-workspace' }, nonNull([
+				settingsPage ? null : this.buildWorkspaceTabs(data),
 				E('div', {
 					'class': 'zaudit-panel',
-					role: 'tabpanel',
+					role: settingsPage ? null : 'tabpanel',
 					id: 'zaudit-panel-' + this.activeTab,
-					'aria-labelledby': 'zaudit-tab-' + this.activeTab
+					'aria-labelledby': settingsPage ? null : 'zaudit-tab-' + this.activeTab
 				}, [ this.buildWorkspacePanel(data) ])
-			]);
+			]));
 		} else {
 			var info = zconsole.moduleInfo(this.consoleModule) ||
 				{ label: '控制台', desc: '' };
@@ -5258,11 +5754,27 @@ return view.extend({
 			])
 		]);
 
-		return E('div', { 'class': 'zaudit-root zac-root' + (this._loading ? ' is-loading' : '') }, [
+		var self = this;
+		var rootCls = 'zaudit-root zac-root' +
+			(this._navOpen ? ' is-nav-open' : '') +
+			(this._moreOpen ? ' is-more-open' : '');
+
+		return E('div', { 'class': rootCls }, [
 			E('div', { 'class': 'zac-shell' }, nonNull([
 				zconsole.renderCommandBar(ctx, data),
+				E('span', {
+					'class': 'zac-loading-bar',
+					'data-role': 'loading-bar',
+					'aria-hidden': 'true',
+					hidden: this._loading ? null : 'hidden'
+				}),
 				alertEl,
 				E('div', { 'class': 'zac-body' }, [
+					E('div', {
+						'class': 'zac-nav-scrim',
+						'aria-hidden': 'true',
+						click: function() { self.setNavOpen(false); }
+					}),
 					zconsole.renderNav(ctx, data),
 					E('div', { 'class': 'zac-stage' }, [ modhead, content ])
 				])
@@ -5273,10 +5785,29 @@ return view.extend({
 	applyRootDom: function(nextRoot) {
 		if (!this.rootEl || !nextRoot)
 			return;
-		var state = captureUiState(this.rootEl);
-		dom.content(this.rootEl, Array.from(nextRoot.childNodes));
-		this.rootEl.classList.toggle('is-loading', !!this._loading);
-		restoreUiState(this.rootEl, state);
+		var ctx = this._renderCtx;
+		var curTab = this.consoleModule === 'workspace' ? this.activeTab : '';
+		var fullRebuild = !ctx || ctx.module !== this.consoleModule || ctx.tab !== curTab ||
+			(this.consoleModule === 'workspace' && /^(rules|report|settings)$/.test(this.activeTab));
+
+		if (fullRebuild) {
+			var state = captureUiState(this.rootEl);
+
+			dom.content(this.rootEl, Array.from(nextRoot.childNodes));
+			restoreUiState(this.rootEl, state);
+			this._metricsBar = null;
+			this._tabScrollKey = null;
+		} else {
+			morphChildren(this.rootEl, nextRoot);
+		}
+		if (this.rootEl.className !== nextRoot.className)
+			this.rootEl.className = nextRoot.className;
+		var busy = this._loading ? 'true' : 'false';
+
+		if (this.rootEl.getAttribute('aria-busy') !== busy)
+			this.rootEl.setAttribute('aria-busy', busy);
+		this._renderCtx = { module: this.consoleModule, tab: curTab };
+		this.syncOverlayState();
 		this.attachInteractions();
 	},
 
@@ -5284,39 +5815,70 @@ return view.extend({
 		if (!this.rootEl)
 			return;
 		var data = this.lastData || emptyData({ running: 0, enabled: 0 });
-		this.applyRootDom(this.buildDom(data));
+		var self = this;
+		this.applyRootDom(buildTree(function() { return self.buildDom(data); }));
 	},
 
 	dataSignature: function(data) {
+		var viewData = data;
+		var st = data && data.status;
+
+		if (st && typeof st === 'object') {
+			var sigSt = Object.assign({}, st);
+
+			/* uptime is derived on the client; patch it in place instead of
+			 * rebuilding the whole tree when it is the only thing that moved. */
+			delete sigSt.uptime_sec;
+			viewData = Object.assign({}, data, { status: sigSt });
+		}
 		return JSON.stringify({
 			state: [ this.consoleModule, this.rankDim, this.activeTab, this.page, this.pageSize,
 				 this.filterMac, this.filterProto, this.filterAction, this.filterQuery,
 				 this.filterWindow, this.filterSort, this.overviewWindow, this.trendMode,
 				 this.logScope, this.reportDim, this.reportWindow,
-				 this._lastError, this._saving, this._loading ],
-			data: data
+				 this.autoRefresh, this._lastError, this._saving, this._loading ],
+			data: viewData
 		});
+	},
+
+	patchUptime: function(data) {
+		if (!this.rootEl)
+			return;
+		var el = this.rootEl.querySelector('[data-role="uptime"]');
+
+		if (!el)
+			return;
+		var st = (data && data.status) || {};
+		var text = st.uptime_sec ? (' · 运行 ' + fmtUptime(st.uptime_sec)) : '';
+
+		if (el.textContent !== text)
+			el.textContent = text;
 	},
 
 	attachInteractions: function() {
 		if (!this.rootEl || !this.lastData)
 			return;
-		this.syncConsoleMetrics();
+		syncAllScrollFades(this.rootEl);
 		if (typeof ResizeObserver !== 'undefined') {
-			if (this._barObserver) {
-				try { this._barObserver.disconnect(); } catch (e) {}
-				this._barObserver = null;
-			}
 			var bar = this.rootEl.querySelector('.zac-cmdbar');
-			if (bar) {
+
+			if (bar && this._metricsBar !== bar) {
+				if (this._barObserver) {
+					try { this._barObserver.disconnect(); } catch (e) {}
+					this._barObserver = null;
+				}
 				var self = this;
+
 				this._barObserver = new ResizeObserver(function() {
 					self.syncConsoleMetrics();
 				});
 				this._barObserver.observe(bar);
+				this._metricsBar = bar;
+				this.syncConsoleMetrics();
 			}
 		}
 		if (this.consoleModule === 'workspace') {
+			this.ensureWorkspaceTabVisible();
 			if (this.activeTab === 'report') {
 				var reportChart = this.rootEl.querySelector('[data-role="report-chart"]');
 
@@ -5334,44 +5896,87 @@ return view.extend({
 				attachChartInteractions(chart, summary);
 			var donut = this.rootEl.querySelector('[data-role="donut"]');
 
-			if (donut && summary)
-				attachDonutInteractions(donut, summary, this._donutLegendRows || []);
+			if (donut && summary) {
+				var liveLegend = this.rootEl.querySelectorAll('.zac-donut-legend .zac-legend-row');
+
+				attachDonutInteractions(donut, summary,
+					liveLegend.length ? Array.prototype.slice.call(liveLegend) : (this._donutLegendRows || []));
+			}
 		}
 	},
 
-	refreshView: function(force) {
+	ensureWorkspaceTabVisible: function() {
+		if (!this.rootEl)
+			return;
+		if (this._tabScrollKey === this.activeTab)
+			return;
+		var tabs = this.rootEl.querySelector('.zaudit-tabs');
+
+		if (!tabs || tabs.scrollWidth <= tabs.clientWidth + 2)
+			return;
+		var active = tabs.querySelector('.zaudit-tab.active');
+
+		this._tabScrollKey = this.activeTab;
+		if (!active)
+			return;
+		var left = active.offsetLeft - tabs.offsetLeft;
+		var target = left - Math.max(0, (tabs.clientWidth - active.offsetWidth) / 2);
+
+		if (Math.abs(tabs.scrollLeft - target) > 4)
+			tabs.scrollLeft = Math.max(0, target);
+	},
+
+	refreshView: function(force, silent) {
 		var self = this;
-		if (this._inFlight && !force)
-			return Promise.resolve();
+		var now = Date.now();
+
+		if (this._inFlight && !force) {
+			if (now - (this._reqStart || 0) < 15000)
+				return Promise.resolve();
+			force = true;
+		}
 		var gen = ++this._reqGen;
+
 		this._inFlight = true;
-		this._loading = true;
-		this.setLoadingUi(true);
+		this._reqStart = now;
+		if (!silent) {
+			this._loading = true;
+			this.setLoadingUi(true);
+		}
 		return this.fetchLive().then(function(data) {
 			if (gen !== self._reqGen)
 				return;
 			self._inFlight = false;
-			self._loading = false;
+			self._reqStart = 0;
+			var wasLoading = self._loading;
+
+			if (wasLoading) {
+				self._loading = false;
+				self.setLoadingUi(false);
+			}
 			self._lastError = null;
 			self.lastUpdated = Date.now();
 			var sig = self.dataSignature(data);
+
 			if (sig === self._sig && self.rootEl) {
 				self.lastData = data;
-				self.setLoadingUi(false);
+				self.patchUptime(data);
 				self.updateClock();
 				return;
 			}
 			self._sig = sig;
 			self.lastData = data;
 			if (self.rootEl) {
-				self.applyRootDom(self.buildDom(data));
-				self.setLoadingUi(false);
+				self.applyRootDom(buildTree(function() { return self.buildDom(data); }));
+				if (wasLoading)
+					self.setLoadingUi(false);
 				self.updateClock();
 			}
 		}).catch(function(err) {
 			if (gen !== self._reqGen)
 				return;
 			self._inFlight = false;
+			self._reqStart = 0;
 			self._loading = false;
 			self._lastError = (err && err.message) ? err.message : String(err);
 			self.lastUpdated = Date.now();
@@ -5387,7 +5992,8 @@ return view.extend({
 		var self = this;
 		this.lastData = data;
 		this.lastUpdated = Date.now();
-		this.rootEl = this.buildDom(data);
+		this.rootEl = buildTree(function() { return self.buildDom(data); });
+		this._renderCtx = { module: this.consoleModule, tab: this.consoleModule === 'workspace' ? this.activeTab : '' };
 		activeAuditView = this;
 		bindGlobalAuditHandlers();
 		this.startClock();
@@ -5398,7 +6004,7 @@ return view.extend({
 				return Promise.resolve();
 			if (!self.autoRefresh || self._saving || document.hidden)
 				return Promise.resolve();
-			if (hasOpenAuditModal())
+			if (hasOpenAuditModal() || self._navOpen || self._moreOpen)
 				return Promise.resolve();
 			if (self.consoleModule === 'workspace') {
 				if (self.activeTab === 'settings' || self.activeTab === 'report')
@@ -5412,11 +6018,11 @@ return view.extend({
 			var ae = document.activeElement;
 			if (ae && (/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable))
 				return Promise.resolve();
-			return self.refreshView(false);
+			return self.refreshView(false, true);
 		}, 5);
 
-		return E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, '网络行为审计控制台'),
+		return E('div', { 'class': 'cbi-map zaudit-page' }, [
+			E('h1', { 'class': 'zaudit-sr-only' }, '网络行为审计控制台'),
 			this.rootEl
 		]);
 	},
