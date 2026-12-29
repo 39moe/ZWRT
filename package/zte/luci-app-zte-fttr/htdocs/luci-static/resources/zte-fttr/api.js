@@ -177,7 +177,7 @@ function ensureCss() {
 	var link = document.createElement('link');
 	link.id = CSS_ID;
 	link.rel = 'stylesheet';
-	link.href = L.resource('zte-fttr/zte-fttr.css') + '?v=1.0.1';
+	link.href = L.resource('zte-fttr/zte-fttr.css') + '?v=1.0.2';
 	document.head.appendChild(link);
 }
 

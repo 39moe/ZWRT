@@ -4,15 +4,55 @@
 'require poll';
 'require ui';
 'require zte-fttr.api as api';
+'require zte-fttr.floorplan as fpview';
 
 return view.extend({
 	busy: false,
 	refreshSeq: 0,
 	selectedSn: '',
+	_floorplan: null,
+	_fpDragging: false,
 
 	load: function() {
 		api.ensureCss();
-		return api.getDashboard();
+		var self = this;
+		self._floorplan = null;
+		return Promise.all([
+			api.getDashboard(),
+			(typeof L !== 'undefined' && typeof L.require === 'function')
+				? L.require('zmesh.floorplan').then(function(mod) {
+					self._floorplan = mod || null;
+				}).catch(function() {
+					self._floorplan = null;
+				})
+				: Promise.resolve()
+		]).then(function(res) {
+			return res[0];
+		});
+	},
+
+	/* Floor-plan card shares the zmesh plan and position store; hidden when zmesh is absent */
+	floorplanCard: function(data, container) {
+		var self = this;
+		if (!this._floorplan)
+			return '';
+		try {
+			return fpview.renderCard({
+				floorplan: this._floorplan,
+				data: data,
+				openOnu: function(onu) {
+					if (!onu)
+						return;
+					self.selectedSn = onu.sn;
+					self.openOnuModal(onu, container);
+				},
+				onDragChange: function(active) {
+					self._fpDragging = !!active;
+				}
+			}) || '';
+		} catch (e) {
+			return '';
+		}
 	},
 
 	openOnuModal: function(onu, container) {
@@ -238,6 +278,7 @@ return view.extend({
 					])
 				])
 			]),
+			self.floorplanCard(data, container),
 			E('div', { 'class': 'zfttr-card' }, [
 				E('div', { 'class': 'zfttr-head' }, [
 					E('h3', { 'class': 'zfttr-title' }, '端到端光纤分光节点拓扑图（' + (up.mode || 'GPON').toUpperCase() + ' 上行 + FTTR 下行）'),
@@ -269,7 +310,7 @@ return view.extend({
 	},
 
 	refresh: function(container) {
-		if (this.busy)
+		if (this.busy || this._fpDragging)
 			return Promise.resolve();
 		var seq = ++this.refreshSeq;
 		var self = this;
