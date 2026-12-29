@@ -75,7 +75,7 @@ body:
     attributes:
       label: zwrt-ppu-selftest output
       description: |
-        Paste the output of the onboard ZFP self-test (required by the Issue guide in README.md):
+        Paste the output of the onboard NNP self-test (required by the Issue guide in README.md):
         ```zwrt-ppu-selftest --all``` and ```zwrt-ppu-selftest --all --json```
         Use ```zwrt-ppu-selftest --quick --json``` for a read-only collection (no traffic / no toggle).
       render: text

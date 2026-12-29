@@ -2,7 +2,7 @@
 
 **简体中文** | [English](selftest-and-troubleshooting.en.md) · [返回项目首页](../../README.md) · [文档目录](../README.md)
 
-ZWRT v4.0 在所有 `ZX279133` / `ZX279132` 固件中内置了一站式四分区 `ZFP V4.0` 硬件自检命令 `/usr/sbin/zwrt-ppu-selftest` 与 7 包解耦专项诊断 CLI。**提交任何故障 Issue 前，请务必先在设备 SSH 终端执行下述自检与采集命令。**
+ZWRT `nnp` 分支在所有 `ZX279133` / `ZX279132` 固件中内置了一站式 **NNP 硬件自检命令 `/usr/sbin/zwrt-ppu-selftest`** 与 7 包解耦专项诊断 CLI。**提交任何故障 Issue 前，请务必先在设备 SSH 终端执行下述自检与采集命令。**
 
 ---
 
@@ -11,32 +11,32 @@ ZWRT v4.0 在所有 `ZX279133` / `ZX279132` 固件中内置了一站式四分区
 `zwrt-ppu-selftest` 会自动识别当前设备硬件画像（`ZX279133 / ZX279132`、`DSA / 直连光猫 / ZX279201 伴随桥`、`0-WOE / mt76 / ath12k`、`PON`、`USB`、`BTTL SEC`），并逐域输出 `PASS / FAIL / SKIP` 判定：
 
 ```bash
-# 1. 全量自检（提 Issue 必跑：覆盖 9 大加速域 + 网关流量探测 + zfp-sqm 无损热切换自检）
+# 1. 全量自检（提 Issue 必跑：覆盖 9 大 NNP 加速域 + 网关流量探测 + SQM 策略重载自检）
 zwrt-ppu-selftest --all
 
 # 2. 结构化单行 JSON 汇总（提 Issue 必贴！与 --all 组合输出完整探测报告）
 zwrt-ppu-selftest --all --json
 
 # 3. 其他专项参数：
-zwrt-ppu-selftest --quick         # 纯只读毫秒级巡检（不发探测包、不触发动态热切换，适合业务高峰期采样）
+zwrt-ppu-selftest --quick         # 纯只读毫秒级巡检（不发探测包、不触发 SQM 重载，适合业务高峰期采样）
 zwrt-ppu-selftest --json          # 单独执行等同 --quick --json（纯只读 JSON 输出）
-zwrt-ppu-selftest --live-traffic  # 单独执行 ZCAM 硬件流表命中与 BMU 页池（bppe_cnt + bppi_cnt）零泄漏审计
-zwrt-ppu-selftest --toggle-test   # 单独执行 NPU-SQM (zfp-sqm) 运行期动态挂载/卸载与无损恢复测试
+zwrt-ppu-selftest --live-traffic  # 单独执行网关探测流与 BMU 页池（bmu_free 稳态漂移 == 0）零泄漏审计
+zwrt-ppu-selftest --toggle-test   # 单独执行 NPU-SQM 运行期策略重载验证（若已启用 sqm-npu）
 ```
 
 ### `zwrt-ppu-selftest` 9 大测试域判定基准
 
 | 测试域编号与名称 | 核验内容与预期通过条件 |
 | :--- | :--- |
-| **`1.zfp-rss-esp-tnlrss`** | 校验 `npu.ko` 微码版本、Zone E1 `zfp-rss`、Zone G `zfp-esp`、隧道内层对称散列 `zfp-tnl-rss` 与 `zfp-frag`（`ZX279132` 同步校验 Zone E1 冷启动 SPR 序言与 `0x533` 跳板装载状态） |
-| **`2.zfp-wifi-woe-overlay`** | 校验 `zx279133_wifi` 状态：`zfp-wifi` 常驻；`0-WOE` 无无线机型强制要求 WOE 槽位为 0 且 `woe_present=0`；`mt76` / `ath12k` 机型校验各自 `zfp-woe-mtk` / `zfp-woe-qca` + `zfp-wmm` 覆盖区 |
-| **`3.zfp-pppoe-tnl-acl`** | 校验 WAN 双栈 PPPoE/IPoE、`zfp-tnl`（`4in6` / `PPPoE+4in6`）及 `zfp-acl` 源 MAC 限速门控，核对 `zx279133-wanid` 硬件条目 |
-| **`4.fnoffload-ZCAM-BMU`** | 校验 `fnoffload.ko` ZCAM 硬件流表、IPv6 前缀/邻居更新驱逐及 `zx279133-tm` BMU 页池（`bppe_cnt + bppi_cnt` 漂移 `<= 128`）零泄漏 |
-| **`5.zfp-omci-PON-SerDes`** | 校验声明式 PON SerDes HAL、Zone E1 `PC 8944` `zfp-omci` IDM 通道零阻塞与光模块状态（纯以太路由自动标 `SKIP` 且验证 0 槽 `IDLE`） |
-| **`6.zfp-l2b-x2g5-mesh`** | 校验 `RTL8372N` DSA 硬件桥卸载或 `zx279133-ge` + `zfp-l2b` / `zfp-l2b-epon` / `zfp-l2b-wifi` 二层桥接状态，以及 `ZX279201` `zfp-x2g5` / `fttr0` 通路 |
-| **`7.zfp-sqm-split-ELFs`** | 校验 `zfp-sqm`（`PC 10800`）无损热切换、USCH 遥测、6 个核心独立 ELF 完整性，并强制断言 `/dev/zx279133-seddr` 已彻底下线不存在 |
-| **`8.zfp-tun-Prism`** | 校验 `zfp-tun`（`PC 11800`）双栈 Fake-IP 位树与 `kmod-npu-tun` 协同状态（`ZX279133` 与 `ZX279132` 判定方式相同） |
-| **`9.zfp-usb-BTTL-SEC`** | 校验设备树 xHCI 门控 `zfp-usb`（`PC 11136..11163`）与 `/dev/zx279133-sec`、`/proc/crypto` BTTL SEC 硬件加解密引擎健康状态 |
+| **`1.nnp-core-cdev`** | 校验 `nnp` 内核模块、`/dev/nnp` 字符设备、`/sys/kernel/debug/nnp/` 17 个诊断节点、`nnp-ctl` 可读性及 `nnp.bin` 加载就绪状态（`fw_loaded=1`, `hw_ready=1`, `chip`, `end_pc`, `feat`） |
+| **`2.v2-wifi-woe`** | 校验 `/sys/kernel/debug/nnp/woe` 状态：`0-WOE` 无无线机型要求 `ops=none`、`enabled=0`、`hw_stas=0`；`mt76` / `ath12k` 机型校验 `kmod-zte-nnp-wed` 无线卸载回调与活跃 STA 计数 |
+| **`3.v2-wanid-encaplimit`** | 校验 `/sys/kernel/debug/nnp/wanid` 中 WAN 端口掩码、PPPoE/ACL 门控状态，以及 `4in6` 隧道 `encaplimit ignore` 配置 |
+| **`4.v2-bmu-tm-flows`** | 校验 `/sys/kernel/debug/nnp/{tm,flows,hw_snapshot,me_stats}` 中 DDR/ZCAM 硬件流表与 BMU 空闲页池水位（`bmu_free >= 7968` 且稳态漂移 `delta == 0`） |
+| **`5.v2-pon-omci-serdes`** | 校验 `/dev/zte-pon`、`/sys/kernel/debug/nnp/{pon_status,pon_hw_regs}`、SerDes 状态与 OMCI RX/TX 零 FIFO 阻塞（纯以太路由自动标 `SKIP`） |
+| **`6.v2-l2br-fttr-ports`** | 校验 `RTL8372N` DSA 硬件桥卸载或直连 GE + `/sys/kernel/debug/nnp/{l2br,fttr_fdb}` 二层 FDB 与 FTTR 节点状态 |
+| **`7.v2-sqm-qos-userland`** | 校验 `/sys/kernel/debug/nnp/{qos,sqm}`、`SDT 26` PLCR/DSCP 状态与 6 个核心独立用户态 ELF 完整性（含独立 `/usr/sbin/zte-client-limits`） |
+| **`8.v2-ext-hooks-tun`** | 校验 `/sys/kernel/debug/nnp/ext_hooks`（`ready=1`, `pool=[4096..8176)`, `free_slots/4080`, `active`）以及 `wiretap`、`vxlan`、`fakeip` 硬件分流状态 |
+| **`9.v2-usb-sec-periph`** | 校验 `/sys/kernel/debug/nnp/usb`、`/dev/zx279133-sec`、`/proc/crypto` BTTL SEC 硬件加解密引擎与 `/dev/peripheral` 状态 |
 
 ---
 
@@ -44,13 +44,14 @@ zwrt-ppu-selftest --toggle-test   # 单独执行 NPU-SQM (zfp-sqm) 运行期动�
 
 | 故障类别 | 专用 CLI 测试命令 | 内核 DebugFS / 状态节点 |
 | :--- | :--- | :--- |
-| **PON 光口注册 / O5 状态 / 光校准** | `zte-ponctl status`、`zte-ponctl status --json`<br>`zte-ponctl ddm`（光功率/温度/偏置电流）<br>`zte-ponctl datapath`、`zte-ponctl omci-dump`<br>`zte-pon-calibrate`（独立 BOSA 校准器）<br>`zte-onu-diag snapshot`（打印现场快照，**需手动脱敏**）<br>*(`ZX279131` 机型使用 `zx279131-pon-tools` 对应命令)* | `/sys/kernel/debug/zx279133_pon/status`<br>`/sys/kernel/debug/zx279133_pon/hw_regs`<br>`/tmp/run/zte-pon-calib.state` |
-| **纯二层光猫桥 / IPTV / FTTR 伴随桥** | `zte-ponctl l2br --json`<br>`zte-onu-bridge-test`<br>`zte-miniolt-ctl` / `zte-fttrd` 状态 | `/sys/kernel/debug/zx279133-l2br`<br>`/sys/bus/spi/drivers/zx279201/*` |
-| **WAN/LAN 映射 / 硬件流表 / 4in6** | `/usr/libexec/zx279133-wan-ports` | `/sys/kernel/debug/zx279133-wanid`<br>`/sys/kernel/debug/zx279133-flows*`<br>`/sys/kernel/debug/zx279133-tm`<br>`/proc/net/nf_flowtable_summary`<br>`/proc/net/nf_flowtable_clients` |
-| **Wi-Fi 6 (`mt76`) / Wi-Fi 7 (`ath12k` / `mt7996e`) 无线卸载** | `iw dev`、`lspci` | `/sys/kernel/debug/zx279133_wifi`<br>`/sys/kernel/debug/zx279133-woe`（MT7916）<br>`/sys/kernel/debug/zx279133-qca-woe`（QCN9224/6224）<br>`/sys/kernel/debug/zx279133_reorder` |
-| **NPU Smart SQM v5 / 单机限速** | `sqm-npu-ctl status`<br>`npu-qos status`<br>`zte-client-limits list` | `/dev/zx279133-ctl` QoS 遥测输出、`zx279133-tm` 计数 |
-| **TUN 透明代理（Prism / Mihomo / Sing-box）** | `zwrt-ppu-selftest --quick` | `/sys/module/tun`（`kmod-npu-tun`）、`/sys/kernel/debug/zx279133-tun` |
-| **USB 卸载 & BTTL SEC 硬件加解密** | `zx-sec-ctl` | `/sys/kernel/debug/zx279133_usb`<br>`grep zx279133 /proc/crypto` |
+| **NNP 核心状态 / 表项 / 外挂指令槽** | `zwrt-ppu-selftest --quick`<br>`nnp-ctl status` / `nnp-ctl hw-snapshot` | `/sys/kernel/debug/nnp/status`<br>`/sys/kernel/debug/nnp/tables`<br>`/sys/kernel/debug/nnp/ext_hooks`<br>`/sys/kernel/debug/nnp/me_stats` |
+| **PON 光口注册 / O5 状态 / 光校准** | `zte-ponctl status`、`zte-ponctl status --json`<br>`zte-ponctl ddm`（光功率/温度/偏置电流）<br>`zte-ponctl datapath`、`zte-ponctl omci-dump`<br>`zte-pon-calibrate`（独立 BOSA 校准器）<br>`zte-onu-diag snapshot`（打印现场快照，**需手动脱敏**）<br>*(`ZX279131` 机型使用 `zx279131-pon-tools` 对应命令)* | `/sys/kernel/debug/nnp/pon_status`<br>`/sys/kernel/debug/nnp/pon_hw_regs`<br>`/tmp/run/zte-pon-calib.state` |
+| **纯二层光猫桥 / IPTV / FTTR 伴随桥** | `zte-ponctl l2br --json`<br>`zte-onu-bridge-test`<br>`zte-miniolt-ctl` / `zte-fttrd` 状态 | `/sys/kernel/debug/nnp/l2br`<br>`/sys/kernel/debug/nnp/fttr_fdb`<br>`/sys/bus/spi/drivers/zx279201/*` |
+| **WAN/LAN 映射 / 硬件流表 / `SE_STAT 0x1d`** | `/usr/libexec/zx279133-wan-ports` | `/sys/kernel/debug/nnp/wanid`<br>`/sys/kernel/debug/nnp/ft_stats`<br>`/sys/kernel/debug/nnp/flows`<br>`/sys/kernel/debug/nnp/tm`<br>`/proc/net/nf_flowtable_summary`<br>`/proc/net/nf_flowtable_clients` |
+| **Wi-Fi 6 (`mt76`) / Wi-Fi 7 (`ath12k` / `mt7996e`) 无线卸载** | `iw dev`、`lspci` | `/sys/kernel/debug/nnp/woe`<br>`/sys/kernel/debug/zte_nnp_wed/status`<br>`/sys/kernel/debug/zte_nnp_wed/conservation_check`<br>`/sys/kernel/debug/zte_nnp_wed/mlo_ba_table` |
+| **NPU Smart SQM / 单机限速** | `sqm-npu-ctl status`、`sqm-npu-ctl connections`<br>`npu-qos status`<br>`zte-client-limits list` | `/dev/nnp` 控制面遥测<br>`/sys/kernel/debug/nnp/qos`<br>`/sys/kernel/debug/nnp/sqm` |
+| **TUN 透明代理（Prism / Mihomo / Sing-box）** | `zwrt-ppu-selftest --quick` | `/sys/module/tun`（`kmod-npu-tun`）<br>`/sys/kernel/debug/nnp/xlate_flows` |
+| **USB 卸载 & BTTL SEC 硬件加解密** | `zx-sec-ctl` | `/sys/kernel/debug/nnp/usb`<br>`grep zx279133 /proc/crypto` |
 | **双分区槽位查询与切换（SR1010 / SR7420）** | `zte-fwslot status` / `zte-fwslot info -j` | `/proc/mtd` |
 
 ---
@@ -96,14 +97,15 @@ cat /etc/os-release
 echo "model=$(cat /tmp/sysinfo/model 2>/dev/null) board=$(cat /tmp/sysinfo/board_name 2>/dev/null)"
 uname -a
 
-echo "=== 2. ZFP 4-Zone Self-Test ==="
+echo "=== 2. NNP 9-Domain Self-Test & DebugFS ==="
 if command -v zwrt-ppu-selftest >/dev/null 2>&1; then
   zwrt-ppu-selftest --all
   zwrt-ppu-selftest --all --json
 fi
+cat /sys/kernel/debug/nnp/status /sys/kernel/debug/nnp/ft_stats /sys/kernel/debug/nnp/ext_hooks 2>/dev/null
 
 echo "=== 3. Kernel Alerts ==="
-dmesg | grep -Ei 'zx27913|npu|ppu|pon|woe|fnoffload|fttr|warn|bug|oops|panic' | tail -n 80
+dmesg | grep -Ei 'zx27913|nnp|npu|ppu|pon|woe|wed|fttr|warn|bug|oops|panic' | tail -n 80
 ```
 
 > [!CAUTION]

@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Device Tree for STAR-NET SG659HZ NoWiFi.
+ * Disables PCIe, MSI, and WOE nodes and reclaims the 32 MiB WOE DDR carveout
+ * to reduce power consumption.
+ */
+/dts-v1/;
+
+#include "zx279133-star-sg659hz.dts"
+
+/ {
+	model = "STAR-NET SG659HZ NoWiFi";
+
+	reserved-memory {
+		/delete-node/ buffer@93000000;
+	};
+};
+
+&msi0 {
+	status = "disabled";
+};
+
+&pcie0 {
+	/delete-property/ zte,mt7916-disable-intx;
+	status = "disabled";
+};
+
+&msi1 {
+	status = "disabled";
+};
+
+&pcie1 {
+	/delete-property/ zte,mt7916-disable-intx;
+	status = "disabled";
+};
+
+&woe {
+	/delete-property/ memory-region;
+	status = "disabled";
+};

@@ -2,7 +2,7 @@
 
 - **适用机型**：ZTE ZXSLC SR7420（问天 BE7200 MAX，`compatible = "zte,zx279133-sr7420", "zte,zx279133"`）
 - **Target Profile**：`zte_zxslc-sr7420`
-- **适配基线**：ZWRT v4.0（`ZFP V4.0` + 7 包解耦用户态；社区机型通配加载）
+- **适配基线**：ZWRT `nnp`（NNP 开源微码栈 + 7 包解耦用户态；社区机型通配加载）
 - **验证状态**：v4.0 历史回归（启动、warm reboot、10G SFP+ 建链与 iperf3 吞吐、RTL8372N DSA、ath12k 双频/MLO 热切换、overlay 持久化、LED/按键驱动、CPU 频率调节、T1 trial 时序、U-Boot 白名单、坏内核 bootfail 3 次回退与 A CLI `fw_flashing` 恢复、`zwrt-ppu-selftest --all` FAIL=0）；合并上游 `next`（Linux 7.3.9 / backports 6.18.67）后已复测启动、warm reboot、trial、10G carrier、双频 AP/MLO、selftest、LED 与 overlay；iperf3 吞吐、CPU 调频、坏内核回退等沿用合并前 v4.0 实测记录。WiFi 客户端吞吐与 2.5G 对端吞吐未测
 - **硬件规格**：`ZX279133`（2× Cortex-A53 + 8 核 NPU）、1 GiB DDR、256 MiB SPI-NAND（Winbond W25N02KV）、`RTL8372N` 4× 2.5G RJ45（面板 `LAN3/LAN2/LAN1/WAN`；DSA `lan1`~`lan3` + `wan`）+ 1× 10G SFP+（`eth4`，`XMAC1` 10GBASE-R，作为 LAN）+ 2× Qualcomm QCN6224 Wi-Fi 7（`ath12k` 识别为 QCN9274 hw2.0）+ USB 3.0；前面板红/白状态灯、3 块 RGB 灯板（`PY32F030` MCU @ i2c0 `0x38`）与 reset / WPS 按键
 - **引导 / 分区特点**：原厂双槽（A/B 各 80 MiB，固件版本头固定在 `slot + 0x43E0000`），`cspboot`/U-Boot 按版本头 `serial` 选槽；**ZWRT 安装在 B 槽，A 槽保留原厂固件作为回退槽**；镜像内嵌 patched8 U-Boot（必须在白名单内）
@@ -273,7 +273,7 @@ sysupgrade /tmp/fw.img
 9. **MLO 为 hostapd 级开关**：默认普通双频 WiFi（v4.0 默认 SSID 为 `ZWRT-2G` / `ZWRT-5G`，请自行设置加密）；通过标准 `wireless` UCI 给 AP 设置 `option mlo=1` 并 `wifi reload`（数秒生效，无需重启）建立 `ap-mld0`/`ap-mld1`，改回 `0` 回退普通双频；`iw dev` 可查看 `ap-mld*`。驱动级回退（回到双 wiphy）不支持热切换，需改设备树/驱动后重刷。
 10. **LED 与网口状态**：前面板红/白状态灯走标准 `gpio-leds`，可由原生 LuCI LED 配置管理；RGB MCU 由 437 驱动暴露标准 multicolor LED，原厂场景动画暂未适配标准 LED 框架（见待办）；4×2.5G RJ45 与 SFP+ 网口 LED 仍依赖硬件默认行为。
 11. **Wi-Fi 依赖外部固件/板级数据**：`ath12k` 使用 `ath12k-firmware-qcn9274` 与按原厂 BDF 生成的 `board-2.bin`（两张卡分别为 2.4G/5G 分配 board-id）；原厂 `wifi` 分区只读保留为校准来源，v4.0 的 ath12k 校准提取 hotplug 在 `wlan` 标签缺失时回退查找 `wifi` 标签（SR7420 原厂标签为 `wifi`）。升级内核/backports/firmware 后需回归双频与 MLO（v4.0 双频/MLO 已验证）。
-12. **v4.0 WOE/32B 描述符**：按 v4.0 指南，SR7420 在设备树中启用 `&woe`（`woe_ddr_reserved` @ `0x93000000`，32 MiB）、在 `&nppt` 声明 `zte,woe-ext-desc-32b`、在主卡（`pcie0`，5G 卡）节点声明 `zte,woe-offload`（WOE 池单所有者，`pcie1` 不声明），并对接 `zfp-woe-qca`；v4.0 实测主卡 `pcie0` 占用 WOE 池、`zwrt-ppu-selftest --all` 通过（未做吞吐对比）。
+12. **WOE/32B 描述符**：本机型在设备树中启用 `&woe`（`woe_ddr_reserved` @ `0x93000000`，32 MiB）、在 `&nppt` 声明 `zte,woe-ext-desc-32b`、在主卡（`pcie0`，5G 卡）节点声明 `zte,woe-offload`（WOE 池单所有者，`pcie1` 不声明）；实测主卡 `pcie0` 占用 WOE 池、`zwrt-ppu-selftest --all` 通过（未做吞吐对比）。
 13. **v4.0 回归状态**：启动与 warm reboot、10G SFP+ 建链与 iperf3 吞吐（单流 1.11G/4 流 1.60G/反向 2.22G）、RTL8372N DSA 端口、`ath12k` 双频/MLO 热切换、`Plugin/.owrt` 持久化、LED 与按键驱动、CPU 频率调节（`schedutil`，500 MHz–1.3 GHz OPP）、T1 trial 时序、U-Boot 白名单、坏内核 `bootfail` 3 次回退、A 原厂 `fw_flashing -f` 写回 B 及 `zwrt-ppu-selftest --all`（PASS=8/FAIL=0/SKIP=1）已在 v4.0 实机验证；WiFi 客户端吞吐与 2.5G 对端吞吐未测。
 
 ---
@@ -288,7 +288,7 @@ fw_printenv bootfail bootbser               # 启动计数与上次 B serial
 devmem 0x10e10208 32                        # 0x131
 iw dev                                      # WiFi 接口
 cat /proc/net/dev                           # 有线/无线接口
-zwrt-ppu-selftest --all                    # ZFP V4.0 一站式自检（FAIL=0 为通过）
+zwrt-ppu-selftest --all                    # NNP 一站式硬件自检（FAIL=0 为通过）
 zwrt-ppu-selftest --all --json             # 结构化 JSON 汇总
 ```
 

@@ -74,15 +74,33 @@ function readQosSummary() {
 	let raw = null;
 	if (paths && length(paths) > 0)
 		raw = readfile(paths[0]);
-	if (!raw)
-		return { available: false, enabled: false };
-	let first = split(raw, '\n')[0] || '';
-	let kv = parseKv(first);
-	return {
-		available: true,
-		enabled: kv.enabled == 1,
-		plcr_buckets: kv.plcr_buckets || 0
-	};
+	if (raw) {
+		let first = split(raw, '\n')[0] || '';
+		let kv = parseKv(first);
+		return {
+			available: true,
+			enabled: kv.enabled == 1,
+			plcr_buckets: kv.plcr_buckets || 0
+		};
+	}
+
+	raw = readfile('/sys/kernel/debug/nnp/qos');
+	if (raw) {
+		let first = split(raw, '\n')[0] || '';
+		let kv = parseKv(first);
+		if (kv.flags != null) {
+			let flags = (type(kv.flags) == 'int')
+				? kv.flags
+				: (match('' + kv.flags, /^0[xX][0-9a-fA-F]+$/) ? hex(kv.flags) : 0);
+			return {
+				available: true,
+				enabled: ((flags & 1) != 0) || (kv.wan_dl_pipe == 1),
+				plcr_buckets: kv.plcr_meters || 0
+			};
+		}
+	}
+
+	return { available: false, enabled: false };
 }
 
 function detectSoc(live) {

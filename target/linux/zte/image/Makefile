@@ -104,9 +104,13 @@ endef
 
 ZX279132_COMMUNITY_MKS := \
 	$(TOPDIR)/target/linux/zte/image/boards/community/zte_g100.mk \
+	$(TOPDIR)/target/linux/zte/image/boards/community/zte_g100-nowifi.mk \
 	$(TOPDIR)/target/linux/zte/image/boards/community/zte_g7615a.mk \
+	$(TOPDIR)/target/linux/zte/image/boards/community/zte_g7615a-nowifi.mk \
 	$(TOPDIR)/target/linux/zte/image/boards/community/zte_hx5_fm1pro.mk \
-	$(TOPDIR)/target/linux/zte/image/boards/community/cmdc_hx5-fm1pro.mk
+	$(TOPDIR)/target/linux/zte/image/boards/community/zte_hx5_fm1pro-nowifi.mk \
+	$(TOPDIR)/target/linux/zte/image/boards/community/cmdc_hx5-fm1pro.mk \
+	$(TOPDIR)/target/linux/zte/image/boards/community/cmdc_hx5-fm1pro-nowifi.mk
 
 ifeq ($(SUBTARGET),zx279133)
 include routers.mk

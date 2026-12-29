@@ -1,6 +1,6 @@
 {
 	"luci-app-zte-oc": {
-		"description": "Grant access to ZTE ZX279133 NPU/CCI/NPPT frequency control",
+		"description": "Grant access to ZTE ZX279133 / ZX279132 NPU/CCI/NPPT frequency control",
 		"read": {
 			"ubus": {
 				"luci.zte-oc": [ "status" ]

@@ -12,11 +12,11 @@ ZWRT 采用 **7 包独立原生 ELF 解耦架构** 与标准 `target.mk` / `DEVI
 
 | 类别 | 软件包名称 | 自动装配机型范围 | 核心职责说明 |
 | :--- | :--- | :--- | :--- |
-| **NPU 三层核心驱动** | `kmod-zte-npu`、`kmod-zte-fnoffload`、`kmod-npu-tun` | `zte/zx279133` 全部 29 款机型 | L3 NPU 驱动（含 `ZFP V4.0` 四分区微码与 BTTL SEC）、L2 ZCAM 硬件流表卸载、64 帧批灌零 `sk_buff` XDP 直通 TUN 驱动 |
+| **NNP 核心微码与驱动栈** | `kmod-nnp`、`nnp-firmware`、`kmod-zte-nnp-wed`、`kmod-npu-tun` | `zte/zx279133` 与 `zte/zx279132` 全系机型 | 单体统一 NNP 核心驱动（含开源 `nnp.bin` / `nnp-eth.bin` 微码、DDR 4-way + ZCAM 流表、12 特性门控与 `ext_hooks` 动态槽池）、可选 Wi-Fi 6/7 WOE 加速伴生驱动与 XDP 直通 TUN 驱动 |
 | **DSA 交换机驱动** | `kmod-zte-rtl8372n` | `SR1010` / `SR1010 Max` / `SR7420` | `RTL8372N` 2.5G DSA 交换机与 10GBASE-R Conduit 硬件桥接卸载驱动 |
-| **直连 GE 与原生 PON** | `kmod-zte-direct-ge`、`kmod-zte-npu-pon` | `zte/zx279133` 全部 26 款 PON 光猫/网关 | 去型号化直连千兆口（`zx279133-ge.ko`）与 10G XG-PON / GPON / 10G-EPON 声明式 SerDes HAL 驱动 |
+| **直连 GE 与原生 PON** | `kmod-nnp`（内置直连 GE 与 PON SerDes HAL） | `zte/zx279133` 与 `zte/zx279132` 全部 PON 光猫/网关 | 集成于单体 `nnp.ko` 的直连千兆口与 10G XG-PON / XGS-PON / GPON / 10G-EPON 声明式 SerDes HAL 驱动 |
 | **伴随桥与面板灯** | `kmod-zte-zx279201`、`kmod-leds-zx279133-sr`、`kmod-leds-zx279133-ledboard` | 对应配备 `ZX279201` / 74HC595 移位灯 / RGB 灯板机型 | `ZX279201` 伴随桥（`UNI57` 2.5G 口与 `UNI56` FTTR 口管理）、16-bit 串行移位 LED 与 `SR7420` RGB MCU 驱动 |
-| **核心控制与硬件加密** | `zte-core`、`zte-client-limits`、`zte-wan-ports`、`zx-sec-ctl`、`libopenssl-devcrypto`、`kmod-tls` | `zte/zx279133` 全部 29 款机型 | `/dev/zx279133-ctl` SDK、**`zwrt-ppu-selftest` 9 域自检**、客户端 MAC 硬件限速、WAN/LAN 角色热同步、BTTL SEC `Half-ZC` / kTLS 硬件加速 |
+| **核心控制与硬件加密** | `zte-core`、`zte-client-limits`、`zte-wan-ports`、`zx-sec-ctl`、`libopenssl-devcrypto`、`kmod-tls` | `zte/zx279133` 与 `zte/zx279132` 全系机型 | `/dev/nnp` 控制面 SDK、**`zwrt-ppu-selftest` 9 域自检**、客户端 MAC 硬件限速、WAN/LAN 角色热同步、BTTL SEC `Half-ZC` / kTLS 硬件加速 |
 | **LAN 环路检测** | `zte-loopd` | `zte/zx279133` 全部机型（可选包） | 可选安装（未默认预装，安装后默认启用）：每个有线 LAN 口每 2 秒发一帧测试广播，本机的帧又回来即判为环路，关闭该口 300 秒后重试；不动 Wi-Fi、FTTR、WAN 口和开了 STP 的网桥。开关 `zte_loopd.global.enabled`，状态见 `/var/run/zte-loopd.state` |
 | **NPU Smart SQM v5** | `npu-qos`、`sqm-npu-policy`、`luci-app-zte-sqm` | `zte/zx279133` 全部 29 款机型 | NPU USCH/SSCH 整形器、1000 槽 SRAM DPI、`PLCR-4K` 限速、`ZOAF v2` 应用策略与 C11 `sqm-npu-autorate` |
 | **原生 PON 管理套件** | `zte-pon-tools`、`luci-app-zte-pon` | `zte/zx279133` 全部 26 款 PON 光猫/网关 | `zte-pond` / `zte-ponctl` / 独立 `zte-pon-calibrate`（多 BOSA & 双 BoB 校准）、DDM 光功率、SN/LOID/MAC 配置与 `zte-onu-diag` 诊断快照 |
@@ -35,8 +35,8 @@ ZWRT 采用 **7 包独立原生 ELF 解耦架构** 与标准 `target.mk` / `DEVI
 | :--- | :--- | :--- |
 | **`zte-audit`** + **`luci-app-zte-audit`** | `package/zte/{zte-audit,luci-app-zte-audit}` | **NPU 协同零轮询 L7 行为审计**：未启用时 `STATIC_KEY` 零指令/零内存开销；启用后支持 TLS SNI（含后量子分片拼接）、HTTP Host、QUIC v1/v2 解密审计与 96 KiB 流式 CRC32 UBIFS 持久化快照 |
 | **`zmesh`** + **`luci-app-zmesh`** | `package/fxfall/zmesh` | **跨平台 Mesh 主控中心**：模块化协议翻译器（`zmeshd` + `libzmeshd_ir` + `zmesh-ctl`），支持 OpenWrt `ubus`、EasyMesh/prplMesh、FTTR 与跨平台漫游控制 |
-| **`luci-app-zte-iptv`**<br>*(含 `zte-iptv-omcproxy`、`zte-iptv-msd`)* | `package/zte/` | **ZTE 全模式 IPTV 套件**：支持 IPTV 专网持久 PPPoE 拨号（自动派生唯一 MAC）、纯二层桥接（`zfp-l2b` 硬件快转）、A+B 混合口桥接（A 面未标记 VLAN 1 + B 面 tagged VLAN 透传 + Option 125 自动注入，见 [上海电信 IPTV 配置](../iptv-shanghai.md)）、纯 `fw4` IGMPv2/v3 & MLDv2 组播代理，以及组播/FCC/RTSP 转 HTTP 单播（MSD Hub） |
-| **`luci-app-prism`** | `package/fxfall/luci-app-prism` | **智能策略路由与 NPU 直通桥（Prism v2.0）**：联动 `kmod-npu-tun` XDP 直通与 `zfp-tun` 硬件分流、大陆 CIDR 绕行保活硬件流表、转发链 QUIC UDP/443 精细阻断及 BTTL SEC 状态监控 |
+| **`luci-app-zte-iptv`**<br>*(含 `zte-iptv-omcproxy`、`zte-iptv-msd`)* | `package/zte/` | **ZTE 全模式 IPTV 套件**：支持 IPTV 专网持久 PPPoE 拨号（自动派生唯一 MAC）、纯二层桥接（NNP `SDT 1` 硬件快转）、A+B 混合口桥接（A 面未标记 VLAN 1 + B 面 tagged VLAN 透传 + Option 125 自动注入，见 [上海电信 IPTV 配置](../iptv-shanghai.md)）、纯 `fw4` IGMPv2/v3 & MLDv2 组播代理，以及组播/FCC/RTSP 转 HTTP 单播（MSD Hub） |
+| **`luci-app-prism`** | `package/fxfall/luci-app-prism` | **智能策略路由与 NPU 直通桥（Prism）**：联动 `kmod-npu-tun` XDP 直通与 NNP `SDT 15/16` FakeIP/TUN 硬件分流、大陆 CIDR 绕行保活硬件流表、转发链 QUIC UDP/443 精细阻断及 BTTL SEC 状态监控 |
 | **`luci-app-flowproxy`** | `package/fxfall/luci-app-flowproxy` | **FlowProxy 分流与遥测控制面板**：采用 `FPSM v4` 4 KiB `/tmp/flowproxy/telemetry.shm` 无等待 Seqlock 共享内存遥测与广告过滤规则联动 |
 | **`luci-app-lumen`** | `package/fxfall/luci-app-lumen` | **纯 C 轻量级边缘网关（Lumen）**：集成 DDNS 动态域名、ACME 自动化 TLS 证书签发、反向代理、端口转发与系统安全入口 |
 | **`dae`** | `package/network/services/dae` | 基于 eBPF 的高性能透明代理核心（v2.1.1） |

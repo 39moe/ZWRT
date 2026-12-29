@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Device Tree for ZTE ZXHN G100 NoWiFi.
+ * Disables PCIe, MSI, Wi-Fi, and WOE nodes, cuts Wi-Fi power rails / holds
+ * PERST# asserted, and reclaims the 32 MiB WOE DDR carveout to reduce power
+ * consumption.
+ */
+/dts-v1/;
+
+#include "zx279132-zte-g100.dts"
+
+/ {
+	model = "ZTE ZXHN G100 NoWiFi";
+
+	reserved-memory {
+		/delete-node/ buffer@93000000;
+	};
+};
+
+&msi0 {
+	status = "disabled";
+};
+
+&pcie0 {
+	status = "disabled";
+	/delete-node/ pcie@0,0;
+};
+
+&msi1 {
+	status = "disabled";
+};
+
+&pcie1 {
+	status = "disabled";
+};
+
+&msi2 {
+	status = "disabled";
+};
+
+&pcie2 {
+	status = "disabled";
+};
+
+&woe {
+	/delete-property/ memory-region;
+	status = "disabled";
+};
+
+&gpio1 {
+	wifi-perst-hog {
+		/delete-property/ output-high;
+		output-low;
+	};
+};
+
+&gpio2 {
+	wifi-1v8-hog {
+		/delete-property/ output-high;
+		output-low;
+	};
+};
+
+&gpio4 {
+	wifi-3v3-hog {
+		/delete-property/ output-high;
+		output-low;
+	};
+
+	wifi-1v0-hog {
+		/delete-property/ output-high;
+		output-low;
+	};
+};

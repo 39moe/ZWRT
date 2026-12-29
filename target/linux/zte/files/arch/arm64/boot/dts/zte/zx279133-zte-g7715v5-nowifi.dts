@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Device Tree for ZTE ZXHN G7715V5 NoWiFi.
+ * Disables PCIe, MSI, Wi-Fi, and WOE nodes and reclaims the 32 MiB WOE DDR
+ * carveout to reduce power consumption.
+ */
+/dts-v1/;
+
+#include "zx279133-zte-g7715v5.dts"
+
+/ {
+	model = "ZTE ZXHN G7715V5 NoWiFi";
+
+	reserved-memory {
+		/delete-node/ buffer@93000000;
+	};
+};
+
+&msi0 {
+	status = "disabled";
+};
+
+&pcie0 {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	status = "disabled";
+	/delete-node/ pcie@0,0;
+};
+
+&msi1 {
+	status = "disabled";
+};
+
+&pcie1 {
+	status = "disabled";
+};
+
+&woe {
+	/delete-property/ memory-region;
+	status = "disabled";
+};

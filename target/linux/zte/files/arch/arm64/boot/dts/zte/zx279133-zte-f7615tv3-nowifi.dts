@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Device Tree for ZTE ZXHN F7615TV3 NoWiFi.
+ * Disables PCIe, MSI, and WOE nodes and reclaims the 32 MiB WOE DDR carveout
+ * to reduce power consumption.
+ */
+/dts-v1/;
+
+#include "zx279133-zte-f7615tv3.dts"
+
+/ {
+	model = "ZTE ZXHN F7615TV3 NoWiFi";
+
+	reserved-memory {
+		/delete-node/ buffer@93000000;
+	};
+};
+
+&msi0 {
+	status = "disabled";
+};
+
+&pcie0 {
+	status = "disabled";
+};
+
+&msi1 {
+	status = "disabled";
+};
+
+&pcie1 {
+	status = "disabled";
+};
+
+&woe {
+	/delete-property/ memory-region;
+	status = "disabled";
+};

@@ -2,13 +2,13 @@
 
 [简体中文](selftest-and-troubleshooting.md) | **English** · [Back to Project Root](../../README.en.md) · [Documentation](../README.en.md)
 
-Every `ZX279133` / `ZX279132` ZWRT v4.0 image ships with the onboard four-zone `ZFP V4.0` hardware verifier `/usr/sbin/zwrt-ppu-selftest` alongside decoupled domain CLI utilities. **Before opening any bug report, run the self-test and diagnostic commands below over SSH and attach their text output.**
+Every `ZX279133` / `ZX279132` ZWRT `nnp` image ships with the onboard **NNP hardware verifier `/usr/sbin/zwrt-ppu-selftest`** alongside decoupled domain CLI utilities. **Before opening any bug report, run the self-test and diagnostic commands below over SSH and attach their text output.**
 
 ---
 
 ## 1. Primary One-Command Verifier: `zwrt-ppu-selftest`
 
-`zwrt-ppu-selftest` automatically fingerprints the active board (`ZX279133 / ZX279132`, `DSA / direct ONU / ZX279201 companion`, `0-WOE / mt76 / ath12k`, `PON`, `USB`, `BTTL SEC`) and evaluates 9 hardware acceleration domains (`PASS / FAIL / SKIP`):
+`zwrt-ppu-selftest` automatically fingerprints the active board (`ZX279133 / ZX279132`, `DSA / direct ONU / ZX279201 companion`, `0-WOE / mt76 / ath12k`, `PON`, `USB`, `BTTL SEC`) and evaluates 9 NNP hardware acceleration domains (`PASS / FAIL / SKIP`):
 
 ```bash
 # 1. Full hardware verification suite (recommended first step for bug reports)
@@ -18,25 +18,25 @@ zwrt-ppu-selftest --all
 zwrt-ppu-selftest --all --json
 
 # 3. Specialized modes:
-zwrt-ppu-selftest --quick         # Non-intrusive read-only check (no probe packets, no SQM toggle)
+zwrt-ppu-selftest --quick         # Non-intrusive read-only check (no probe packets, no SQM reload)
 zwrt-ppu-selftest --json          # Read-only quick check formatted as JSON
-zwrt-ppu-selftest --live-traffic  # Active ZCAM flow-hit & BMU page-pool (bppe_cnt + bppi_cnt) zero-leak audit
-zwrt-ppu-selftest --toggle-test   # Lossless runtime NPU-SQM (zfp-sqm) hook arm/disarm verification
+zwrt-ppu-selftest --live-traffic  # Active gateway probe & BMU free-pool (steady-state delta == 0) zero-leak audit
+zwrt-ppu-selftest --toggle-test   # Exercise SQM policy reload when sqm-npu is enabled
 ```
 
 ### Understanding the 9 `zwrt-ppu-selftest` Domains
 
 | Domain | Verification Scope & Expected Outcome |
 | :--- | :--- |
-| **`1.zfp-rss-esp-tnlrss`** | Verifies `npu.ko` microcode revision, Zone E1 `zfp-rss`, Zone G `zfp-esp`, inner-tunnel symmetric `zfp-tnl-rss`, and `zfp-frag` (plus `ZX279132` Zone E1 SPR zeroing prologue & `0x533` SE trampolines) |
-| **`2.zfp-wifi-woe-overlay`** | Verifies `zx279133_wifi`: `zfp-wifi` resident; `0-WOE` non-Wi-Fi boards must assert zero WOE slots (`woe_present=0`); `mt76` / `ath12k` boards verify `zfp-woe-mtk` / `zfp-woe-qca` + `zfp-wmm` |
-| **`3.zfp-pppoe-tnl-acl`** | Verifies dual-stack WAN PPPoE/IPoE, `zfp-tnl` (`4in6` / `PPPoE+4in6`), `zfp-acl` source-MAC policer gate, and `zx279133-wanid` hardware records |
-| **`4.fnoffload-ZCAM-BMU`** | Verifies `fnoffload.ko` ZCAM hardware flowtable, IPv6 prefix/neighbor eviction, and `zx279133-tm` BMU page-pool balance (`bppe_cnt + bppi_cnt` drift `<= 128`) |
-| **`5.zfp-omci-PON-SerDes`** | Verifies declarative PON SerDes HAL, Zone E1 `PC 8944` `zfp-omci` IDM queue health, and optical state (`SKIP` + 0-slot `IDLE` on pure Ethernet routers) |
-| **`6.zfp-l2b-x2g5-mesh`** | Verifies `RTL8372N` DSA bridge offload or `zx279133-ge` + `zfp-l2b` / `zfp-l2b-epon` / `zfp-l2b-wifi` L2 bridge state, plus `ZX279201` `zfp-x2g5` / `fttr0` datapath |
-| **`7.zfp-sqm-split-ELFs`** | Verifies `zfp-sqm` (`PC 10800`) lossless hot-toggle, USCH telemetry, 6 split core ELFs, and asserts `/dev/zx279133-seddr` is absent post-decommission |
-| **`8.zfp-tun-Prism`** | Verifies `zfp-tun` (`PC 11800`) dual-stack Fake-IP bit-trie and `kmod-npu-tun` state (checked the same way on `ZX279133` and `ZX279132`) |
-| **`9.zfp-usb-BTTL-SEC`** | Verifies DT `xHCI`-gated `zfp-usb` (`PC 11136..11163`) and `/dev/zx279133-sec` + `/proc/crypto` BTTL SEC hardware crypto engine health |
+| **`1.nnp-core-cdev`** | Verifies `nnp` kernel module, `/dev/nnp`, all 17 `/sys/kernel/debug/nnp/` nodes, `nnp-ctl` readability, and `nnp.bin` readiness (`fw_loaded=1`, `hw_ready=1`, `chip`, `end_pc`, `feat`) |
+| **`2.v2-wifi-woe`** | Verifies `/sys/kernel/debug/nnp/woe`: `0-WOE` non-Wi-Fi boards assert `ops=none`, `enabled=0`, `hw_stas=0`; `mt76` / `ath12k` boards verify `kmod-zte-nnp-wed` callbacks and active STA count |
+| **`3.v2-wanid-encaplimit`** | Verifies `/sys/kernel/debug/nnp/wanid` WAN port mask, PPPoE/ACL gates, and `4in6` tunnel `encaplimit ignore` |
+| **`4.v2-bmu-tm-flows`** | Verifies `/sys/kernel/debug/nnp/{tm,flows,hw_snapshot,me_stats}` DDR/ZCAM hardware flowtables and BMU free pool (`bmu_free >= 7968` and steady-state `delta == 0`) |
+| **`5.v2-pon-omci-serdes`** | Verifies `/dev/zte-pon`, `/sys/kernel/debug/nnp/{pon_status,pon_hw_regs}`, SerDes status, and zero OMCI FIFO stalls (`SKIP` on pure Ethernet routers) |
+| **`6.v2-l2br-fttr-ports`** | Verifies `RTL8372N` DSA bridge offload or direct GE + `/sys/kernel/debug/nnp/{l2br,fttr_fdb}` L2 FDB and FTTR nodes |
+| **`7.v2-sqm-qos-userland`** | Verifies `/sys/kernel/debug/nnp/{qos,sqm}`, `SDT 26` PLCR/DSCP state, and 6 standalone userspace ELFs (including standalone `/usr/sbin/zte-client-limits`) |
+| **`8.v2-ext-hooks-tun`** | Verifies `/sys/kernel/debug/nnp/ext_hooks` (`ready=1`, `pool=[4096..8176)`, `free_slots/4080`, `active`) plus `wiretap`, `vxlan`, and `fakeip` offload state |
+| **`9.v2-usb-sec-periph`** | Verifies `/sys/kernel/debug/nnp/usb`, `/dev/zx279133-sec`, `/proc/crypto` BTTL SEC engine, and `/dev/peripheral` |
 
 ---
 
@@ -44,13 +44,14 @@ zwrt-ppu-selftest --toggle-test   # Lossless runtime NPU-SQM (zfp-sqm) hook arm/
 
 | Subsystem | Dedicated CLI Commands | Kernel DebugFS / Proc Nodes |
 | :--- | :--- | :--- |
-| **PON Registration / O5 / BOSA Calibration** | `zte-ponctl status`, `zte-ponctl status --json`<br>`zte-ponctl ddm` (RX/TX power, temp, bias)<br>`zte-ponctl datapath`, `zte-ponctl omci-dump`<br>`zte-pon-calibrate`<br>`zte-onu-diag snapshot` (**redact manually before posting!**)<br>*(`ZX279131` uses `zx279131-pon-tools`)* | `/sys/kernel/debug/zx279133_pon/status`<br>`/sys/kernel/debug/zx279133_pon/hw_regs`<br>`/tmp/run/zte-pon-calib.state` |
-| **L2 Optical Bridge / IPTV / FTTR Companion** | `zte-ponctl l2br --json`<br>`zte-onu-bridge-test`<br>`zte-miniolt-ctl` / `zte-fttrd` | `/sys/kernel/debug/zx279133-l2br`<br>`/sys/bus/spi/drivers/zx279201/*` |
-| **WAN/LAN Roles / Flowtable / 4in6** | `/usr/libexec/zx279133-wan-ports` | `/sys/kernel/debug/zx279133-wanid`<br>`/sys/kernel/debug/zx279133-flows*`<br>`/sys/kernel/debug/zx279133-tm`<br>`/proc/net/nf_flowtable_summary`<br>`/proc/net/nf_flowtable_clients` |
-| **Wi-Fi 6 (`mt76`) / Wi-Fi 7 (`ath12k` / `mt7996e`) WOE** | `iw dev`, `lspci` | `/sys/kernel/debug/zx279133_wifi`<br>`/sys/kernel/debug/zx279133-woe` (MT7916)<br>`/sys/kernel/debug/zx279133-qca-woe` (QCN9224/6224)<br>`/sys/kernel/debug/zx279133_reorder` |
-| **NPU Smart SQM v5 / Client Rate Limits** | `sqm-npu-ctl status`<br>`npu-qos status`<br>`zte-client-limits list` | `/dev/zx279133-ctl` QoS ioctl telemetry, `zx279133-tm` |
-| **Direct-TUN Proxy (Prism / Mihomo / Sing-box)** | `zwrt-ppu-selftest --quick` | `/sys/module/tun` (`kmod-npu-tun`), `/sys/kernel/debug/zx279133-tun` |
-| **USB Offload & BTTL SEC Crypto** | `zx-sec-ctl` | `/sys/kernel/debug/zx279133_usb`<br>`grep zx279133 /proc/crypto` |
+| **NNP Core / Tables / External Slots** | `zwrt-ppu-selftest --quick`<br>`nnp-ctl status` / `nnp-ctl hw-snapshot` | `/sys/kernel/debug/nnp/status`<br>`/sys/kernel/debug/nnp/tables`<br>`/sys/kernel/debug/nnp/ext_hooks`<br>`/sys/kernel/debug/nnp/me_stats` |
+| **PON Registration / O5 / BOSA Calibration** | `zte-ponctl status`, `zte-ponctl status --json`<br>`zte-ponctl ddm` (RX/TX power, temp, bias)<br>`zte-ponctl datapath`, `zte-ponctl omci-dump`<br>`zte-pon-calibrate`<br>`zte-onu-diag snapshot` (**redact manually before posting!**)<br>*(`ZX279131` uses `zx279131-pon-tools`)* | `/sys/kernel/debug/nnp/pon_status`<br>`/sys/kernel/debug/nnp/pon_hw_regs`<br>`/tmp/run/zte-pon-calib.state` |
+| **L2 Optical Bridge / IPTV / FTTR Companion** | `zte-ponctl l2br --json`<br>`zte-onu-bridge-test`<br>`zte-miniolt-ctl` / `zte-fttrd` | `/sys/kernel/debug/nnp/l2br`<br>`/sys/kernel/debug/nnp/fttr_fdb`<br>`/sys/bus/spi/drivers/zx279201/*` |
+| **WAN/LAN Roles / Flowtable / `SE_STAT 0x1d`** | `/usr/libexec/zx279133-wan-ports` | `/sys/kernel/debug/nnp/wanid`<br>`/sys/kernel/debug/nnp/ft_stats`<br>`/sys/kernel/debug/nnp/flows`<br>`/sys/kernel/debug/nnp/tm`<br>`/proc/net/nf_flowtable_summary`<br>`/proc/net/nf_flowtable_clients` |
+| **Wi-Fi 6 (`mt76`) / Wi-Fi 7 (`ath12k` / `mt7996e`) WOE** | `iw dev`, `lspci` | `/sys/kernel/debug/nnp/woe`<br>`/sys/kernel/debug/zte_nnp_wed/status`<br>`/sys/kernel/debug/zte_nnp_wed/conservation_check`<br>`/sys/kernel/debug/zte_nnp_wed/mlo_ba_table` |
+| **NPU Smart SQM / Client Rate Limits** | `sqm-npu-ctl status`, `sqm-npu-ctl connections`<br>`npu-qos status`<br>`zte-client-limits list` | `/dev/nnp` control telemetry<br>`/sys/kernel/debug/nnp/qos`<br>`/sys/kernel/debug/nnp/sqm` |
+| **Direct-TUN Proxy (Prism / Mihomo / Sing-box)** | `zwrt-ppu-selftest --quick` | `/sys/module/tun` (`kmod-npu-tun`)<br>`/sys/kernel/debug/nnp/xlate_flows` |
+| **USB Offload & BTTL SEC Crypto** | `zx-sec-ctl` | `/sys/kernel/debug/nnp/usb`<br>`grep zx279133 /proc/crypto` |
 | **Dual-Slot Status & Switching (SR1010 / SR7420)** | `zte-fwslot status` / `zte-fwslot info -j` | `/proc/mtd` |
 
 ---
@@ -96,14 +97,15 @@ cat /etc/os-release
 echo "model=$(cat /tmp/sysinfo/model 2>/dev/null) board=$(cat /tmp/sysinfo/board_name 2>/dev/null)"
 uname -a
 
-echo "=== 2. ZFP 4-Zone Self-Test ==="
+echo "=== 2. NNP 9-Domain Self-Test & DebugFS ==="
 if command -v zwrt-ppu-selftest >/dev/null 2>&1; then
   zwrt-ppu-selftest --all
   zwrt-ppu-selftest --all --json
 fi
+cat /sys/kernel/debug/nnp/status /sys/kernel/debug/nnp/ft_stats /sys/kernel/debug/nnp/ext_hooks 2>/dev/null
 
 echo "=== 3. Kernel Alerts ==="
-dmesg | grep -Ei 'zx27913|npu|ppu|pon|woe|fnoffload|fttr|warn|bug|oops|panic' | tail -n 80
+dmesg | grep -Ei 'zx27913|nnp|npu|ppu|pon|woe|wed|fttr|warn|bug|oops|panic' | tail -n 80
 ```
 
 > [!CAUTION]

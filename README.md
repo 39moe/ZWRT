@@ -29,7 +29,7 @@
 | **硬件流控（SQM/PLCR）** | 原厂多套 QOS/FFE 表耦合，难以与标准 OpenWrt 协同 | 统一 `SDT 11` + `SDT 26`（**4,096 组**硬件 `SE_PLCR` 计量器），按需门控零空耗 |
 | **外挂扩展与维护性** | 无标准动态指令槽池，改微码风险极高且难以热插拔 | 开放 **`PC [4096..8176)` 4,080 槽动态指令池**（3 锚点 `ext_hooks` + 4 个 `SPA_PROG`）、静态指令校验器与 **100% 刷 `IDLE` 安全卸载** |
 
-> 完整 NNP vs OEM 详细对比、当前全部 SDT 表项规格、以及外挂指令槽驱动开发与「申领 / 注销」规范，请参阅：[`docs/architecture/nnp-architecture-and-ext-hooks.md`](docs/architecture/nnp-architecture-and-ext-hooks.md)。
+> 完整 NNP vs OEM 详细对比、当前全部 SDT 表项规格、以及外挂指令槽驱动开发与「申领 / 注销」规范，请参阅：[`docs/architecture/nnp-architecture-and-ext-hooks.md`](docs/architecture/nnp-architecture-and-ext-hooks.md) 与 [`docs/architecture/nnp-ext-hooks-slot-ledger.md`](docs/architecture/nnp-ext-hooks-slot-ledger.md)（外挂指令槽使用总表与申请表）。
 
 ---
 
@@ -42,7 +42,7 @@
 - **硬件流控（SQM）与可扩展外挂指令槽**：默认关闭流控保持最高线速；开启后由 `SDT 26`（4,096 组 `SE_PLCR`）接管队列与限速。外部内核模块可通过 `nnp_ext_api.h` 在 `PC [4096..8176)` 动态申领微码槽、挂载自定义转发逻辑并在卸载时安全归零。
 - **标准编译流程，易于维护和扩展**：无需私有打包脚本，直接 `make menuconfig` 选择机型即可编译。社区适配新光猫通常只需新增设备树（`.dts`）与镜像定义（`.mk`）两个文件。
 
-> 架构专题文档：[`docs/architecture/nnp-architecture-and-ext-hooks.md`](docs/architecture/nnp-architecture-and-ext-hooks.md)（NNP vs OEM 对比、SDT 表清单与外挂指令槽开发） · [`docs/architecture/zfp-v4-acceleration.md`](docs/architecture/zfp-v4-acceleration.md)（历史 ZFP V4.0 参考） · [`docs/build-and-packages/packages-matrix.md`](docs/build-and-packages/packages-matrix.md)（内置软件包矩阵）。
+> 架构专题文档：[`docs/architecture/nnp-architecture-and-ext-hooks.md`](docs/architecture/nnp-architecture-and-ext-hooks.md)（NNP vs OEM 对比、SDT 表清单与外挂指令槽开发） · [`docs/architecture/nnp-ext-hooks-slot-ledger.md`](docs/architecture/nnp-ext-hooks-slot-ledger.md)（外挂指令槽使用总表与申请表） · [`docs/build-and-packages/packages-matrix.md`](docs/build-and-packages/packages-matrix.md)（内置软件包矩阵）。
 
 ---
 
@@ -153,7 +153,7 @@ make -j$(nproc)
 | **`docs/flashing/`** | [刷机安全须知与 33 款机型刷机总表](docs/flashing/README.md) | [Flashing Guide & 33-Board Index](docs/flashing/README.en.md) | TTL 接线防变砖须知、5 类分区方案区别，以及 22 篇单机型详细刷机步骤 |
 | **`docs/build-and-packages/`** | [编译指南](docs/build-and-packages/build-guide.md) · [内置软件包与插件说明](docs/build-and-packages/packages-matrix.md) | [Build Guide](docs/build-and-packages/build-guide.en.md) · [Packages Matrix](docs/build-and-packages/packages-matrix.en.md) | 编译环境准备、特殊机型构建参数、默认驱动与可选 LuCI 插件清单 |
 | **`docs/diagnostics/`** | [硬件自检、常见排障与提单指南](docs/diagnostics/selftest-and-troubleshooting.md) | [Self-Test & Troubleshooting](docs/diagnostics/selftest-and-troubleshooting.en.md) | `zwrt-ppu-selftest` 9 项自检解读、光口/无线/流控命令行排查工具与日志脱敏说明 |
-| **`docs/architecture/`** | **[NNP 架构对比、SDT 表清单与外挂指令槽开发](docs/architecture/nnp-architecture-and-ext-hooks.md)** · [历史 `ZFP V4.0` 参考](docs/architecture/zfp-v4-acceleration.md) | [Hardware Offload & ZFP V4.0 Spec](docs/architecture/zfp-v4-acceleration.en.md) | NNP vs OEM 全维度对比、当前全部 SDT/DDR 表项与 12 特性位、外挂指令槽驱动开发与申领/注销规范 |
+| **`docs/architecture/`** | **[NNP 架构对比、SDT 表清单与外挂指令槽开发](docs/architecture/nnp-architecture-and-ext-hooks.md)** · **[外挂指令槽使用总表与申请表](docs/architecture/nnp-ext-hooks-slot-ledger.md)** | **[NNP Architecture & Ext-Hooks Guide](docs/architecture/nnp-architecture-and-ext-hooks.en.md)** · **[External Slot Ledger & Application Form](docs/architecture/nnp-ext-hooks-slot-ledger.en.md)** | NNP vs OEM 全维度对比、当前全部 SDT/DDR 表项与 12 特性位、外挂指令槽使用总表与社区 PR 申请规范 |
 | **`docs/development/`** | [新机型适配与 PR 提交规范](docs/development/new-device-and-pr-guide.md) | [Board Porting & PR Standards](docs/development/new-device-and-pr-guide.en.md) | 原厂硬件信息采集清单、`.dts + .mk` 模板、内核补丁与微码修改规范 |
 
 ---

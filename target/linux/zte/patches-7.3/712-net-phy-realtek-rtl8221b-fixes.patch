@@ -19,7 +19,7 @@ Subject: [PATCH] net: phy: realtek: RTL8221B SerDes and XMAC0 link fixes
  #define RTL_8221B_VB_CG				0x001cc849
  #define RTL_8221B_VM_CG				0x001cc84a
  #define RTL_8251B				0x001cc862
-@@ -2096,14 +2098,180 @@
+@@ -2096,14 +2098,499 @@
  	return phy_write_mmd(phydev, MDIO_MMD_VEND1, 0x6f11, 0x8020);
  }
  
@@ -108,10 +108,322 @@ Subject: [PATCH] net: phy: realtek: RTL8221B SerDes and XMAC0 link fixes
 +	return phy_write_mmd(phydev, MDIO_MMD_VEND1, 0x6f11, 0x8020);
 +}
 +
++#define RTL8221B_ZTE_FW_NAME		"zte/rtl8221b-vb-cg-patch.bin"
++#define RTL8221B_ZTE_FW_MAGIC		0x50545a52U /* "RZTP" LE */
++#define RTL8221B_ZTE_FW_FMT_VER		1U
++#define RTL8221B_ZTE_FW_MIN_PATCH_VER	0x0018U
++#define RTL8221B_ZTE_FW_MAX_ENTRIES	4096U
++
++struct rtl8221b_zte_fw_hdr {
++	__le32 magic;
++	__le16 fmt_ver;
++	__le16 patch_ver;
++	__le32 phy_id;
++	__le16 patch_key;
++	__le16 flags;
++	__le16 stage1_cnt;
++	__le16 stage2_cnt;
++	__le16 post_mmd31_cnt;
++	__le16 post_mmd30_cnt;
++	__le32 crc32;
++} __packed;
++
++struct rtl8221b_zte_fw_entry {
++	__le16 reg;
++	__le16 val;
++} __packed;
++
++static int rtl8221b_zte_write_mmd_tbl(struct phy_device *phydev, int devad,
++				      const struct rtl8221b_zte_fw_entry *tbl,
++				      size_t count)
++{
++	size_t i;
++	int ret;
++
++	for (i = 0; i < count; i++) {
++		ret = phy_write_mmd(phydev, devad,
++				    le16_to_cpu(tbl[i].reg),
++				    le16_to_cpu(tbl[i].val));
++		if (ret < 0)
++			return ret;
++	}
++
++	return 0;
++}
++
++static int rtl8221b_zte_load_oem_patch(struct phy_device *phydev)
++{
++	const struct rtl8221b_zte_fw_entry *entries, *stage1, *stage2;
++	const struct rtl8221b_zte_fw_entry *post_mmd31, *post_mmd30;
++	const struct rtl8221b_zte_fw_hdr *hdr;
++	const struct firmware *fw = NULL;
++	u16 patch_ver, patch_key;
++	size_t s1_cnt, s2_cnt, p31_cnt, p30_cnt, total_cnt, payload_len;
++	u32 calc_crc;
++	int prev_ver, val, ret;
++	bool in_patch = false;
++
++	/* Wait for PHY internal state LAN_ON (31.0xa420[1:0] == 3). */
++	ret = read_poll_timeout(phy_read_mmd, val,
++				val < 0 || (val & 0x0003) == 0x0003,
++				1000, 1000000, false,
++				phydev, MDIO_MMD_VEND2, 0xa420);
++	if (val < 0)
++		return val;
++	if (ret < 0) {
++		phydev_warn(phydev,
++			    "ZTE RTL8221B OEM patch skipped: LAN_ON timeout (0xa420=0x%04x)\n",
++			    val);
++		return 0;
++	}
++
++	/* Read current ROM/SRAM patch version (31.0xa436=0x801e -> 31.0xa438). */
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa436, 0x801e);
++	if (ret < 0)
++		return ret;
++	prev_ver = phy_read_mmd(phydev, MDIO_MMD_VEND2, 0xa438);
++	if (prev_ver < 0)
++		return prev_ver;
++	if (prev_ver >= RTL8221B_ZTE_FW_MIN_PATCH_VER)
++		return 0;
++
++	/*
++	 * Load optional external OEM microcode directly without userspace
++	 * sysfs fallback or missing-file warning spam; silently fall back to
++	 * ROM defaults when the firmware file is not installed.
++	 */
++	ret = request_firmware_direct(&fw, RTL8221B_ZTE_FW_NAME,
++				      &phydev->mdio.dev);
++	if (ret < 0) {
++		phydev_dbg(phydev,
++			   "optional ZTE RTL8221B OEM patch %s not available (%d), using ROM 0x%04x\n",
++			   RTL8221B_ZTE_FW_NAME, ret, prev_ver);
++		return 0;
++	}
++
++	if (fw->size < sizeof(*hdr)) {
++		phydev_warn(phydev, "ZTE RTL8221B OEM patch %s truncated (%zu bytes)\n",
++			    RTL8221B_ZTE_FW_NAME, fw->size);
++		ret = 0;
++		goto out_release;
++	}
++
++	hdr = (const struct rtl8221b_zte_fw_hdr *)fw->data;
++	if (le32_to_cpu(hdr->magic) != RTL8221B_ZTE_FW_MAGIC ||
++	    le16_to_cpu(hdr->fmt_ver) != RTL8221B_ZTE_FW_FMT_VER ||
++	    le16_to_cpu(hdr->flags) != 0 ||
++	    le32_to_cpu(hdr->phy_id) != RTL_8221B_VB_CG) {
++		phydev_warn(phydev,
++			    "ZTE RTL8221B OEM patch %s header mismatch (magic=0x%08x fmt=%u phy=0x%08x)\n",
++			    RTL8221B_ZTE_FW_NAME, le32_to_cpu(hdr->magic),
++			    le16_to_cpu(hdr->fmt_ver), le32_to_cpu(hdr->phy_id));
++		ret = 0;
++		goto out_release;
++	}
++
++	patch_ver = le16_to_cpu(hdr->patch_ver);
++	patch_key = le16_to_cpu(hdr->patch_key);
++	if (patch_ver < RTL8221B_ZTE_FW_MIN_PATCH_VER || prev_ver >= patch_ver) {
++		ret = 0;
++		goto out_release;
++	}
++
++	s1_cnt = le16_to_cpu(hdr->stage1_cnt);
++	s2_cnt = le16_to_cpu(hdr->stage2_cnt);
++	p31_cnt = le16_to_cpu(hdr->post_mmd31_cnt);
++	p30_cnt = le16_to_cpu(hdr->post_mmd30_cnt);
++	total_cnt = s1_cnt + s2_cnt + p31_cnt + p30_cnt;
++	payload_len = total_cnt * sizeof(*entries);
++	if (!total_cnt || total_cnt > RTL8221B_ZTE_FW_MAX_ENTRIES ||
++	    fw->size != sizeof(*hdr) + payload_len) {
++		phydev_warn(phydev,
++			    "ZTE RTL8221B OEM patch %s invalid size (%zu bytes, entries=%zu)\n",
++			    RTL8221B_ZTE_FW_NAME, fw->size, total_cnt);
++		ret = 0;
++		goto out_release;
++	}
++
++	calc_crc = crc32(~0U, fw->data + sizeof(*hdr), payload_len) ^ ~0U;
++	if (calc_crc != le32_to_cpu(hdr->crc32)) {
++		phydev_warn(phydev,
++			    "ZTE RTL8221B OEM patch %s CRC32 mismatch (0x%08x != 0x%08x)\n",
++			    RTL8221B_ZTE_FW_NAME, calc_crc,
++			    le32_to_cpu(hdr->crc32));
++		ret = 0;
++		goto out_release;
++	}
++
++	entries = (const struct rtl8221b_zte_fw_entry *)(fw->data + sizeof(*hdr));
++	stage1 = entries;
++	stage2 = stage1 + s1_cnt;
++	post_mmd31 = stage2 + s2_cnt;
++	post_mmd30 = post_mmd31 + p31_cnt;
++
++	/* Enter PHY Patch RAM request mode (31.0xb820 BIT(4), wait 31.0xb800 BIT(6)). */
++	ret = phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb820, 0, BIT(4));
++	if (ret < 0)
++		goto out_release;
++	in_patch = true;
++
++	ret = read_poll_timeout(phy_read_mmd, val,
++				val < 0 || (val & BIT(6)),
++				1000, 1000000, false,
++				phydev, MDIO_MMD_VEND2, 0xb800);
++	if (val < 0) {
++		ret = val;
++		goto err_unwind;
++	}
++	if (ret < 0) {
++		phydev_warn(phydev,
++			    "ZTE RTL8221B OEM patch skipped: patch_ready timeout (0xb800=0x%04x)\n",
++			    val);
++		phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb820, BIT(4), 0);
++		ret = 0;
++		goto out_release;
++	}
++
++	/* Unlock Patch RAM key and enable stage-1 auto-increment (0xb820 BIT(7)). */
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa436, 0x8024);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa438, patch_key);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa436, 0xb82e);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa438, 0x0001);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb820, 0, BIT(7));
++	if (ret < 0)
++		goto err_unwind;
++
++	ret = rtl8221b_zte_write_mmd_tbl(phydev, MDIO_MMD_VEND2,
++					 stage1, s1_cnt);
++	if (ret < 0)
++		goto err_unwind;
++
++	/* Clear 0xb820 BIT(7) before loading stage-2 table. */
++	ret = phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb820, BIT(7), 0);
++	if (ret < 0)
++		goto err_unwind;
++
++	ret = rtl8221b_zte_write_mmd_tbl(phydev, MDIO_MMD_VEND2,
++					 stage2, s2_cnt);
++	if (ret < 0)
++		goto err_unwind;
++
++	/* Commit Patch RAM and exit patch mode. */
++	ret = phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb896, BIT(0), 0);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xb892, 0x0000);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb896, 0, BIT(0));
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa436, 0x0000);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa438, 0x0000);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb82e, BIT(0), 0);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa436, 0x8024);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa438, 0x0000);
++	if (ret < 0)
++		goto err_unwind;
++	ret = phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb820, BIT(4), 0);
++	if (ret < 0)
++		goto out_release;
++	in_patch = false;
++
++	ret = read_poll_timeout(phy_read_mmd, val,
++				val < 0 || !(val & BIT(6)),
++				1000, 1000000, false,
++				phydev, MDIO_MMD_VEND2, 0xb800);
++	if (val < 0) {
++		ret = val;
++		goto out_release;
++	}
++	if (ret < 0) {
++		phydev_warn(phydev,
++			    "ZTE RTL8221B OEM patch exit timeout (0xb800=0x%04x)\n",
++			    val);
++		ret = 0;
++		goto out_release;
++	}
++
++	/* Apply OEM post-patch AFE/DSP/2.5GBASE-T equalizer tuning. */
++	ret = rtl8221b_zte_write_mmd_tbl(phydev, MDIO_MMD_VEND2,
++					 post_mmd31, p31_cnt);
++	if (ret < 0)
++		goto out_release;
++
++	if (p30_cnt) {
++		/* Clear 30.0x75f3 BIT(0) before applying MMD 30 post-tuning. */
++		ret = phy_write_mmd(phydev, MDIO_MMD_VEND1, 0x75f3, 0);
++		if (ret < 0)
++			goto out_release;
++		ret = rtl8221b_zte_write_mmd_tbl(phydev, MDIO_MMD_VEND1,
++						 post_mmd30, p30_cnt);
++		if (ret < 0)
++			goto out_release;
++	}
++
++	/* Stamp patch version and trigger PHY soft-restart (0x9200). */
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa436, 0x801e);
++	if (ret < 0)
++		goto out_release;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa438, patch_ver);
++	if (ret < 0)
++		goto out_release;
++	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, 0xa400, 0x9200);
++	if (ret < 0)
++		goto out_release;
++
++	/* Wait for BMCR_RESET (BIT(15)) to self-clear before SerDes arming. */
++	ret = read_poll_timeout(phy_read_mmd, val,
++				val < 0 || !(val & BIT(15)),
++				5000, 200000, false,
++				phydev, MDIO_MMD_VEND2, 0xa400);
++	if (val < 0) {
++		ret = val;
++		goto out_release;
++	}
++	if (ret < 0)
++		phydev_warn(phydev,
++			    "ZTE RTL8221B OEM patch soft-reset timeout (0xa400=0x%04x)\n",
++			    val);
++	msleep(20);
++
++	phydev_info(phydev,
++		    "ZTE RTL8221B OEM PHY patch 0x%04x loaded from %s (prev=0x%04x)\n",
++		    patch_ver, RTL8221B_ZTE_FW_NAME, prev_ver);
++	ret = 1;
++	goto out_release;
++
++err_unwind:
++	if (in_patch) {
++		phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb82e, BIT(0), 0);
++		phy_modify_mmd(phydev, MDIO_MMD_VEND2, 0xb820, BIT(7) | BIT(4), 0);
++	}
++out_release:
++	release_firmware(fw);
++	return ret;
++}
++
 +static int rtl822x_zte_config_init(struct phy_device *phydev, bool gen1)
 +{
 +	bool is_zte = of_machine_is_compatible("zte,zx279132") ||
 +		      of_machine_is_compatible("zte,zx279133");
++	bool oem_patched = false;
 +	int old_opt = -EINVAL;
 +	int ret;
 +
@@ -134,6 +446,13 @@ Subject: [PATCH] net: phy: realtek: RTL8221B SerDes and XMAC0 link fixes
 +				if (ret < 0)
 +					return ret;
 +				msleep(20);
++			}
++			if (!gen1 &&
++			    phydev->c45_ids.device_ids[MDIO_MMD_PMAPMD] == RTL_8221B_VB_CG) {
++				ret = rtl8221b_zte_load_oem_patch(phydev);
++				if (ret < 0)
++					return ret;
++				oem_patched = ret > 0;
 +			}
 +		}
 +		old_opt = phy_read_mmd(phydev, MDIO_MMD_VEND1,
@@ -164,7 +483,7 @@ Subject: [PATCH] net: phy: realtek: RTL8221B SerDes and XMAC0 link fixes
 +			return new_opt;
 +
 +		mode = new_opt & RTL822X_VND1_SERDES_OPTION_MODE_MASK;
-+		opt_changed = old_opt < 0 ||
++		opt_changed = oem_patched || old_opt < 0 ||
 +			      (old_opt & RTL822X_VND1_SERDES_OPTION_MODE_MASK) != mode;
 +
 +		ret = rtl822xb_zte_arm_serdes(phydev, mode, opt_changed);
@@ -202,7 +521,7 @@ Subject: [PATCH] net: phy: realtek: RTL8221B SerDes and XMAC0 link fixes
  }
  
  static int rtl822x_serdes_write(struct phy_device *phydev, u16 reg, u16 val)
-@@ -2820,6 +2988,18 @@
+@@ -2820,6 +3307,18 @@
  				     const struct phy_driver *phydrv)
  {
  	return phydev->phy_id == RTL_8221B && rtlgen_supports_mmd(phydev);
@@ -221,7 +540,7 @@ Subject: [PATCH] net: phy: realtek: RTL8221B SerDes and XMAC0 link fixes
  }
  
  static int rtl8221b_vb_cg_match_phy_device(struct phy_device *phydev,
-@@ -3240,14 +3420,15 @@
+@@ -3240,14 +3739,15 @@
  		.config_init	= rtl822x_config_init,
  		.inband_caps	= rtl822x_inband_caps,
  		.config_inband	= rtl822x_config_inband,
@@ -239,7 +558,7 @@ Subject: [PATCH] net: phy: realtek: RTL8221B SerDes and XMAC0 link fixes
  		.get_features	= rtl822x_get_features,
  		.config_aneg	= rtl822x_config_aneg,
  		.config_init	= rtl822xb_config_init,
-@@ -3261,6 +3442,26 @@
+@@ -3261,6 +3761,26 @@
  		.write_page	= rtl821x_write_page,
  		.read_mmd	= rtl822xb_read_mmd,
  		.write_mmd	= rtl822xb_write_mmd,

@@ -4,7 +4,7 @@
 
 - **Target Profile**：`zte_f7005tv3`
 - **硬件规格**：`ZX279133`（`133s` 安全启动，双核 Cortex-A53 1000 MHz）、`512 MiB` DDR3、`256 MiB` Winbond SPI-NAND（128 KiB 块）、`GN28L97` 光口（I2C1，`bob_GN28L96_{epon,gpon}.bin`）、1× 2.5G（`RTL8221B-VB-CG` @ MDIO0 PHY1，`0x001c:0xc849`）+ 3× 1G（无 USB、无 Wi-Fi）
-- **引导方案**：**`SecBoot nand-ubi`**（`16 MiB kernel @ 0x01700000` 裸 FIT `config-1` + `216 MiB ubi @ 0x02700000` 动态 UBI），通过 U-Boot 明文环境变量修改 `mtdparts` 与 `bootcmd` 绕过 `zxboot` 验签，实测冷重启正常，已在电信 10G-EPON 线路下开启 `D-13 v2` 硬件桥接卸载跑通实网。
+- **引导方案**：**`SecBoot nand-ubi`**（`16 MiB kernel @ 0x01700000` 裸 FIT `config-1` + `216 MiB ubi @ 0x02700000` 动态 UBI），通过 U-Boot 明文环境变量修改 `mtdparts` 与 `bootcmd` 绕过 `zxboot` 验签，实测冷重启正常，已在电信 10G-EPON 线路下开启 NNP 硬件桥接卸载跑通实网。
 
 > [!CAUTION]
 > **切勿套用 F7005MV3 的 `0x00700000` 分区偏移！**
@@ -112,5 +112,5 @@ reset
 
 1. **LOID 账号与密码需在 LuCI 手动填写**：`zte-core r36` / `zte-pon-tools r32` 起已统一中兴/创维 `TAGH0201` 标签映射（`2180=PONLOID`、`2181=PONPASSWD`），修复早期版本将 LOID 密码误解析到 `loid` 字段的问题；出于安全策略，ZWRT 默认不会将出厂 LOID/密码自动回填到 UCI，首次上机仍需在 LuCI **PON 设置**页面手动核对并填入自己的 **LOID 账号**与 **LOID 密码**。
 2. **切模式后建议重启一次**：将 PON 模式由默认的 `xgpon` 改到 `10gepon_asym`（运营商选 `CTC`）并保存后，建议直接重启一次光猫，让内核冷启动初始化 EPON SerDes 与 `bob_GN28L96_epon.bin` 校准。
-3. **纯二层桥接与硬件卸载**：2.5G 口为 `lan1`，千兆口 2~4 为 `lan2`~`lan4`。在 PON 页快速绑定光桥接（例如电信宽带 VLAN `41` untagged 到 `lan1`）并让上游路由器从 `lan1` 拨号，实测可正常激活 `D-13 v2` 硬件卸载（`ppu_armed=true`）。
+3. **纯二层桥接与硬件卸载**：2.5G 口为 `lan1`，千兆口 2~4 为 `lan2`~`lan4`。在 PON 页快速绑定光桥接（例如电信宽带 VLAN `41` untagged 到 `lan1`）并让上游路由器从 `lan1` 拨号，实测可正常激活 NNP 二层桥接硬件卸载。
 4. **回退原厂方法**：日后如需退回电信原厂，先恢复 `0x01700000` 起的 48 MiB 原厂 `kernel1`（`mtd0~5` 原本未动无需重写；在 ImmortalWrt 下因 `mtd6` 为 16 MiB，需将 `stock_kernel1_48m.bin` 按前 16 MiB 写回 `mtd6`、后 32 MiB 写回 `mtd7`，或先在 U-Boot 恢复原厂 `mtdparts` 后通过 U-Boot 写入），再到 U-Boot 将 `mtdparts` 恢复原厂定义并执行 `setenv bootcmd zxboot && saveenv`。
