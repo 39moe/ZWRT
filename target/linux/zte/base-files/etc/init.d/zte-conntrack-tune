@@ -1,0 +1,48 @@
+#!/bin/sh /etc/rc.common
+# Shared ZX279133 / ZX279132 RAM-adaptive nf_conntrack_max & hashsize tuning.
+# Runs after /etc/init.d/sysctl (START=11) to unlock full 4-Way SE DDR Hash
+# capacity across both SoCs after fnoffload removal (~1.2-1.4 KiB/bidir slab).
+
+START=18
+
+apply_conntrack_tuning() {
+	local mem_kb ct_max ct_buckets
+
+	[ -w /proc/sys/net/netfilter/nf_conntrack_max ] || return 0
+
+	mem_kb="$(awk '
+		/^MemTotal:/ { total = $2 }
+		/^CmaTotal:/ { cma = $2 }
+		END { print (total > cma ? total - cma : 0) }
+	' /proc/meminfo 2>/dev/null)"
+
+	if [ "${mem_kb:-0}" -ge 500000 ] 2>/dev/null; then
+		# >= 1 GiB boards (132 & 133 Tier-L: 253,952 DDR + ZCAM -> ~128k bidir)
+		ct_max=131072
+		ct_buckets=32768
+	elif [ "${mem_kb:-0}" -ge 320000 ] 2>/dev/null; then
+		# Standard 512 MiB boards (e.g. G7615 357 MiB non-CMA, 512M 133):
+		# direct nf_flow_table -> nnp (no fnoffload) -> 114,688 bidir = 229,376 DDR
+		ct_max=114688
+		ct_buckets=32768
+	elif [ "${mem_kb:-0}" -ge 200000 ] 2>/dev/null; then
+		# High-CMA 512 MiB boards (e.g. 96M-CMA g7715v5 ~275 MiB non-CMA):
+		ct_max=98304
+		ct_buckets=32768
+	else
+		ct_max=65536
+		ct_buckets=16384
+	fi
+
+	[ -w /sys/module/nf_conntrack/parameters/hashsize ] && \
+		printf '%s' "$ct_buckets" > /sys/module/nf_conntrack/parameters/hashsize 2>/dev/null || true
+	printf '%s' "$ct_max" > /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || true
+}
+
+boot() {
+	apply_conntrack_tuning
+}
+
+start() {
+	apply_conntrack_tuning
+}

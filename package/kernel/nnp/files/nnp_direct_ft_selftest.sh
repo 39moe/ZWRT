@@ -57,10 +57,10 @@ if [ -f "$DBG_NNP/flows" ] && [ -f "$DBG_NNP/ft_stats" ]; then
 		DDR_WAYS="$(printf "%s" "$FT_STATS" | sed -n 's/.*ddr_ways=\([^ ]*\).*/\1/p' | head -n 1)"
 		pass "L2.1 Demand-paged 4-Way DDR summary exported: ${FLOW_HDR} ddr_max=${MAX_F:-?} ddr_ways=${DDR_WAYS:-?}"
 		if [ "$CHIP" = "zx279132" ]; then
-			if [ -n "$MAX_F" ] && [ "$MAX_F" -gt 0 ] && [ "$MAX_F" -le 122880 ]; then
-				pass "L2.2 ZX279132 Tier-L Bank-0 1:1 clamp verified (ddr_max=$MAX_F <= 122880)"
+			if [ -n "$MAX_F" ] && [ "$MAX_F" -gt 0 ] && [ "$MAX_F" -le 253952 ]; then
+				pass "L2.2 ZX279132 Bank-0 2:1 shared-age DDR cap verified (ddr_max=$MAX_F <= 253952)"
 			else
-				fail "L2.2 ZX279132 ddr_max out of Bank-0 1:1 bounds (${MAX_F:-missing})"
+				fail "L2.2 ZX279132 ddr_max out of Bank-0 2:1 bounds (${MAX_F:-missing})"
 			fi
 		elif [ "$CHIP" = "zx279133" ]; then
 			if [ -n "$MAX_F" ] && [ "$MAX_F" -gt 0 ] && [ "$MAX_F" -le 253952 ]; then

@@ -121,12 +121,22 @@ static int nnp_xlate_hw_age_cb(void *ctx, uint32_t age_idx, bool *out_used)
 			if (!pe->occupied)
 				continue;
 			if (pe->has_46 && pe->age_idx_46 == age_idx) {
-				seen = &st->age_seen_46[i];
-				break;
+				if (!seen)
+					seen = &st->age_seen_46[i];
+				if (cur_gen != 0U &&
+				    st->age_seen_46[i] != cur_gen) {
+					seen = &st->age_seen_46[i];
+					break;
+				}
 			}
 			if (pe->has_64 && pe->age_idx_64 == age_idx) {
-				seen = &st->age_seen_64[i];
-				break;
+				if (!seen)
+					seen = &st->age_seen_64[i];
+				if (cur_gen != 0U &&
+				    st->age_seen_64[i] != cur_gen) {
+					seen = &st->age_seen_64[i];
+					break;
+				}
 			}
 		}
 		if (seen) {
