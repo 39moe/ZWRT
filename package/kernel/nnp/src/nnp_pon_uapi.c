@@ -568,14 +568,25 @@ static int nnp_pon_apply_uapi_config(struct nnp_pon_ctx *pon,
 		u8 target = (cfg->flags & ZTE_PON_CFG_F_SET_MODE) ?
 			    cfg->pon_mode : pon->pon_mode;
 		bool force = !!(cfg->flags & ZTE_PON_CFG_F_FORCE_REINIT);
+		bool rereg = !!(cfg->flags & ZTE_PON_CFG_F_REREGISTER);
+		bool same_live_mode = pon->mac_initialized && !pon->disabled &&
+				      !pon->emergency_stop && !force && !rereg &&
+				      target == pon->pon_mode;
 
 		if (!nnp_pon_mode_is_valid(target))
 			return -EINVAL;
 		pon->disabled = false;
 		pon->configured_by_uapi = true;
-		err = nnp_pon_hw_apply_mode(pon, target, force);
-		if (err)
-			return err;
+		if (same_live_mode) {
+			if ((cfg->flags & ZTE_PON_CFG_F_SET_CRED) &&
+			    (nnp_pon_mode_is_xgmac(pon->pon_mode) ||
+			     pon->pon_mode == NNP_PON_MODE_GPON))
+				nnp_pon_hw_apply_credentials(pon);
+		} else {
+			err = nnp_pon_hw_apply_mode(pon, target, force);
+			if (err)
+				return err;
+		}
 		nnp_pon_uapi_notify_state(pon);
 	} else if ((cfg->flags & ZTE_PON_CFG_F_SET_CRED) &&
 		   pon->mac_initialized &&

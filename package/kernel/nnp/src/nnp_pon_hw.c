@@ -1501,6 +1501,7 @@ int nnp_pon_hw_apply_mode(struct nnp_pon_ctx *pon, u8 mode, bool force)
 	pon->aux_gpon_tx_synced = false;
 	WRITE_ONCE(pon->mac_initialized, true);
 	spin_unlock_irqrestore(&pon->lock, flags);
+	nnp_pon_sync_carrier(pon);
 
 	if (nnp_pon_mode_is_xgmac(mode)) {
 		nnp_pon_hw_apply_credentials(pon);
