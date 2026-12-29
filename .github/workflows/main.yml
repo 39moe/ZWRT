@@ -71,6 +71,7 @@ env:
   CCACHE_MAXSIZE: 3G
   CCACHE_COMPRESS: true
   CCACHE_COMPILERCHECK: content
+  # 目标输出目录根据 DEVICE 动态推导（zx279133 平台为默认）
   OUT_DIR: bin/targets/zte/zx279133
 
 jobs:
@@ -292,6 +293,20 @@ jobs:
           done
 
           make defconfig
+
+          # ★ 关键：defconfig 之后再强制写入并校验 initramfs，确保开关真正生效
+          if [ "${INPUT_INITRAMFS}" = "true" ] || [ "${WITH_INITRAMFS}" = "true" ]; then
+            echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y" >> .config
+            # 部分 target 需要配套的 SQUASHFS initramfs 选项
+            echo "CONFIG_TARGET_ROOTFS_INITRAMFS_SQUASHFS=y" >> .config 2>/dev/null || true
+            make defconfig
+            if ! grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config; then
+              echo "::error::该 target 不支持独立 initramfs（CONFIG_TARGET_ROOTFS_INITRAMFS 被 defconfig 丢弃）"
+              exit 1
+            fi
+            echo "--- initramfs 开关已确认开启 ---"
+          fi
+
           grep -q "CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y" .config \
             || { echo "::error::机型 ${DEVICE} 未生效"; exit 1; }
 
@@ -352,7 +367,10 @@ jobs:
           make download -j8 2>&1 | tail -n 50 || {
             echo "::warning::并行下载失败，单线程重试"
             find dl -type f -size -1k -delete 2>/dev/null || true
-            make download -j1 V=s 2>&1 | tail -n 80
+            make download -j1 V=s 2>&1 | tail -n 80 || {
+              echo "::error::单线程下载也失败"
+              exit 1
+            }
           }
 
       - name: Build firmware
@@ -360,7 +378,10 @@ jobs:
           set -e -o pipefail
           make -j"$(( $(nproc) + 1 ))" 2>&1 | tee build.log || {
             echo "::warning::并行编译失败，单线程 V=s 重试"
-            make -j1 V=s 2>&1 | tee -a build.log
+            make -j1 V=s 2>&1 | tee -a build.log || {
+              echo "::error::单线程编译也失败，请查看 build.log"
+              exit 1
+            }
           }
 
       - name: Verify firmware version in rootfs
@@ -390,7 +411,7 @@ jobs:
           mkdir -p "${REL_DIR}"
           shopt -s nullglob
           cd "${OUT_DIR}"
-          for f in *sysupgrade.bin *initramfs*.itb *initramfs-factory.bin config.buildinfo *.manifest; do
+          for f in *sysupgrade.bin *initramfs*.itb *initramfs*.bin *initramfs-factory.bin config.buildinfo *.manifest; do
             [ -e "${f}" ] || continue
             case "${f}" in
               config.buildinfo|*.manifest) cp "${f}" "${REL_DIR}/" ;;
@@ -450,6 +471,13 @@ jobs:
           | 源码分支 | 上游 ${BRANCH} 最新（\`${BASE_SHA}\`，${BASE_DATE}） |
           | SQM 用户态 | 未叠加，使用上游最新 |"
 
+          # 显式列出可上传的文件，避免用 * 误传 build-tail.log 等
+          FILES=( *sysupgrade.bin *initramfs*.itb *initramfs*.bin config.buildinfo *.manifest sha256sums )
+          EXISTING=()
+          for f in "${FILES[@]}"; do
+            [ -e "$f" ] && EXISTING+=("$f")
+          done
+
           gh release create "zwrt-${DEVICE}-${STAMP}" \
             --title "ZWRT ${DEVICE} ${DATE_DISPLAY}" \
             --notes "${MIX_TABLE}
@@ -458,8 +486,4 @@ jobs:
           **软件包总数**：${PKG_TOTAL}
           **LuCI 应用**：
           ${PKG_LUCI}" \
-            *sysupgrade.bin *initramfs*.itb config.buildinfo *.manifest sha256sums 2>/dev/null || \
-          gh release create "zwrt-${DEVICE}-${STAMP}" \
-            --title "ZWRT ${DEVICE} ${DATE_DISPLAY}" \
-            --notes "${MIX_TABLE}" \
-            *
+            "${EXISTING[@]}"
