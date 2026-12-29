@@ -4,8 +4,561 @@ msgstr ""
 "Project-Id-Version: luci-app-zte-sqm 1.3.0\n"
 "Language: zh_Hans\n"
 
+
+msgid " (current "
+msgstr "（当前 "
+
+msgid " (download only)"
+msgstr " (仅限下行)"
+
+msgid " (kbit/s, 0 = unlimited)"
+msgstr " (kbit/s，0 不限)"
+
+msgid " (total "
+msgstr "（共 "
+
+msgid " (upload only)"
+msgstr " (仅限上行)"
+
+msgid " / saved on shutdown (keeping "
+msgstr " / 关机落盘（保留 "
+
+msgid " / upload "
+msgstr " / 上行 "
+
+msgid " L7 signatures"
+msgstr " 条七层特征"
+
+msgid " L7 signatures (custom_oaf.cfg takes precedence over oaf.db)."
+msgstr " 条七层特征（custom_oaf.cfg 优先级高于 oaf.db）。"
+
+msgid " MB (>3x download)"
+msgstr " MB (>3x 下行)"
+
+msgid " OAF rules; smart priority mode schedules traffic by Q0-Q7 weights."
+msgstr " 条 OAF 规则；智能优先模式下将按 Q0–Q7 权重调度。"
+
+msgid " With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply."
+msgstr " 当前 OAF 规则为 0：Q0–Q7 仍为均匀队列，仅带宽整形/限速生效。"
+
+msgid " active"
+msgstr " 生效"
+
+msgid " active rules"
+msgstr " 条活动规则"
+
+msgid " alerts pending acknowledgement"
+msgstr " 告警待确认"
+
+msgid " and "
+msgstr " 等 "
+
+msgid " and reload the NPU L7 rules?"
+msgstr " 并重新加载 NPU 七层规则？"
+
+msgid " application/category rate-limit or quota policies; manage them in the full policy view."
+msgstr " 条应用/分类限速或配额策略，可在完整策略面板中管理。"
+
+msgid " applications"
+msgstr " 应用"
+
+msgid " applications / "
+msgstr " 个应用 / "
+
+msgid " applications/"
+msgstr " 应用/"
+
+msgid " apps"
+msgstr " 款"
+
+msgid " apps · "
+msgstr " 款应用 · "
+
+msgid " apps ›"
+msgstr " 款应用 ›"
+
+msgid " buckets"
+msgstr " 桶"
+
+msgid " changes"
+msgstr " 项变更"
+
+msgid " client behavior profile"
+msgstr " 的终端行为画像"
+
+msgid " clients"
+msgstr " 台终端"
+
+msgid " clients (flows / active time / bytes / queue); the dialog can apply an NPU hardware rate limit"
+msgstr " 台终端上的用量明细（流数 / 活跃时长 / 字节 / 队列），弹窗内可下发 NPU 硬件限速"
+
+msgid " clients)"
+msgstr " 台终端）"
+
+msgid " connections"
+msgstr " 条连接"
+
+msgid " days ago"
+msgstr " 天前"
+
+msgid " days of history, freeing "
+msgstr " 天历史归档，释放 "
+
+msgid " days · "
+msgstr " 天 · "
+
+msgid " days · last "
+msgstr " 天 · 最近 "
+
+msgid " days, using "
+msgstr " 天，占用 "
+
+msgid " devices"
+msgstr " 台"
+
+msgid " differences"
+msgstr " 项差异"
+
+msgid " domain rules · "
+msgstr " 条域名规则 · "
+
+msgid " domains + "
+msgstr " 条域名 + "
+
+msgid " domains / "
+msgstr " 域名 / "
+
+msgid " each value must be between "
+msgstr " 每个值必须在 "
+
+msgid " entries"
+msgstr " 条"
+
+msgid " entries)"
+msgstr " 条）"
+
+msgid " entries, pending acknowledgement "
+msgstr " 条，待确认 "
+
+msgid " entries."
+msgstr " 条。"
+
+msgid " events"
+msgstr " 条事件"
+
+msgid " exercise snapshots"
+msgstr " 条演习快照"
+
+msgid " flows"
+msgstr " 条流"
+
+msgid " hardware limits"
+msgstr " 条硬件限速"
+
+msgid " host/application rules"
+msgstr " 条主机/应用"
+
+msgid " hours ago"
+msgstr " 小时前"
+
+msgid " invalid entries"
+msgstr " 条无效条目"
+
+msgid " is back online"
+msgstr " 已重新上线"
+
+msgid " items"
+msgstr " 项"
+
+msgid " min ago"
+msgstr " 分钟前"
+
+msgid " must be an integer."
+msgstr " 只能包含整数。"
+
+msgid " needs exactly 8 integers (Q0-Q7)."
+msgstr " 需要恰好 8 个整数（Q0–Q7）。"
+
+msgid " notifies you when it comes back online · "
+msgstr " 重新上线时会提醒你 · "
+
+msgid " online devices"
+msgstr " 台在线设备"
+
+msgid " pending acknowledgement)"
+msgstr " 条待确认）"
+
+msgid " removed"
+msgstr " 条已移除"
+
+msgid " rows"
+msgstr " 行"
+
+msgid " rules"
+msgstr " 条规则"
+
+msgid " rules · "
+msgstr " 规则 · "
+
+msgid " rules)"
+msgstr " 规则)"
+
+msgid " rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply."
+msgstr " 条，Q0–Q7 保持均匀 4096 B，仅总带宽整形与主机/应用限速生效。"
+
+msgid " s ago"
+msgstr " 秒前"
+
+msgid " signatures"
+msgstr " 特征"
+
+msgid " snapshots"
+msgstr " 条快照"
+
+msgid " snapshots + current)"
+msgstr " 条快照 + 当前）"
+
+msgid " snapshots with the same ID"
+msgstr " 条同 ID 快照"
+
+msgid " times"
+msgstr " 次"
+
+msgid " to "
+msgstr " 之间。"
+
+msgid " to compare; when none are selected, the two most recent are compared"
+msgstr " 条进行多次对比；未勾选时默认对比最近两次"
+
+msgid " whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them."
+msgstr " 条整机定时断网规则，此处编辑最近一条；清除将移除全部整机定时断网规则。"
+
+msgid " · 1 Gbps hardware loopback"
+msgstr " · 1Gbps 硬件环回"
+
+msgid " · NPU hardware MAC token bucket"
+msgstr " · NPU 硬件 MAC 令牌桶"
+
+msgid " · OAF rules "
+msgstr " · OAF 规则 "
+
+msgid " · always active"
+msgstr " · 常驻生效"
+
+msgid " · application "
+msgstr " · 应用 "
+
+msgid " · application limits "
+msgstr " 条 · 应用限速 "
+
+msgid " · archive cleanup starts after NTP sync"
+msgstr " · 待 NTP 同步后激活归档清理"
+
+msgid " · blocks the whole device on a weekly schedule"
+msgstr " · 按周计划自动阻断整机网络"
+
+msgid " · click a card to create a policy for that device"
+msgstr " · 点击卡片即可为该终端创建策略"
+
+msgid " · click any category or pie slice to view its applications, usage time and traffic, and apply a rate limit or policy"
+msgstr " · 点击任意大类或饼图扇区可查看该类下各应用使用时长、流量与一键限速/管控"
+
+msgid " · contains "
+msgstr " · 收录 "
+
+msgid " · cumulative "
+msgstr " · 累计 "
+
+msgid " · cumulative traffic "
+msgstr " · 累计流量 "
+
+msgid " · custom "
+msgstr " · 自定义 "
+
+msgid " · custom .cfg"
+msgstr " · 自定义 .cfg"
+
+msgid " · device-wide aggregate (no per-client breakdown)"
+msgstr " · 设备侧全局聚合（无终端明细）"
+
+msgid " · disabled"
+msgstr " · 已禁用"
+
+msgid " · duration "
+msgstr " · 时长 "
+
+msgid " · entry #"
+msgstr " · 记录 #"
+
+msgid " · hardware elephant/PCDN demotion "
+msgstr " · 硬件大象/PCDN降级 "
+
+msgid " · identified applications "
+msgstr " · 识别应用 "
+
+msgid " · includes icon pack"
+msgstr " · 含图标包"
+
+msgid " · last "
+msgstr " · 最近 "
+
+msgid " · merged "
+msgstr " · 已合并 "
+
+msgid " · not classified"
+msgstr " · 未参与划分"
+
+msgid " · online clients "
+msgstr " 条 · 在线终端 "
+
+msgid " · over the limit, the oldest "
+msgstr " · 超出上限，最早的 "
+
+msgid " · ready"
+msgstr " · 已就绪"
+
+msgid " · remaining "
+msgstr " · 剩余 "
+
+msgid " · restore "
+msgstr " · 恢复 "
+
+msgid " · selected for comparison"
+msgstr " · 已选中用于对比"
+
+msgid " · shaping buckets "
+msgstr " · 流控桶 "
+
+msgid " · single flow "
+msgstr " · 单流 "
+
+msgid " · single-flow/port-group PLCR "
+msgstr " 条 · 单流/端口组 PLCR "
+
+msgid " · size "
+msgstr " · 体积 "
+
+msgid " · total active time "
+msgstr " · 累计使用时长 "
+
+msgid " · total traffic "
+msgstr " · 总流量 "
+
+msgid " · unsaved"
+msgstr " · 未保存"
+
+msgid " · upload "
+msgstr " · 上行 "
+
+msgid " — active time and traffic breakdown by application in this category"
+msgstr " — 分类下各应用使用时长与流量明细"
+
+msgid " — application traffic and active-time profile"
+msgstr " — 应用流量与活跃时长画像"
+
+msgid " — per-client usage breakdown"
+msgstr " — 各终端用量明细"
+
+msgid "\" ("
+msgstr "」载入规则（"
+
+msgid "\" (↑"
+msgstr "」启用 NPU PLCR-4K 硬件限速（↑"
+
+msgid "\" category: active time, traffic and limits for all apps"
+msgstr "」分类下全部应用的活跃时长、流量与限速操作"
+
+msgid "\" global hit details and set an NPU PLCR-4K hardware limit"
+msgstr "」全局命中详情并设置 NPU PLCR-4K 硬件限速"
+
+msgid "\" in "
+msgstr "」在 "
+
+msgid "\" to the current configuration and pushes them to the NPU."
+msgstr "」的 Q0–Q7 队列权重写入当前配置并下发给 NPU。"
+
+msgid "\"%s\" must be higher than \"%s\"; this combination would be silently rewritten by the daemon."
+msgstr "「%s」必须大于「%s」；该组合会被守护进程静默改写。"
+
+msgid "\"%s\" must be lower than \"%s\"; this combination would be silently rewritten by the daemon."
+msgstr "「%s」必须小于「%s」；该组合会被守护进程静默改写。"
+
+msgid "\"."
+msgstr "」的硬件限速。"
+
+msgid "\"? NPU set rules will be re-synced immediately."
+msgstr "」？删除后将立即同步 NPU 集合规则。"
+
+msgid "# Zero-built-in-rules architecture: queues are split only when shaping is active, smart priority is selected and at least 1 OAF rule is loaded\n# App IDs 1–49999 are open for custom rules:\n#class Gaming @game\n101 Custom LAN server:[udp;;8211;;;] @game\ndomain bilivideo.com q2 Video & audio·Bilibili fast lane"
+msgstr "# 零内置规则架构：仅当启动流控、处于智能优先模式且至少加载 1 条 OAF 规则时划分队列\n# 应用 ID 1–49999 全段开放自定义：\n#class 游戏对战 @game\n101 自建联机服:[udp;;8211;;;] @game\ndomain bilivideo.com q2 影音流媒·哔哩高速专线"
+
+msgid "#class Gaming @game\n101 Private LAN match:[udp;;27015-27030;;;] @game"
+msgstr "#class 游戏对战 @game\n101 私服联机对战:[udp;;27015-27030;;;] @game"
+
+msgid "#class P2P traffic @bt\n102 Private PCDN node:[tcp_udp;;58000-58500;;;] @bt"
+msgstr "#class P2P雷区 @bt\n102 私有PCDN节点:[tcp_udp;;58000-58500;;;] @bt"
+
+msgid "#class Video & audio @q3\ndomain emby.local q3 Video & audio·Home cinema lane"
+msgstr "#class 影音流媒 @q3\ndomain emby.local q3 影音流媒·家庭影院专线"
+
+msgid "%, click to view category app details)"
+msgstr "%，点击查看分类应用明细)"
+
+msgid "%s app limits"
+msgstr "应用限速 %s 条"
+
+msgid "%s connections in total; clear the keyword or switch the quick filter."
+msgstr "当前共有 %s 条连接，可清除关键词或切换快速筛选。"
+
+msgid "%s connections with rate"
+msgstr "有速率连接 %s 条"
+
+msgid "%s enabled · %s total"
+msgstr "已启用 %s 条 · 共 %s 条"
+
+msgid "%s events · %s groups"
+msgstr "共 %s 条事件 · 聚合为 %s 组"
+
+msgid "%s h ago"
+msgstr "%s 小时前"
+
+msgid "%s more unmanaged clients; specify their MAC in \"+ New control policy\"."
+msgstr "另有 %s 台未受控终端，可在「+ 新建管控策略」中指定 MAC。"
+
+msgid "%s of %s events · %s groups"
+msgstr "筛选出 %s / %s 条事件 · 聚合为 %s 组"
+
+msgid "%s of %s match"
+msgstr "匹配 %s / %s 条"
+
+msgid "%s online · %s managed"
+msgstr "在线 %s 台 · 已纳管 %s 台"
+
+msgid "%s pps · %s rate-limited"
+msgstr "%s pps · 已限速 %s 条"
+
+msgid "%s snapshots are still kept."
+msgstr "其余 %s 条快照仍保留。"
+
+msgid "%s%% used · %s app limits"
+msgstr "使用率 %s%% · 应用限速 %s 条"
+
+msgid "%s%% · ZCAM %s · SE-HASH %s"
+msgstr "占比 %s%% · ZCAM %s · SE-HASH %s"
+
+msgid "(click any category to view per-app time)"
+msgstr "（点击任意分类查看细分应用时长）"
+
+msgid "(click to open App Rules)"
+msgstr "（点击跳转应用规则中心）"
+
+msgid "(current slot)"
+msgstr "（当前时段）"
+
+msgid "(current state only)"
+msgstr "（仅当前状态）"
+
+msgid "(empty)"
+msgstr "（空）"
+
+msgid "(first 60 shown)"
+msgstr "（仅展示前 60 项）"
+
+msgid "(kept on upgrade)."
+msgstr "（升级保留）。"
+
+msgid "(loading disabled in Advanced)."
+msgstr "（已在高级参数中关闭加载）。"
+
+msgid "(managed by a control policy). Quick limits write to a separate NPU host token bucket; click the button on the right to adjust the policy limit."
+msgstr "（由管控策略管理）。快速限速将写入独立的 NPU 主机令牌桶；如需调整策略限速请点击右侧按钮。"
+
+msgid "(metrics summary only: queues/limits/rules)"
+msgstr "（仅含队列/限速/规则等指标摘要）"
+
+msgid "(orange = current, 30 min/bar, in-memory live stats · low-wear optional daily archive)"
+msgstr "（橙色高亮，30 分钟/格，实时内存统计 · 低磨损按天可选归档）"
+
+msgid "(whole category shares one hardware bucket)"
+msgstr "（整类共享硬件限速桶）"
+
+msgid ") and re-apply NPU hardware shaping immediately."
+msgstr "），并立即重新下发 NPU 硬件流控。"
+
+msgid ") · L7 signature match "
+msgstr ") · 七层特征匹配 "
+
+msgid "), but ZOAF header or CRC32 validation failed; upload a valid oaf.db or remove it."
+msgstr "），但 ZOAF 头部或 CRC32 校验未通过，请重新上传合法 oaf.db 或点击移除。"
+
+msgid "), but hardware shaping is not active. Open the Setup Guide to confirm and apply, or click \"Save & Apply\" on the Settings tab."
+msgstr "），但硬件流控尚未激活。请打开配置向导确认并应用，或到「参数配置」页点击「保存并应用」。"
+
+msgid "); click \"Save & Hot-Reload Rules\" to apply."
+msgstr "），请点击「保存并热重载规则」立即生效。"
+
+msgid "+ Add App Hardware Limit"
+msgstr "+ 新增应用硬件限速"
+
+msgid "+ Add Rule"
+msgstr "+ 加规则"
+
+msgid "+ Add app rate limit"
+msgstr "+ 手动新增应用限速"
+
+msgid "+ Control"
+msgstr "+ 管控"
+
+msgid "+ Gaming template"
+msgstr "+ 游戏对战模板"
+
+msgid "+ New control policy"
+msgstr "+ 新建管控策略"
+
+msgid "+ P2P shaping template"
+msgstr "+ P2P 压制模板"
+
+msgid "+ Video & audio template"
+msgstr "+ 影音覆盖模板"
+
+msgid ", OAF rules "
+msgstr "，OAF 规则 "
+
+msgid ", and cleared today's memory stats."
+msgstr "，并同步清空今日内存统计。"
+
+msgid ", covers "
+msgstr "，覆盖 "
+
+msgid ", diff list truncated"
+msgstr "，差异列表已截断"
+
+msgid ", priority mode:"
+msgstr "，优先模式："
+
+msgid "0 = effective immediately in the slot"
+msgstr "0 = 时段内立即生效"
+
+msgid "0 = unlimited"
+msgstr "0 = 不限流量"
+
+msgid "0 = unlimited downlink"
+msgstr "0 = 不限下行"
+
+msgid "0 = unlimited in that direction; applied to the NPU hardware token bucket on save and persistent across reloads/reboots."
+msgstr "填写 0 表示该方向不限速；保存后立即下发到 NPU 硬件令牌桶，刷新/重启后保持生效。"
+
+msgid "0 = unlimited uplink"
+msgstr "0 = 不限上行"
+
+msgid "0 disables download port shaping on LAN SSCH port(s) (lan1..lan4 or lan-cpu0, keeping CPU/OMCI Port 8 untouched). Required when using downstream shared NPU policers or Autorate."
+msgstr "填 0 关闭 LAN 侧 SSCH 端口下行限速（自动作用于 lan1..lan4 或 lan-cpu0，严禁触碰 CPU/OMCI 专属 Port 8）。启用下行共享 NPU 限速桶或 Autorate 时需配置下行速率。"
+
 msgid "0 disables download shaping on shared LAN conduit lan-cpu0. Required when using downstream shared NPU policers or Autorate."
 msgstr "设为 0 表示不限制下载总速率；启用下行 NPU 共享令牌桶（PLCR）或动态带宽调节（Autorate）时需填写有效下载带宽。"
+
+msgid "0 disables upload port shaping. On optical PON WAN, shapes business T-CONTs 1..15 in USCH while keeping T-CONT 0 (OMCI) open; on Ethernet WAN, shapes WAN SSCH. Max 2500000 kbit/s."
+msgstr "填 0 关闭上行端口整形。光口 PON WAN 下通过 USCH 仅对业务 T-CONT 1..15 整形并永久放行 T-CONT 0（OMCI）；电口 WAN 下对 WAN SSCH 整形。最大 2500000 kbit/s。"
 
 msgid "0 disables upload port shaping. Set to ~90–95% of actual WAN uplink bandwidth so NPU queues own the bottleneck. Max 2500000 kbit/s."
 msgstr "设为 0 表示不限制上传总速率；建议设为实际运营商上行带宽的 90%–95% 以使 NPU 硬件队列接管拥塞点（最高 2500000 kbit/s）。"
@@ -13,26 +566,170 @@ msgstr "设为 0 表示不限制上传总速率；建议设为实际运营商上
 msgid "0 means unlimited. Non-zero rates below 64 kbit/s are automatically rounded up to the ZX279133 NPU token minimum (64 kbit/s)."
 msgstr "0 表示不限速；低于 64 kbit/s 的非零速率会自动对齐至 ZX279133 NPU 令牌桶硬件最小粒度（64 kbit/s）。"
 
+msgid "0 — all Q0–Q7 use DWRR weight scheduling"
+msgstr "0 — 全部 Q0–Q7 使用 DWRR 权重调度"
+
+msgid "0s"
+msgstr "0秒"
+
+msgid "0x01 — Q0 strict priority only"
+msgstr "0x01 — 仅 Q0 严格优先"
+
+msgid "0x03 — Q0 + Q1 strict priority (recommended)"
+msgstr "0x03 — Q0 + Q1 双队列严格优先（推荐）"
+
+msgid "0x07 — Q0–Q2 strict priority"
+msgstr "0x07 — Q0–Q2 三队列严格优先"
+
+msgid "1 (0x01) — Q0 control queue strict priority (SP) only"
+msgstr "1 (0x01) — 仅 Q0 控制队列绝对优先 (SP)"
+
 msgid "1 hour idle"
 msgstr "空闲 1 小时后回收"
+
+msgid "1 · Flow Overview"
+msgstr "1 · 流控总览"
+
+msgid "1) Bandwidth & Limits (WAN:"
+msgstr "① 带宽与限速（WAN："
 
 msgid "10 minutes idle"
 msgstr "空闲 10 分钟后回收"
 
+msgid "115 Pan"
+msgstr "115网盘"
+
+msgid "123 Pan"
+msgstr "123网盘"
+
+msgid "1688.com"
+msgstr "1688"
+
+msgid "2 · Client Behavior"
+msgstr "2 · 终端行为画像"
+
+msgid "2) Traffic Priority Mode"
+msgstr "② 流量优先模式"
+
+msgid "24 h ago"
+msgstr "24 小时前"
+
 msgid "24 hours idle"
 msgstr "空闲 24 小时后回收"
+
+msgid "24h Active-Slot Traffic Distribution (48 half-hour slots)"
+msgstr "24 小时活跃时段流量分布（48 段半小时粒度）"
+
+msgid "3 (0x03) — Q0 control + Q1 gaming/VoIP strict priority (SP)"
+msgstr "3 (0x03) — Q0 控制 + Q1 游戏/VoIP 双队列绝对优先 (SP)"
+
+msgid "3 · Scheduled Policies"
+msgstr "3 · 时段管控策略"
+
+msgid "3) Rule Database & Queue State"
+msgstr "③ 规则库与队列状态"
+
+msgid "3-stage Smart Hardware Shaping (recommended: full-speed BT when idle, throttle Q7/Q6 when priority traffic is active)"
+msgstr "三阶智能硬件限速（推荐：闲时 BT 满速，高优活跃时自动压制 Q7/Q6）"
+
+msgid "30 days ago"
+msgstr "30 天前"
 
 msgid "30 minutes idle"
 msgstr "空闲 30 分钟后回收"
 
+msgid "360 Security Guard"
+msgstr "360安全卫士"
+
+msgid "360 Software Manager"
+msgstr "360软件管家"
+
+msgid "4 · App Rules"
+msgstr "4 · 应用规则中心"
+
+msgid "5 · Live Flows"
+msgstr "5 · 实时硬件流表"
+
+msgid "5-tuple (source → destination)"
+msgstr "连接五元组（源 → 目标）"
+
 msgid "6 hours idle"
 msgstr "空闲 6 小时后回收"
+
+msgid "6 · Settings"
+msgstr "6 · 参数配置"
+
+msgid "7 (0x07) — Q0–Q2 real-time/meeting strict priority (SP)"
+msgstr "7 (0x07) — Q0–Q2 实时/会议三队列绝对优先 (SP)"
+
+msgid "7 days ago"
+msgstr "7 天前"
+
+msgid "7 · Change Audit"
+msgstr "7 · 变更审计"
+
+msgid "8 space-separated integers (0–127; queues in the SP mask are forced to 0, non-SP queues get at least 1)."
+msgstr "8 个空格分隔整数（范围 0–127；SP 掩码命中的队列自动置 0，非 SP 队列自动保底 ≥1）。"
+
+msgid "8 space-separated integers (1–262143, pushed to hardware only after OAF rules activate the split; otherwise 4096 even quanta)."
+msgstr "8 个空格分隔整数（范围 1–262143，仅在加载 OAF 规则划分队列后下发硬件；未划分时固定为 4096 均匀量子）。"
+
+msgid "8 · Drill Replay"
+msgstr "8 · 演习回放"
+
+msgid "8-bit hardware SP queue mask (0 = all DWRR, 1 = Q0 SP only, 3 = Q0+Q1 SP for voice/EF, 7 = Q0–Q2 real-time priority; 0–255)."
+msgstr "8 位硬件 SP 队列掩码（0=全 DWRR，1=仅 Q0 SP，3=Q0+Q1 双 SP 语音/EF，7=Q0–Q2 实时优先；支持 0–255 整数）。"
+
+msgid "8-queue even (4096 B)"
+msgstr "八队列均匀 (4096 B)"
+
+msgid "< 1s"
+msgstr "< 1秒"
+
+msgid "Abnormal PCDN upload"
+msgstr "PCDN 异常高上传"
+
+msgid "Accumulated 24h active-slot distribution for selected days (48 half-hour slots)"
+msgstr "所选多日 24 小时活跃时段累加分布（48 段半小时粒度）"
+
+msgid "Ack All"
+msgstr "全部确认"
+
+msgid "Acknowledge Alert"
+msgstr "确认告警"
+
+msgid "Acknowledge All"
+msgstr "确认全部未确认告警"
+
+msgid "Acknowledge this alert and record the operator"
+msgstr "确认该条告警并记录操作者"
+
+msgid "Acknowledged"
+msgstr "已确认"
+
+msgid "Action (synced with NPU flow table and PLCR-4K):"
+msgstr "管控动作（联动 NPU 硬件流表与 PLCR-4K）："
 
 msgid "Actions"
 msgstr "操作"
 
+msgid "Activates only with > 0 external OAF rules and smart priority mode; rule databases/content are not bundled with the firmware."
+msgstr "需外部 OAF 规则 > 0 条且优先模式为智能优先才会激活；规则库/规则内容不随固件提供。"
+
+msgid "Active"
+msgstr "生效中"
+
+msgid "Active %s/%s"
+msgstr "生效 %s/%s"
+
+msgid "Active Days"
+msgstr "生效日期"
+
 msgid "Active Flows"
 msgstr "活跃流数"
+
+msgid "Active Hours (overnight supported, e.g. 23:00 to 07:00)"
+msgstr "生效时间段（支持跨午夜，如 23:00 至 07:00）"
 
 msgid "Active NPU Hardware Speed Caps"
 msgstr "当前生效的 NPU 硬件限速策略"
@@ -40,17 +737,185 @@ msgstr "当前生效的 NPU 硬件限速策略"
 msgid "Active P2P Swarm"
 msgstr "P2P 活跃惩罚中"
 
+msgid "Active Time"
+msgstr "累计使用时长"
+
+msgid "Active days:"
+msgstr "生效星期："
+
+msgid "Active hours (overnight supported, e.g. 23:00 to 07:00):"
+msgstr "生效时间段（支持跨午夜，如 23:00 至 07:00）："
+
+msgid "Active in hardware (persistent)"
+msgstr "硬件生效中 (持久化)"
+
+msgid "Active policies"
+msgstr "活动管控策略"
+
+msgid "Active time"
+msgstr "活跃时长"
+
+msgid "Active: %s"
+msgstr "活跃: %s"
+
+msgid "Add Device Limit"
+msgstr "新增整机限速"
+
+msgid "Add Whitelist"
+msgstr "添加白名单"
+
+msgid "Add Whitelist Entry"
+msgstr "新增白名单"
+
+msgid "Add to Schedule/Quota Control"
+msgstr "加入时段/配额管控"
+
 msgid "Added %s to SQM learning whitelist."
 msgstr "已将 %s 加入 SQM 免学习白名单。"
 
 msgid "Added rule \"%s\" and reloaded NPU SQM policy."
 msgstr "已添加规则“%s”并重新加载 NPU SQM 策略。"
 
+msgid "Adjust Limit"
+msgstr "调整限速"
+
+msgid "Adjust the search keyword, event type or time range, or clear the filters."
+msgstr "可调整搜索关键词、事件类型或时间范围，或清除筛选条件。"
+
+msgid "Advanced"
+msgstr "高级参数"
+
+msgid "After saving, click \"Save & Apply\" at the top of the page to push to NPU hardware."
+msgstr "保存后请点击页面顶部的「保存并应用」以下发到 NPU 硬件。"
+
+msgid "Agricultural Bank of China"
+msgstr "农业银行"
+
+msgid "Alert History & Ack"
+msgstr "告警历史与确认"
+
+msgid "Alert ack · config diff · weight/limit rollback"
+msgstr "告警确认 · 配置差异 · 权重/限速回滚"
+
+msgid "Alert acknowledged:"
+msgstr "已确认告警："
+
+msgid "Alipay"
+msgstr "支付宝"
+
+msgid "Aliyun Drive"
+msgstr "阿里云盘"
+
+msgid "All"
+msgstr "全部"
+
+msgid "All %s saved exercise snapshots will be deleted."
+msgstr "将删除已保存的全部 %s 条演习快照。"
+
+msgid "All active clients summary"
+msgstr "全网活跃终端汇总"
+
+msgid "All alerts acknowledged."
+msgstr "已确认全部告警。"
+
+msgid "All available dates"
+msgstr "全部已有日期"
+
+msgid "All clients"
+msgstr "全部终端"
+
+msgid "All connections in this snapshot"
+msgstr "当前快照全部连接"
+
+msgid "All day (00:00–24:00)"
+msgstr "全天生效 (00:00–24:00)"
+
+msgid "All drill snapshots cleared"
+msgstr "已清空全部演习快照"
+
+msgid "All events"
+msgstr "全部事件"
+
+msgid "All time"
+msgstr "全部时间"
+
+msgid "Always-On Shared NPU Hardware Policer (PLCR, zero CPU overhead)"
+msgstr "静态常开硬件令牌桶（PLCR 零 CPU 开销，闲时亦按上限限速）"
+
+msgid "Amap"
+msgstr "高德地图"
+
+msgid "Amazon"
+msgstr "亚马逊"
+
+msgid "Anti-DoH/DoT & proxy evasion (block encrypted DNS :853 and proxy tunnels)"
+msgstr "防 DoH/DoT 与代理逃逸（拦截加密 DNS :853 与代理隧道绕行）"
+
+msgid "Anti-DoH/proxy"
+msgstr "防DoH/代理"
+
+msgid "Anti-QUIC evasion (block UDP:443 to force TCP TLS SNI identification)"
+msgstr "防 QUIC 加密绕行（阻断 UDP:443 强制回退 TCP TLS SNI 识别）"
+
 msgid "Any"
 msgstr "任意"
 
+msgid "App"
+msgstr "应用"
+
+msgid "App / Hardware Queue"
+msgstr "应用名称 / 硬件队列"
+
+msgid "App Hardware Limits"
+msgstr "应用硬件限速"
+
+msgid "App ID"
+msgstr "应用 ID"
+
+msgid "App Limit"
+msgstr "应用限速"
+
+msgid "App Rules"
+msgstr "应用规则中心"
+
+msgid "App Time & Traffic by Category (click a category to view per-app time and limits)"
+msgstr "12 大类应用时长与流量明细（点击任意大类弹窗查看各应用使用时长与限速）"
+
+msgid "App blocks, rate limits, quota hits, evasion blocks and high-upload PCDN alerts appear here as soon as the kernel records them."
+msgstr "当内核记录到应用阻断、限速、配额超限、防逃逸拦截或 PCDN 高上传告警时，会在此实时显示。"
+
+msgid "App hardware limit removed."
+msgstr "已解除该应用硬件限速。"
+
+msgid "App total"
+msgstr "应用总流量"
+
+msgid "App traffic pie · 24h slot stats"
+msgstr "应用流量饼图 · 24h 时段统计"
+
+msgid "App#"
+msgstr "应用#"
+
+msgid "App-level control"
+msgstr "应用级管控"
+
+msgid "App/category control · quotas · evasion guard"
+msgstr "应用/分类管控 · 配额 · 防逃逸"
+
+msgid "Apple Music"
+msgstr "Apple音乐"
+
+msgid "Application blocking"
+msgstr "应用阻断"
+
+msgid "Application blocking (TCP RST fast reset + removal of unloaded NPU hardware flows)"
+msgstr "应用阻断（TCP RST 快速阻断 + 自动踢除已卸载 NPU 硬件流）"
+
 msgid "Applied NPU MAC rate limit for %s (↑ %s / ↓ %s)."
 msgstr "已对终端 %s 应用 NPU 硬件 MAC 限速（↑ %s / ↓ %s）。"
+
+msgid "Applied NPU PLCR-4K hardware limit to \""
+msgstr "已对「"
 
 msgid "Applied NPU hardware PLCR cap (↑ %s / ↓ %s)."
 msgstr "已下发 NPU 硬件 PLCR 令牌桶限速（↑ %s / ↓ %s）。"
@@ -58,11 +923,62 @@ msgstr "已下发 NPU 硬件 PLCR 令牌桶限速（↑ %s / ↓ %s）。"
 msgid "Applies /etc/sqm-npu/custom_oaf.cfg to kernel & dnsmasq immediately without resetting WAN shapers."
 msgstr "无需重置 WAN 端口整形器，立即将 /etc/sqm-npu/custom_oaf.cfg 编译并热加载至内核与 dnsmasq。"
 
+msgid "Applies immediately"
+msgstr "点击立即生效"
+
+msgid "Applies only with GPON/XG-PON/XGS-PON/10G-EPON optical WAN (ignored for Ethernet/USB WAN); enables hardware 0x28340 stage-2 SP+WRR optical scheduling."
+msgstr "仅在 GPON/XG-PON/XGS-PON/10G-EPON 光口上联下生效（电口/USB WAN 自动忽略），激活硬件 0x28340 二级 SP+WRR 光口调度。"
+
+msgid "Applies the Q0–Q7 queue weights of snapshot \""
+msgstr "将把快照「"
+
 msgid "Apply Hardware Limit"
 msgstr "立即应用硬件限速"
 
+msgid "Apply NPU Shaping Config"
+msgstr "应用 NPU 流控配置"
+
+msgid "Apply Now"
+msgstr "立即应用"
+
+msgid "Apply Queue Weights"
+msgstr "应用队列权重"
+
+msgid "Apply Weights"
+msgstr "应用权重"
+
 msgid "Apply Weights Now"
 msgstr "立即热更新权重"
+
+msgid "Apply failed:"
+msgstr "应用失败："
+
+msgid "Apply network-wide (all LAN clients share this app's hardware bucket)"
+msgstr "全网生效（所有内网终端共享该应用硬件限速桶）"
+
+msgid "Apply this snapshot's Q0–Q7 weights to the current device (confirms first)"
+msgstr "把该快照的 Q0–Q7 权重应用到当前设备（执行前会确认）"
+
+msgid "Applying…"
+msgstr "操作执行中…"
+
+msgid "Archive Behavior History"
+msgstr "归档行为历史"
+
+msgid "Archive write failed:"
+msgstr "落盘失败："
+
+msgid "Archives client behavior daily in sparse binary format (.zbh, ~2–5 KB/day) surviving reboots; by default flushes every 6 h (increment ≥64 KB), at 23:59 day rollover and on shutdown."
+msgstr "开启后按天以稀疏二进制格式（.zbh，约 2–5 KB/天）归档终端行为，重启不丢失；默认仅每 6 小时（增量 ≥64 KB）、23:59 跨日及关机时落盘。"
+
+msgid "Archives older than the retention period are cleaned automatically; you can also clean any date range manually in Client Behavior."
+msgstr "超过保留天数的旧归档将自动清理，亦可在“终端行为画像”页手动清理任意日期段。"
+
+msgid "Ask an administrator for write access before making changes."
+msgstr "请由管理员授予写权限后再执行修改操作。"
+
+msgid "Ask an administrator to grant the luci-app-zte-sqm-write access group before making changes."
+msgstr "请由管理员授予 luci-app-zte-sqm-write 访问组后再执行修改操作。"
 
 msgid "Assign flow destination to Q6 Bulk"
 msgstr "将该目标地址归入 Q6 大包下载队列"
@@ -70,14 +986,62 @@ msgstr "将该目标地址归入 Q6 大包下载队列"
 msgid "Asymmetric download pure-ACK demotion ratio"
 msgstr "非对称下载纯 ACK 上行降级比例"
 
+msgid "At least one IPv4 address is required for the latency probes."
+msgstr "延迟探测节点至少需要填写一个 IPv4 地址。"
+
+msgid "At most 8 queue percentage values (Q0–Q7) are allowed."
+msgstr "最多允许填写 8 个队列百分比（对应 Q0–Q7）。"
+
+msgid "Auto Active (BT:%s)"
+msgstr "自动竞争保护中 (BT:%s)"
+
+msgid "Auto DWRR Full-Speed"
+msgstr "自动 DWRR 满速"
+
+msgid "Auto Idle Full-Speed (Busy:%s)"
+msgstr "闲时满速 (忙时BT:%s)"
+
+msgid "Auto refresh"
+msgstr "自动刷新"
+
 msgid "Auto-Recycle TTL:"
 msgstr "空闲自动回收时长："
+
+msgid "Auto-detect"
+msgstr "自动探测"
+
+msgid "Auto-detect active WAN"
+msgstr "自动检测当前活动 WAN"
+
+msgid "Auto-refresh every ~3 s; shows the last successful read time"
+msgstr "自动刷新间隔约 3 秒；显示最近一次成功读取的时间"
+
+msgid "Auto-refresh paused; use the button on the right to resume"
+msgstr "自动刷新已暂停，点击右侧按钮恢复"
+
+msgid "Automatically reads device state about every 3 seconds when enabled"
+msgstr "开启后每约 3 秒自动读取设备状态"
+
+msgid "Automatically records NPU unavailable, missing external rule database, shaping buckets ≥80% and more, persisting ack state;"
+msgstr "自动记录 NPU 不可用、外部规则库未安装、硬件流控桶 ≥80% 等告警并持久化确认状态；"
+
+msgid "Autorate"
+msgstr "动态调速 (Autorate)"
+
+msgid "Autorate [%s] RTT %.1fms (Δ+%.1fms · ↑%d%% ↓%d%%)"
+msgstr "Autorate [%s] 延迟 %.1fms（Δ+%.1fms · ↑%d%% ↓%d%%）"
 
 msgid "Autorate [%s] RTT %.1fms (Δ+%.1fms)"
 msgstr "动态调速 [%s] 延迟 %.1fms（Δ+%.1fms）"
 
+msgid "Autorate disabled or idle"
+msgstr "自动调速未启用或空闲"
+
 msgid "Autorate ping reflectors"
 msgstr "Autorate 延迟探测节点"
+
+msgid "Available only while Autorate runs; lower is better, Δ is the delay delta from the baseline."
+msgstr "仅自动调速运行时有值；越低越好，Δ 为相对基线的延迟增量。"
 
 msgid "BT / DHT / uTP"
 msgstr "BT / DHT / uTP"
@@ -94,6 +1058,33 @@ msgstr "BT Tracker 通告"
 msgid "BT: SW Fallback"
 msgstr "BT：CPU 软转发回退"
 
+msgid "Back"
+msgstr "返回"
+
+msgid "Baidu"
+msgstr "百度"
+
+msgid "Baidu Baike"
+msgstr "百度百科"
+
+msgid "Baidu Live"
+msgstr "百度直播"
+
+msgid "Baidu Maps"
+msgstr "百度地图"
+
+msgid "Baidu Tieba"
+msgstr "百度贴吧"
+
+msgid "Baidu Video"
+msgstr "百度视频"
+
+msgid "Baidu Wenku"
+msgstr "百度文库"
+
+msgid "Baidu Zhidao"
+msgstr "百度知道"
+
 msgid "Balanced (peer fan-out ≥ 36, elephant ≥ 16 MiB, TTL 180s)"
 msgstr "均衡推荐（高端口对端扇出 ≥ 36，大象流 ≥ 16 MiB，记忆 180 秒）"
 
@@ -103,11 +1094,92 @@ msgstr "五元组均衡哈希模式（队列 1–7）"
 msgid "Balanced Equal"
 msgstr "全队列均分"
 
+msgid "Balanced Pass-Through (keep rules, force even 8-queue 4096 B)"
+msgstr "均衡直通模式（保留规则库，强制八队列 4096 B 均匀直通）"
+
 msgid "Balanced Tuple-Hash Active"
 msgstr "五元组均衡模式运行中"
 
+msgid "Balanced pass-through"
+msgstr "均衡直通"
+
+msgid "Balanced pass-through (4096 B)"
+msgstr "均衡直通 (4096 B)"
+
+msgid "Balanced pass-through · 8 queues 4096 B"
+msgstr "均衡直通模式 · 八队列 4096 B"
+
+msgid "Balanced pass-through: rules kept but not used for queue split"
+msgstr "均衡直通模式：规则库保留但不参与队列划分"
+
+msgid "Bandwidth · queue weights · H-QoS · Autorate"
+msgstr "带宽 · 队列权重 · H-QoS · 动态调速"
+
+msgid "Bank of China"
+msgstr "中国银行"
+
+msgid "Bank of Communications"
+msgstr "交通银行"
+
+msgid "Based on current filters"
+msgstr "按当前筛选条件统计"
+
+msgid "Basic Settings"
+msgstr "基础设置"
+
 msgid "Basic Shaping"
 msgstr "基础带宽与模式"
+
+msgid "Basis: cumulative queue bytes (reset by \"Reset Counters\") · bar length is normalized to the busiest queue for comparison · right column shows DWRR weight or 4096 B cap"
+msgstr "口径：队列累计字节（「重置计数」后归零）· 条长按最大队列归一化，便于对比 · 右列为 DWRR 权重或 4096 B 上限"
+
+msgid "Battle Through the Heavens"
+msgstr "斗破苍穹"
+
+msgid "Battle of Balls"
+msgstr "球球大作战"
+
+msgid "Battle of Golden Spatula"
+msgstr "金铲铲之战"
+
+msgid "Behavior"
+msgstr "行为画像"
+
+msgid "Behavior history NAND flush interval"
+msgstr "行为历史 NAND 定时落盘周期"
+
+msgid "Behavior history retention (days)"
+msgstr "行为历史自动保留天数"
+
+msgid "Bidu Assistant"
+msgstr "百度助手"
+
+msgid "Bilibili"
+msgstr "哔哩哔哩"
+
+msgid "Binds matched app or category flows directly to the ZX279133 PLCR-4K dual hardware token buckets, rate-limiting in the ZCAM/DDR fast path with zero CPU cost and no impact on other traffic (0 = unlimited in that direction)."
+msgstr "直接将识别命中的应用或大类流绑定至 ZX279133 PLCR-4K 硬件双桶限速器，在 ZCAM/DDR 硬件快径内完成限速，零 CPU 负担且不影响同机其他正常业务满速运行（填 0 表示该方向不限速）。"
+
+msgid "Bing"
+msgstr "必应"
+
+msgid "Block"
+msgstr "阻断"
+
+msgid "Block all traffic from this device (all hours)"
+msgstr "一键阻断该终端全部流量（全时段）"
+
+msgid "Block network on a fixed schedule"
+msgstr "设置在固定时段自动断网"
+
+msgid "Block the device network on a weekly schedule"
+msgstr "按周计划自动阻断整机网络"
+
+msgid "Blocked"
+msgstr "阻断管控中"
+
+msgid "Blocked encrypted DNS / proxy tunnel"
+msgstr "拦截加密 DNS / 代理绕行连接"
 
 msgid "Bulk Auto"
 msgstr "自动大包识别"
@@ -115,8 +1187,47 @@ msgstr "自动大包识别"
 msgid "Bulk Transfer / CDN"
 msgstr "大包下载 / CDN"
 
+msgid "By Category"
+msgstr "按分类汇总"
+
+msgid "By Category · App"
+msgstr "按分类·应用"
+
+msgid "Bytes / PPS"
+msgstr "累计流量 / 每秒报文数"
+
+msgid "Calculate 94% / 92% & Fill"
+msgstr "按 94% / 92% 计算并填入"
+
+msgid "Calculate 94% of plan downlink and 92% of plan uplink and fill the fields below"
+msgstr "下行按签约带宽 94%、上行按 92% 计算推荐限速并填入下方输入框"
+
+msgid "Call of Duty"
+msgstr "使命召唤"
+
 msgid "Cancel"
 msgstr "取消"
+
+msgid "Cannot archive behavior history manually."
+msgstr "无法手动归档行为历史。"
+
+msgid "Cannot capture: device state not read yet"
+msgstr "无法捕获：尚未读取到设备状态"
+
+msgid "Cannot clear hardware limit rules."
+msgstr "无法清除硬件限速规则。"
+
+msgid "Cannot read alert history: the read command failed, or this account lacks read permission."
+msgstr "无法读取告警历史：读取命令执行失败，或当前账号缺少只读权限。"
+
+msgid "Cannot read the change history: the read command failed, or this account lacks read permission."
+msgstr "无法读取变更历史：读取命令执行失败，或当前账号缺少只读权限。"
+
+msgid "Cap ↑"
+msgstr "上限 ↑"
+
+msgid "Cap ↓"
+msgstr "上限 ↓"
 
 msgid "Caps aggregate upload/download of %s by MAC address in NPU hardware and persists across reboots."
 msgstr "按 MAC 地址在 NPU 硬件（0x414/0x814）中限制 %s 的整机总上传/总下载速率，重启后自动生效。"
@@ -124,14 +1235,149 @@ msgstr "按 MAC 地址在 NPU 硬件（0x414/0x814）中限制 %s 的整机总�
 msgid "Caps only this exact connection in ZX279133 ZCAM/DDR (METER_FLOW_BASE)."
 msgstr "仅在 ZX279133 ZCAM/DDR 硬件表项中限制当前这一条五元组连接（独立占用 PLCR 桶）。"
 
+msgid "Capture Snapshot"
+msgstr "捕获当前快照"
+
+msgid "Capture at least 1 snapshot to see metrics compared with the live state here."
+msgstr "捕获至少 1 条快照后，此处会显示与当前实时的指标对比。"
+
+msgid "Capture at least one drill snapshot first."
+msgstr "先捕获至少一次演习状态。"
+
+msgid "Captured"
+msgstr "捕获时间"
+
+msgid "Captured snapshots ("
+msgstr "已捕获快照（"
+
+msgid "Category"
+msgstr "分类"
+
+msgid "Category #"
+msgstr "分类 #"
+
+msgid "Category ID"
+msgstr "分类 ID"
+
+msgid "Category Schedule/Quota Control"
+msgstr "整类时段/配额管控"
+
+msgid "Category total"
+msgstr "大类总流量"
+
+msgid "Changba"
+msgstr "唱吧"
+
+msgid "Change"
+msgstr "变化"
+
+msgid "Change column = latest − earliest; colors only indicate better/worse for RTT/state"
+msgstr "变化列 = 最新快照 − 最早快照；颜色仅对 RTT/状态标注优劣"
+
+msgid "Change column = live − snapshot; colors only indicate better/worse for RTT/state"
+msgstr "变化列 = 当前实时 − 该快照；颜色仅对 RTT/状态标注优劣"
+
+msgid "Chengtong Cloud"
+msgstr "城通云盘"
+
+msgid "China Construction Bank"
+msgstr "建设银行"
+
+msgid "China Merchants Bank"
+msgstr "招商银行"
+
+msgid "China Mobile"
+msgstr "中国移动"
+
+msgid "China Telecom"
+msgstr "中国电信"
+
+msgid "China Unicom"
+msgstr "中国联通"
+
+msgid "Choose the scope"
+msgstr "选择业务范围"
+
+msgid "Choose the time window, daily time/traffic quota, and block, rate-limit or VIP action."
+msgstr "选择时间段、每日时长/流量配额以及阻断、限速或 VIP 动作。"
+
+msgid "Clash Royale"
+msgstr "皇室战争"
+
 msgid "Classifier"
 msgstr "分类来源"
+
+msgid "Clean Before Start Date"
+msgstr "清理早于开始日期"
+
+msgid "Clean Behavior History"
+msgstr "清理行为历史"
+
+msgid "Clean Selected Range"
+msgstr "清理所选日期段"
+
+msgid "Clean by Date"
+msgstr "按日期清理"
+
+msgid "Clean client behavior history manually by date"
+msgstr "手动按日期清理终端行为历史"
+
+msgid "Clear"
+msgstr "清空"
+
+msgid "Clear All"
+msgstr "清空全部"
+
+msgid "Clear All App Limits"
+msgstr "清空全部应用限速"
 
 msgid "Clear All Caps"
 msgstr "清空全部限速"
 
+msgid "Clear All History"
+msgstr "清空全部历史"
+
+msgid "Clear Behavior Archive"
+msgstr "清空行为归档"
+
+msgid "Clear Client Records"
+msgstr "清理终端记录"
+
+msgid "Clear Client Stats"
+msgstr "清空终端统计"
+
+msgid "Clear Drill Snapshots"
+msgstr "清空演习快照"
+
+msgid "Clear Learn Cache"
+msgstr "清空学习缓存"
+
+msgid "Clear OAF Cache"
+msgstr "清空 OAF 缓存"
+
+msgid "Clear Per-Flow Limits"
+msgstr "清除单流限速"
+
+msgid "Clear Schedule"
+msgstr "清除定时"
+
+msgid "Clear Today"
+msgstr "清空今日"
+
+msgid "Clear Today (this client)"
+msgstr "清空今日该机"
+
+msgid "Clear filters"
+msgstr "清除筛选"
+
+msgid "Cleared OAF endpoint classification cache; new flows will match rules again."
+msgstr "已清空 OAF 端点分类缓存，后续连接将重新匹配规则。"
+
 msgid "Cleared P2P penalty for %s."
 msgstr "已解除 %s 的 P2P 降级状态。"
+
+msgid "Cleared all L7 app and category hardware limits."
+msgstr "已清空全部 L7 应用与分类硬件限速规则。"
 
 msgid "Cleared all learned P2P states."
 msgstr "已清空全部 P2P 学习状态。"
@@ -145,17 +1391,134 @@ msgstr "已解除 %s 的整机硬件 MAC 限速。"
 msgid "Cleared learned ports for %s."
 msgstr "已清除 %s 的已学习端口记录。"
 
+msgid "Cleared today's behavior stats for all clients (history archive unaffected)."
+msgstr "已清空今日全部终端行为统计（历史归档不受影响）。"
+
+msgid "Cleared today's behavior stats for this client."
+msgstr "已清空该终端今日行为统计。"
+
+msgid "Clears the upper 6 DSCP bits to CS0 in NPU 12-point 6-bit microcode at zero cost, preserving the lower 2 ECN (ECT/CE) bits losslessly."
+msgstr "通过 NPU 12 点位 6-bit 硬件微码零开销将上行高 6 位 DSCP 清零为 CS0，原生无损保留低 2 位 ECN (ECT/CE) 拥塞标记。"
+
+msgid "Clears the upper 6 DSCP bits to CS0 on downlink in NPU 12-point 6-bit microcode at zero cost, preventing dirty DSCP from disturbing Wi-Fi WMM while preserving L4S ECN CE marks."
+msgstr "通过 NPU 12 点位 6-bit 硬件微码零开销将下行高 6 位 DSCP 清零为 CS0，防止脏 DSCP 干扰 Wi-Fi WMM 且无损保留 L4S ECN CE 标记。"
+
+msgid "Click \"Refresh\" first and retry once state is loaded."
+msgstr "请先点击「刷新当前」，等待状态读取成功后重试。"
+
+msgid "Click to adjust or remove this device's app hardware limit"
+msgstr "点击调整或解除该单机应用硬件限速"
+
+msgid "Click to sort by this column"
+msgstr "点击按此列排序"
+
+msgid "Click to toggle ascending / descending"
+msgstr "点击切换升序 / 降序"
+
+msgid "Click to view \""
+msgstr "点击查看「"
+
+msgid "Client (hostname / IP / MAC)"
+msgstr "终端（主机名 / IP / MAC）"
+
 msgid "Client / Endpoint"
 msgstr "终端 / 端口端点"
+
+msgid "Client Behavior History"
+msgstr "终端行为历史"
+
+msgid "Client Devices"
+msgstr "终端设备"
+
+msgid "Client MAC address:"
+msgstr "终端 MAC 地址："
 
 msgid "Client P2P swarm penalty TTL (seconds)"
 msgstr "终端 P2P 并发惩罚持续时长（秒）"
 
+msgid "Client Quick Actions"
+msgstr "终端快捷操作"
+
+msgid "Client label:"
+msgstr "终端备注名称："
+
+msgid "Client schedule & quota policies"
+msgstr "客户端时段与配额策略"
+
+msgid "Client scope:"
+msgstr "作用终端范围："
+
+msgid "Clients"
+msgstr "涉及终端"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Close dialog and refresh audit records"
+msgstr "关闭弹窗并刷新审计记录"
+
+msgid "Close guide and open App Rules to view rule databases and custom rules"
+msgstr "关闭向导并前往应用规则中心查看规则库与自定义规则"
+
+msgid "Cloud sync"
+msgstr "云盘同步"
+
+msgid "Command reported success but the rule did not take effect."
+msgstr "命令返回成功，但规则未真正生效"
+
+msgid "Command succeeded, but the change is not yet reflected in device state"
+msgstr "命令返回成功，但变更未在设备状态中生效"
+
+msgid "Common presets (uplink / downlink)"
+msgstr "常用限速档位（上行 / 下行）"
+
+msgid "Common presets:"
+msgstr "常用带宽档位："
+
+msgid "Compare"
+msgstr "对比"
+
 msgid "Compile /etc/sqm-npu/custom_oaf.cfg into kernel SNI/URI/port/dictionary tables and dnsmasq nftsets; matched flows immediately offload to ZCAM at 0% steady-state CPU."
 msgstr "将 /etc/sqm-npu/custom_oaf.cfg 编译进内核 SNI/URI/端口/字节特征表与 dnsmasq 动态集合；命中后直接卸载进 ZCAM 实现稳态 0% CPU 开销。"
 
+msgid "Configuration saved, but applying hardware shaping returned an error"
+msgstr "配置已保存，但应用硬件流控策略返回异常"
+
+msgid "Configuration saved, but applying hardware shaping returned an error:"
+msgstr "配置已保存，但应用硬件流控策略返回异常："
+
 msgid "Configuration was saved, but applying the SQM policy failed: %s"
 msgstr "配置已保存，但应用 SQM 策略失败：%s"
+
+msgid "Configure app-level control and quota"
+msgstr "配置应用级管控与配额"
+
+msgid "Configured upload / download values in UCI (0 = unlimited); the second row is the live shaper rate."
+msgstr "UCI 中 upload / download 的配置值（0 = 不限）；第二行为运行时实际整形速率。"
+
+msgid "Confirm Config Rollback"
+msgstr "确认回滚配置"
+
+msgid "Confirm Delete"
+msgstr "确认删除"
+
+msgid "Confirm Delete Control Policy"
+msgstr "确认删除管控策略"
+
+msgid "Confirm Remove"
+msgstr "确认移除"
+
+msgid "Confirm Remove External Rule Database (oaf.db)"
+msgstr "确认移除外部特征库 (oaf.db)"
+
+msgid "Confirm Rollback"
+msgstr "确认回滚"
+
+msgid "Confirm software queue"
+msgstr "确认使用软件队列"
+
+msgid "Congestion Delay Floor (ms)"
+msgstr "拥塞延迟下限 (ms)"
 
 msgid "Congestion latency delta floor (ms)"
 msgstr "拥塞缩减延迟增量阈值（ms）"
@@ -163,8 +1526,14 @@ msgstr "拥塞缩减延迟增量阈值（ms）"
 msgid "Connection (Source → Destination)"
 msgstr "连接五元组（源端点 → 目标端点）"
 
+msgid "Connections"
+msgstr "连接"
+
 msgid "Conservative (peer fan-out ≥ 60, elephant ≥ 32 MiB, TTL 120s)"
 msgstr "保守防误判（高端口对端扇出 ≥ 60，大象流 ≥ 32 MiB，记忆 120 秒）"
+
+msgid "Constant Hardware Token Bucket (always cap shared Q7 BT / Q6 Bulk traffic proportionally)"
+msgstr "恒定硬件令牌桶限速（始终按比例限制下行 Q7 BT / Q6 Bulk 共享上限）"
 
 msgid "Control / SSH"
 msgstr "控制协议 / SSH"
@@ -172,14 +1541,74 @@ msgstr "控制协议 / SSH"
 msgid "Control / VoIP / DNS"
 msgstr "控制 / 语音 / DNS"
 
+msgid "Control actions"
+msgstr "管控操作"
+
+msgid "Control policy deleted."
+msgstr "已删除该管控策略。"
+
+msgid "Control/Calls"
+msgstr "控制/通话"
+
+msgid "CoolApk"
+msgstr "酷安"
+
+msgid "Core Shaping & Advanced Parameters"
+msgstr "核心流控与高级参数配置"
+
+msgid "Crazyracing Kartrider"
+msgstr "跑跑卡丁车"
+
+msgid "Create a policy for %s"
+msgstr "为 %s 创建管控策略"
+
+msgid "Create your first policy in three steps to enforce schedule control, quotas and anti-evasion on a client's apps or categories."
+msgstr "三步创建第一条策略，对指定终端的应用/分类执行时段管控、配额限制与防逃逸。"
+
+msgid "Cumulative Queue Traffic"
+msgstr "队列累计流量"
+
+msgid "Cumulative basis"
+msgstr "累计口径"
+
+msgid "Cumulative upload reading %s MB"
+msgstr "累计上传读数 %s MB"
+
+msgid "Current"
+msgstr "当前设备状态"
+
+msgid "Current local slot:"
+msgstr "当前本地时段："
+
+msgid "Current range:"
+msgstr "当前统计区间："
+
+msgid "Currently showing device-wide global hit statistics,"
+msgstr "当前展示来自设备侧全局命中统计，"
+
+msgid "Currently shown as an in-page notice only; enable system notifications for background alerts"
+msgstr "当前仅在页面内提醒（开启系统通知后可后台提醒）"
+
 msgid "Custom OAF Library"
 msgstr "OAF 扩展特征库"
 
 msgid "Custom OpenAppFilter (feature.cfg) Rules"
 msgstr "扩展 OpenAppFilter（feature.cfg 格式）特征规则"
 
+msgid "Custom Scenario"
+msgstr "自定义场景"
+
+msgid "Custom Text Rules (/etc/sqm-npu/custom_oaf.cfg)"
+msgstr "自定义文本规则 (/etc/sqm-npu/custom_oaf.cfg)"
+
 msgid "Custom Traffic Classification Rules"
 msgstr "五元组流量分类规则"
+
+msgid "Custom range"
+msgstr "指定日期段"
+
+msgid "Custom weights"
+msgstr "自定义权重"
 
 msgid "DSCP"
 msgstr "DSCP"
@@ -190,8 +1619,65 @@ msgstr "DSCP 清洗与动态调速"
 msgid "DWRR Weight & Share"
 msgstr "DWRR 权重与配额占比"
 
+msgid "Daily"
+msgstr "每天"
+
+msgid "Daily Light Baseline"
+msgstr "日常轻载基线"
+
+msgid "Daily quota exceeded"
+msgstr "每日配额超限触发"
+
+msgid "Daily quota hit"
+msgstr "每日配额已触发"
+
+msgid "Daily time quota (minutes, 0 = effective on schedule entry):"
+msgstr "每日可用时长配额（分钟，0=进入时段即生效）："
+
+msgid "Daily traffic quota (MB, 0 = effective on schedule entry):"
+msgstr "每日可用流量配额（MB，0=进入时段即生效）："
+
+msgid "Dangdang"
+msgstr "当当网"
+
+msgid "Date cleanup failed:"
+msgstr "按日期清理失败："
+
 msgid "Default"
 msgstr "默认"
+
+msgid "Deficit Weighted Round Robin shares transmission opportunities across 8 queues by weight; without a queue split, even 4096 B round-robin is used."
+msgstr "Deficit Weighted Round Robin，八队列按权重分配发送机会；未划分队列时固定 4096 B 均匀轮询。"
+
+msgid "Delay Probe Target"
+msgstr "延迟探测目标"
+
+msgid "Delay Safe Ceiling (ms)"
+msgstr "延迟安全上限 (ms)"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Delete Drill Snapshot"
+msgstr "删除演习快照"
+
+msgid "Delete all saved snapshots"
+msgstr "删除已保存的全部快照"
+
+msgid "Delete scheduled control policy \""
+msgstr "确认删除定时管控策略「"
+
+msgid "Delete snapshot"
+msgstr "删除该快照"
+
+msgid "Delete snapshot \""
+msgstr "删除快照「"
+
+msgid "Deleted 1 drill snapshot"
+msgstr "已删除 1 条演习快照"
+
+msgid "Describe the actual drill"
+msgstr "按实际演练填写备注"
 
 msgid "Dest IP / Set"
 msgstr "目标地址 / 集合"
@@ -199,20 +1685,140 @@ msgstr "目标地址 / 集合"
 msgid "Dest Port(s)"
 msgstr "目标端口"
 
+msgid "Details: mac-snap clients[].apps[] merged across clients per app; flows = hits, active time = sum of per-client active time, traffic = sum of bytes, sorted by traffic descending."
+msgstr "明细口径：mac-snap clients[].apps[] 按应用跨终端合并；流数 = hits，活跃时长为各终端该应用活跃时长之和，流量为字节之和，按流量降序排列。"
+
+msgid "Detected:"
+msgstr "识别："
+
 msgid "Device"
 msgstr "整机"
+
+msgid "Device Alerts"
+msgstr "设备告警"
+
+msgid "Device Hardware Limits"
+msgstr "整机硬件限速"
+
+msgid "Device Limit"
+msgstr "设备限速"
+
+msgid "Device blocked"
+msgstr "整机断网管控中"
+
+msgid "Device blocked at all times; effective immediately"
+msgstr "整机全时段阻断中，立即生效"
+
+msgid "Device limit applied:"
+msgstr "已下发设备限速："
+
+msgid "Device limit removed for this client"
+msgstr "已解除该终端的设备限速"
+
+msgid "Device rate limit active"
+msgstr "设备限速生效中"
+
+msgid "Device state will be read back when done."
+msgstr "完成后将自动回读设备状态。"
+
+msgid "Device-side global hits are merged per app (multiple rule hits for the same app are summed)."
+msgstr "设备侧全局命中按应用合并显示（同一应用的多条规则命中已累加）。"
+
+msgid "Dewu"
+msgstr "得物"
+
+msgid "Dianping"
+msgstr "大众点评"
+
+msgid "DingTalk"
+msgstr "钉钉"
+
+msgid "Disable Downlink Shared Shaping (rely on hardware Q0–Q7 DWRR weights only)"
+msgstr "关闭下行共享压制（仅靠硬件 Q0–Q7 DWRR 权重调度）"
 
 msgid "Disabled"
 msgstr "未启用"
 
+msgid "Disabled (hardware line rate)"
+msgstr "未启用 (硬件线速)"
+
+msgid "Disabled · 8-queue even pass-through (4096 B)"
+msgstr "未启用 · 八队列均匀直通 (4096 B)"
+
 msgid "Discard"
 msgstr "放弃修改"
+
+msgid "Dismiss"
+msgstr "关闭提示"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Douban FM"
+msgstr "豆瓣FM"
+
+msgid "Douyin"
+msgstr "抖音"
+
+msgid "Douyin Store"
+msgstr "抖音商城"
+
+msgid "Douyu"
+msgstr "斗鱼"
+
+msgid "Downlink (kbit/s)"
+msgstr "下行 (kbit/s)"
+
+msgid "Downlink BT Mode"
+msgstr "下行 BT 模式"
+
+msgid "Downlink DSCP Wash"
+msgstr "下行 DSCP 清洗"
+
+msgid "Downlink Limit"
+msgstr "下行限速"
+
+msgid "Downlink Limit (kbit/s)"
+msgstr "下行限速 (kbit/s)"
+
+msgid "Downlink Shaping Pipe"
+msgstr "下行整形管道"
+
+msgid "Downlink cap (kbit/s, 0 = unlimited):"
+msgstr "下行上限 (kbit/s，0 不限)："
+
+msgid "Downlink is below 1 Mbps; please confirm the value."
+msgstr "下行低于 1 Mbps，请确认数值。"
+
+msgid "Downlink limit (kbit/s):"
+msgstr "下行限速 (kbit/s)："
+
+msgid "Downlink limit (kbit/s, ≥64):"
+msgstr "下行限速配额 (kbit/s，≥64)："
+
+msgid "Downlink shaping: BT soft queue (CPU, not hardware)"
+msgstr "下行压制：BT 软队列（非硬件，走 CPU）"
+
+msgid "Downlink shaping: DWRR only"
+msgstr "下行压制：仅 DWRR"
+
+msgid "Downlink shaping: constant PLCR"
+msgstr "下行压制：恒定 PLCR"
+
+msgid "Downlink traffic above this committed rate (CIR) enters Yellow and triggers hardware zero-loss ECN CE marking; tail drop occurs only above 100% PIR (Red)."
+msgstr "下行流量超过该承诺比例（CIR）进入 Yellow 区间即触发硬件零丢包 ECN CE 打标；超过 100% PIR（Red）才执行尾丢包。"
+
+msgid "Downlink unlimited"
+msgstr "下行不限"
 
 msgid "Download Cap:"
 msgstr "下载上限："
 
 msgid "Download limit (kbit/s)"
 msgstr "下载限速（kbit/s）"
+
+msgid "Downstream BT suppression is set to the software queue: downstream BT traffic leaves the NPU and is shaped by the CPU. Keep this non-hardware setting?"
+msgstr "下行 BT 压制当前为软件队列：下行 BT 流量会撤出 NPU 硬件，改由 CPU 控速。确定保留这个非硬件设置吗？"
 
 msgid "Downstream BT suppression mode"
 msgstr "下行 BT 流量压制策略"
@@ -223,26 +1829,89 @@ msgstr "下行 Q6 大包下载共享上限（%）"
 msgid "Downstream Q7 BT shared cap (%)"
 msgstr "下行 Q7 BT/P2P 共享上限（%）"
 
+msgid "Dragon Raja"
+msgstr "天龙八部"
+
+msgid "Drill #"
+msgstr "演习 #"
+
+msgid "Drill Capture & Replay"
+msgstr "演习场景捕获与回放"
+
+msgid "Drill Metrics"
+msgstr "演习指标"
+
+msgid "Drill Scenario"
+msgstr "演习场景"
+
+msgid "Drill snapshot captured:"
+msgstr "已捕获演习快照："
+
+msgid "Duoshan"
+msgstr "多闪"
+
 msgid "Dynamically adjust NPU hardware port shapers based on RTT latency delta under load; hibernates for 5s when link utilization is below 25%."
 msgstr "高负载时根据 RTT 延迟增量无损微调 NPU 硬件端口整形器；链路利用率低于 25% 时自动进入 5 秒休眠零探测。"
+
+msgid "Dynamically scales UL/DL hardware shapers from NPU USCH/SSCH RED queue depth and ICMP delay deltas; sleeps at zero cost after 5 s idle."
+msgstr "读取 NPU USCH/SSCH 硬件 RED 队列水位与 ICMP 延迟增量动态伸缩上下行硬件整形器；空闲时自动进入 5 秒零开销休眠。"
+
+msgid "ECN CIR Threshold (%)"
+msgstr "ECN CIR 阈值 (%)"
+
+msgid "Each queue cap percentage must be an integer between 0 and 100."
+msgstr "每个队列上限百分比必须为 0 到 100 之间的整数。"
 
 msgid "Each queue weight must be between 1 and 262143"
 msgstr "每个队列权重必须介于 1 到 262143 之间"
 
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Edit Policy Limit"
+msgstr "编辑策略限速"
+
+msgid "Edit schedule & quota policy"
+msgstr "编辑时段与配额策略"
+
 msgid "Enable"
 msgstr "启用"
+
+msgid "Enable Custom Rules"
+msgstr "启用自定义规则"
+
+msgid "Enable Custom Text Rules (/etc/sqm-npu/custom_oaf.cfg)"
+msgstr "启用自定义文本规则 (/etc/sqm-npu/custom_oaf.cfg)"
+
+msgid "Enable External Compiled Rule Database (/etc/sqm-npu/oaf.db)"
+msgstr "启用外部编译规则库 (/etc/sqm-npu/oaf.db)"
+
+msgid "Enable External oaf.db"
+msgstr "启用外部 oaf.db"
+
+msgid "Enable Hardware Zero-Loss L4S ECN CE Marking"
+msgstr "启用硬件零丢包 L4S ECN CE 拥塞打标"
 
 msgid "Enable Load-Aware NPU Autorate"
 msgstr "启用负载感知 NPU 动态带宽调节（Autorate）"
 
+msgid "Enable NPU hardware shaping below"
+msgstr "在下方开启 NPU 硬件流控"
+
 msgid "Enable OAF TLS SNI & L7 dictionary signatures"
 msgstr "启用 OAF TLS SNI 与七层字节特征识别"
+
+msgid "Enable PON Stage-2 T-CONT SECSCH Scheduler"
+msgstr "启用 PON 光口 T-CONT 二级 SECSCH 调度器"
 
 msgid "Enable Q0 Strict Priority (SP) scheduler"
 msgstr "启用 Q0 严格绝对优先（SP）调度"
 
 msgid "Enable SQM"
 msgstr "启用 SQM"
+
+msgid "Enable Scheduled Block"
+msgstr "开启定时断网"
 
 msgid "Enable custom OAF signature file"
 msgstr "启用扩展 OAF 特征库文件"
@@ -253,14 +1922,107 @@ msgstr "启用 dnsmasq 动态 nftset 首包加速"
 msgid "Enable hardware Strict Priority on Q0 (protected by Q0 safety cap %)"
 msgstr "对 Q0 启用硬件严格绝对优先调度（由 Q0 安全上限百分比防止饿死低优队列）"
 
+msgid "Enable low-wear daily behavior history"
+msgstr "启用低磨损按天行为历史归档"
+
+msgid "Enable/disable this policy"
+msgstr "启用/停用此条管控策略"
+
+msgid "Enabled but no OAF rules loaded; queues stay even at 4096 B"
+msgstr "已启用但未加载 OAF 规则，队列仍均匀 4096 B"
+
+msgid "Enabled setting saved, not yet applied to NPU hardware"
+msgstr "启用配置已保存，尚未应用到 NPU 硬件"
+
+msgid "End Time"
+msgstr "结束时间"
+
+msgid "End date:"
+msgstr "结束日期："
+
 msgid "Engine & OAF Rules"
 msgstr "特征引擎与预设"
+
+msgid "Enter a non-negative integer (kbit/s, 0 = unlimited)."
+msgstr "请输入非负整数（单位 kbit/s，0 表示不限）。"
+
+msgid "Enter a valid client MAC or LAN IP address."
+msgstr "请输入有效的终端 MAC 或内网 IP 地址。"
+
+msgid "Enter a valid date range (start must not be after end)."
+msgstr "请输入有效的起止日期（开始日期不能晚于结束日期）。"
+
+msgid "Enter a valid start date to delete archives strictly older than that date."
+msgstr "请输入有效的开始日期（将清理严格早于该日期的旧归档）。"
+
+msgid "Enter a valid unicast client MAC address (e.g. aa:bb:cc:dd:ee:ff)."
+msgstr "请输入合法的单播终端 MAC 地址（格式如 aa:bb:cc:dd:ee:ff）。"
+
+msgid "Enter at least one plan bandwidth (Mbps, > 0) before calculating."
+msgstr "请先填写至少一项签约带宽（Mbps，大于 0），再点击计算。"
+
+msgid "Enter valid start and end times."
+msgstr "请填写有效的开始与结束时间。"
+
+msgid "Enter your ISP plan bandwidth (Mbps) and click \"Calculate 94% / 92%\" to fill recommended limits, or enter limits directly (kbit/s)."
+msgstr "填写运营商签约带宽（Mbps），点击「按 94% / 92% 计算并填入」得到推荐限速；也可以直接填写限速值（kbit/s）。"
+
+msgid "Enter your ISP plan bandwidth, pick a priority mode and enable. Current rule database:"
+msgstr "填写运营商签约带宽、确认优先模式并启用。当前规则库："
 
 msgid "Esports Low-Latency"
 msgstr "电竞超低延迟"
 
+msgid "Evasion"
+msgstr "逃逸"
+
+msgid "Evasion blocked (DoH/proxy)"
+msgstr "防逃逸拦截 (DoH/代理)"
+
+msgid "Even 4096 B"
+msgstr "均匀 4096 B"
+
+msgid "Even 8 Queues"
+msgstr "八队列均分"
+
+msgid "Even 8-queue DWRR · waiting for OAF rules"
+msgstr "均匀八队列 DWRR · 待加载 OAF 规则"
+
+msgid "Even queues"
+msgstr "均匀队列"
+
+msgid "Event"
+msgstr "事件类型"
+
+msgid "Event type breakdown"
+msgstr "事件类型分布"
+
+msgid "Events"
+msgstr "事件"
+
+msgid "Events in the last 24 hours"
+msgstr "最近 24 小时事件分布"
+
+msgid "Every 1 hour (write only if increment ≥64 KB)"
+msgstr "每 1 小时（仅增量 ≥64 KB 写入）"
+
+msgid "Every 12 hours (write only if increment ≥64 KB)"
+msgstr "每 12 小时（仅增量 ≥64 KB 写入）"
+
+msgid "Every 24 hours"
+msgstr "每 24 小时"
+
+msgid "Every 3 hours (write only if increment ≥64 KB)"
+msgstr "每 3 小时（仅增量 ≥64 KB 写入）"
+
+msgid "Every 6 hours (recommended, ~0.15 erase-cycles/year)"
+msgstr "每 6 小时（推荐，年磨损约 0.15 次擦写）"
+
 msgid "Exempt (Bypass Learning)"
 msgstr "免学习直通（Exempt）"
+
+msgid "Existing archive on flash:"
+msgstr "当前闪存已有归档："
 
 msgid "Expecting 8 space-separated weights between 1 and 262143"
 msgstr "请输入 8 个以空格分隔的队列权重（范围 1–262143）"
@@ -271,14 +2033,86 @@ msgstr "请输入有效 IP、CIDR 网段、@集合名 或 ::后缀/::掩码"
 msgid "Expecting port, range (1000-2000), list (80,443), or !=80,443"
 msgstr "请输入端口号、范围（1000-2000）、列表（80,443）或排除语法（!=80,443）"
 
+msgid "Export Backup .cfg"
+msgstr "导出备份 .cfg"
+
+msgid "Export CSV"
+msgstr "导出 CSV"
+
+msgid "Export JSON"
+msgstr "导出 JSON"
+
+msgid "Export all snapshots as JSON for archiving or importing elsewhere"
+msgstr "把全部快照导出为 JSON 文件，便于归档或在其他设备导入复现"
+
+msgid "Export failed"
+msgstr "导出失败"
+
+msgid "Export failed:"
+msgstr "导出失败："
+
+msgid "External Compiled Rule Database (oaf.db)"
+msgstr "外部编译规则库 (oaf.db)"
+
+msgid "External ZOAF rule database (not built in); you can also write custom_oaf.cfg in App Rules."
+msgstr "外部 ZOAF 规则库（非内置）；也可在应用规则中心自行编写 custom_oaf.cfg。"
+
+msgid "External oaf.db removed; queue split state recalculated."
+msgstr "已移除外部 oaf.db 并重新计算队列划分状态。"
+
+msgid "External oaf.db · custom .cfg"
+msgstr "外部 oaf.db · 自定义 .cfg"
+
+msgid "External rule database oaf.db is not installed; app identification falls back to port/protocol classification"
+msgstr "外部规则库 oaf.db 未安装，应用识别回退为端口/协议分类"
+
+msgid "Failed"
+msgstr "失败"
+
 msgid "Failed to create rule: %s"
 msgstr "创建规则失败：%s"
+
+msgid "Failed to delete control policy:"
+msgstr "删除管控策略失败："
+
+msgid "Failed to read status: the service returned no valid data"
+msgstr "读取状态失败：服务未返回有效数据"
+
+msgid "Failed to remove oaf.db:"
+msgstr "移除 oaf.db 失败："
+
+msgid "Failed to save and apply SQM configuration."
+msgstr "无法保存并应用 SQM 配置。"
+
+msgid "Failed to save control policy:"
+msgstr "保存管控策略失败："
+
+msgid "Failed to save or apply configuration"
+msgstr "保存或应用配置失败"
+
+msgid "Failed to save or apply configuration:"
+msgstr "保存或应用配置失败："
+
+msgid "Failed to save or hot-reload rules:"
+msgstr "保存或热重载规则失败："
 
 msgid "Failed to save or reload custom OAF rules: %s"
 msgstr "保存或热重载扩展 OAF 规则失败：%s"
 
+msgid "Failed to save policy"
+msgstr "保存策略失败"
+
+msgid "Failed to save policy:"
+msgstr "保存策略失败："
+
+msgid "Failed to update policy toggle:"
+msgstr "更新管控策略开关失败："
+
 msgid "Failed to update queue weights: %s"
 msgstr "更新队列权重失败：%s"
+
+msgid "Failed to upload oaf.db:"
+msgstr "上传 oaf.db 失败："
 
 msgid "Family"
 msgstr "协议族"
@@ -286,14 +2120,53 @@ msgstr "协议族"
 msgid "Fan-out: %d / BT hits: %d"
 msgstr "子网扇出：%d / BT 命中：%d"
 
+msgid "Fantasy Westward Journey"
+msgstr "梦幻西游"
+
+msgid "Fast downloads"
+msgstr "高速下载"
+
+msgid "Feishu"
+msgstr "飞书"
+
+msgid "File exists ("
+msgstr "文件存在（"
+
+msgid "File is empty or unsupported."
+msgstr "文件内容为空或格式不受支持。"
+
+msgid "File name:"
+msgstr "文件名："
+
+msgid "Filter live connections"
+msgstr "过滤实时连接"
+
+msgid "Filter: protocol, IP, port, queue or cap"
+msgstr "过滤：协议、IP、端口、队列或 cap"
+
 msgid "Filter: udp 192.168 q1 zcam cap ..."
 msgstr "多条件过滤：udp 192.168 q1 zcam cap ..."
+
+msgid "First-Time Setup Guide"
+msgstr "首次配置向导"
 
 msgid "Flow"
 msgstr "单流"
 
+msgid "Flow Caps:%d · Buckets:%d/%d"
+msgstr "单流/组规则:%d · 硬件桶:%d/%d"
+
 msgid "Flow Caps:%d · Host Caps:%d"
 msgstr "单流/组限速:%d · 整机限速:%d"
+
+msgid "Flow hardware limit removed."
+msgstr "已解除该流硬件限速。"
+
+msgid "Flows"
+msgstr "流数"
+
+msgid "Flush Now"
+msgstr "立即落盘"
 
 msgid "Force BT Scavenger + Cap"
 msgstr "强制按 BT 压制（Q7 + 下行限速）"
@@ -301,14 +2174,50 @@ msgstr "强制按 BT 压制（Q7 + 下行限速）"
 msgid "Force flow into Q7 BT Scavenger"
 msgstr "强制压入 Q7 BT 惩罚队列并限速"
 
+msgid "Forced even"
+msgstr "强制均匀"
+
+msgid "Fri"
+msgstr "周五"
+
+msgid "Full Policies & Quotas"
+msgstr "完整策略与配额"
+
+msgid "Full speed when idle"
+msgstr "闲时满速"
+
 msgid "Game Console"
 msgstr "游戏主机"
+
+msgid "Gaming"
+msgstr "游戏对战"
 
 msgid "Gaming / Real-time UDP"
 msgstr "游戏 / 实时低延迟"
 
+msgid "Gaming Low Latency"
+msgstr "游戏低延迟"
+
+msgid "Gaming Ultra-Low Latency"
+msgstr "电竞超低延迟"
+
+msgid "Gaming/Meetings"
+msgstr "游戏/会议"
+
+msgid "Genshin Impact"
+msgstr "原神"
+
+msgid "Glossary & Definitions (DWRR / L4S / H-QoS / CIR / PIR / PLCR / OAF)"
+msgstr "术语与口径说明（DWRR / L4S / H-QoS / CIR / PIR / PLCR / OAF）"
+
+msgid "Gome"
+msgstr "国美"
+
 msgid "Group"
 msgstr "流组"
+
+msgid "Guaranteed CIR cannot exceed Peak PIR."
+msgstr "Guaranteed CIR 不能大于 Peak PIR。"
 
 msgid "HW DSCP Wash: %s%s"
 msgstr "硬件 DSCP 清洗：%s%s"
@@ -316,11 +2225,29 @@ msgstr "硬件 DSCP 清洗：%s%s"
 msgid "HW Offload"
 msgstr "硬件卸载层"
 
+msgid "HW limit ↑"
+msgstr "硬件限速 ↑"
+
+msgid "Haokan Video"
+msgstr "好看视频"
+
+msgid "Happy Match"
+msgstr "开心消消乐"
+
+msgid "Hardware Bucket Quota"
+msgstr "硬件令牌桶配额"
+
 msgid "Hardware Egress DSCP Wash (WAN Upload → CS0)"
 msgstr "NPU 硬件上行 DSCP 清洗（WAN 出站清零为 CS0）"
 
+msgid "Hardware Flow Buckets"
+msgstr "硬件流表桶占用"
+
 msgid "Hardware Ingress DSCP Wash (WAN Download → CS0)"
 msgstr "NPU 硬件下行 DSCP 清洗（WAN 入站清零为 CS0）"
+
+msgid "Hardware Limit Rules"
+msgstr "硬件限速规则"
 
 msgid "Hardware PLCR Caps & DSCP Wash"
 msgstr "硬件 PLCR 限速与 DSCP 清洗"
@@ -328,8 +2255,50 @@ msgstr "硬件 PLCR 限速与 DSCP 清洗"
 msgid "Hardware Policer Scope"
 msgstr "硬件令牌桶作用范围"
 
+msgid "Hardware Queue (%s SSCH)"
+msgstr "硬件队列（%s SSCH）"
+
+msgid "Hardware Queue (WAN USCH/SSCH)"
+msgstr "硬件队列（WAN USCH/SSCH）"
+
+msgid "Hardware Queue (pon USCH T-CONT 1..15)"
+msgstr "硬件队列（pon USCH 业务 T-CONT 1..15）"
+
 msgid "Hardware Shapers & Autorate"
 msgstr "硬件整形速率与动态调速"
+
+msgid "Hardware Token Buckets & Client Control"
+msgstr "硬件令牌桶与终端管控"
+
+msgid "Hardware bucket capacity"
+msgstr "硬件流控桶容量"
+
+msgid "Hardware offload"
+msgstr "硬件卸载"
+
+msgid "Hardware shaping bucket cap is about 1024; ≥80% triggers a status alert and is logged; clear stale temporary limits or plan for expansion."
+msgstr "硬件流控桶上限约 1024；≥80% 会触发状态告警并记入告警历史，建议清理过期临时限速或规划扩容。"
+
+msgid "Hardware shaping bucket cap is about 2028; keep usage below 80%."
+msgstr "硬件流控桶上限约 2028，建议使用率低于 80%。"
+
+msgid "Hardware shaping buckets at %s/%s (≥80%); clear temporary limits or plan for expansion"
+msgstr "硬件流控桶已使用 %s/%s（≥80%），请清理临时限速或规划扩容"
+
+msgid "Hearthstone"
+msgstr "炉石传说"
+
+msgid "Heavy Load Congestion"
+msgstr "高载拥塞"
+
+msgid "Heavy throttling Q7+Q6"
+msgstr "重度压制 Q7+Q6"
+
+msgid "Hide this hint for now (shown again after refresh)"
+msgstr "暂时隐藏此提示（刷新页面后重新显示）"
+
+msgid "Hierarchical QoS: CIR is the committed rate, PIR the peak cap; PLCR 4K/4095 are hardware token buckets."
+msgstr "分层 QoS：CIR 为保底承诺速率，PIR 为峰值上限；PLCR 4K/4095 为硬件令牌桶。"
 
 msgid "High (peer fan-out ≥ 20, elephant ≥ 8 MiB, TTL 300s)"
 msgstr "高灵敏（高端口对端扇出 ≥ 20，大象流 ≥ 8 MiB，记忆 300 秒）"
@@ -337,26 +2306,212 @@ msgstr "高灵敏（高端口对端扇出 ≥ 20，大象流 ≥ 8 MiB，记忆 
 msgid "High-Port Peer Fan-out"
 msgstr "高端口并发扇出"
 
+msgid "High-upload PCDN"
+msgstr "PCDN 高上传"
+
+msgid "High-upload PCDN alert"
+msgstr "PCDN 高比例上传告警"
+
+msgid "History Flush Interval (min)"
+msgstr "历史落盘间隔 (分钟)"
+
+msgid "History Retention (days)"
+msgstr "历史保留天数"
+
 msgid "Hits: %d"
 msgstr "命中次数：%d"
+
+msgid "Honkai Impact 3rd"
+msgstr "崩坏3"
+
+msgid "Honor of Kings"
+msgstr "王者荣耀"
+
+msgid "Host limits + app limits (PLCR-4K); per-flow limits counted separately."
+msgstr "主机限速 + 应用限速（PLCR-4K）；单流限速单独统计。"
 
 msgid "Hosts or subnets listed here bypass slow-path observation delay, P2P fan-out tracking, and automatic demotion."
 msgstr "此列表中的终端或网段跳过慢路径观察延迟、连接扇出统计与自动降级，首包直通 NPU 硬件加速。"
 
+msgid "Huajun Software Park"
+msgstr "华军软件园"
+
+msgid "Huawei AppGallery"
+msgstr "华为应用市场"
+
+msgid "Huawei Cloud"
+msgstr "华为云"
+
+msgid "Huoshan Video"
+msgstr "火山小视频"
+
+msgid "Huya Live"
+msgstr "虎牙直播"
+
+msgid "ICBC"
+msgstr "工商银行"
+
+msgid "IKEA"
+msgstr "宜家家居"
+
+msgid "Identified traffic"
+msgstr "已识别流量"
+
+msgid "Identity V"
+msgstr "第五人格"
+
+msgid "Idle"
+msgstr "空闲"
+
+msgid "If an external ZOAF v2/v3 rule database (/etc/sqm-npu/oaf.db) is uploaded, it loads automatically when enabled (v3 can include an app icon pack)."
+msgstr "若已上传外部 ZOAF v2/v3 编译规则库 (/etc/sqm-npu/oaf.db)，开启后自动加载（v3 可附带应用图标包）。"
+
 msgid "Ignore all incoming DSCP markings"
 msgstr "忽略所有应用 DSCP 标记"
+
+msgid "Import .cfg (Append)"
+msgstr "导入 .cfg 追加"
+
+msgid "Import .cfg (Replace)"
+msgstr "导入 .cfg 覆盖"
+
+msgid "Import JSON"
+msgstr "导入 JSON"
+
+msgid "Import failed: cannot read file"
+msgstr "导入失败：无法读取文件"
+
+msgid "Import failed: missing snapshots array"
+msgstr "导入失败：文件缺少 snapshots 数组"
+
+msgid "Import failed: not a valid JSON file"
+msgstr "导入失败：不是有效的 JSON 文件"
+
+msgid "Imported Snapshots"
+msgstr "导入快照"
+
+msgid "Inactive"
+msgstr "当前未生效"
 
 msgid "Inspect the first payload packet (up to 256B) for TLS ClientHello SNI, HTTP Host, and game/PCDN byte signatures from /etc/sqm-npu/signatures.conf before ZCAM offload."
 msgstr "在卸载进 ZCAM 前提取首个载荷包（最多 256 字节）匹配 /etc/sqm-npu/signatures.conf 中的 TLS ClientHello SNI、HTTP Host 及游戏/PCDN 字节特征。"
 
+msgid "Install External Rule DB"
+msgstr "安装外部规则库"
+
 msgid "Interactive / SSH / RPC"
 msgstr "交互会话 / SSH"
+
+msgid "Invalid limit: enter an integer 0–2500000 (kbit/s), or enter plan bandwidth and auto-calculate."
+msgstr "限速值无效：请填写 0–2500000 的整数（单位 kbit/s），或填写签约带宽后点击自动计算。"
+
+msgid "JD.com"
+msgstr "京东"
+
+msgid "KK Live"
+msgstr "KK直播"
+
+msgid "Keep software queue"
+msgstr "保留软件队列"
+
+msgid "Kernel ring buffer of the latest 64 L7 app blocks, limit attachments, quota hits, DoH/proxy evasions and abnormal PCDN uploads."
+msgstr "记录内核最近 64 条 L7 应用阻断、限速挂载、配额超限、DoH/代理逃逸拦截与 PCDN 异常上传事件。"
+
+msgid "Knives Out"
+msgstr "荒野行动"
+
+msgid "Korean Drama TV"
+msgstr "韩剧TV"
+
+msgid "Kuaishou"
+msgstr "快手"
+
+msgid "Kugou Music"
+msgstr "酷狗音乐"
+
+msgid "Kuwo Music"
+msgstr "酷我音乐"
+
+msgid "L4S & Color-Aware H-QoS"
+msgstr "L4S 与色敏 H-QoS"
+
+msgid "L4S ECN Marking"
+msgstr "L4S ECN 标记"
+
+msgid "L4S ECN Marking Threshold CIR (% of Download PIR)"
+msgstr "L4S ECN 打标触发阈值 CIR（占下行带宽 %）"
+
+msgid "L7 app / category rate-limit buckets"
+msgstr "L7 应用 / 分类限速桶"
+
+msgid "L7 app HW limit"
+msgstr "L7 应用硬件限速"
+
+msgid "L7 app audit & anti-evasion log"
+msgstr "L7 应用审计与防逃逸记录"
+
+msgid "L7 app bucket #"
+msgstr "L7 应用桶 #"
+
+msgid "L7 application blocking"
+msgstr "L7 应用阻断"
+
+msgid "L7 events (24 h)"
+msgstr "近 24 小时 L7 事件"
+
+msgid "L7 hardware bucket utilization"
+msgstr "L7 硬件流控桶使用率"
+
+msgid "L7 hardware buckets"
+msgstr "L7 硬件流控桶"
+
+msgid "LAN DSCP Trust Policy"
+msgstr "LAN DSCP 信任策略"
 
 msgid "LAN DSCP trust policy"
 msgstr "内网 DSCP 信任策略"
 
 msgid "LAN Endpoint: %s:%d"
 msgstr "内网端点：%s:%d"
+
+msgid "Lanzou Cloud"
+msgstr "蓝奏云"
+
+msgid "Large File Download"
+msgstr "大文件下载"
+
+msgid "Last 24 hours"
+msgstr "近 24 小时"
+
+msgid "Last 30 days"
+msgstr "近 30 天"
+
+msgid "Last 7 days"
+msgstr "近 7 天"
+
+msgid "Last hour"
+msgstr "最近 1 小时"
+
+msgid "Last status read failed:"
+msgstr "最近一次状态读取失败："
+
+msgid "Latency probe \"%s\" is not a valid IPv4 address."
+msgstr "延迟探测节点「%s」不是合法的 IPv4 地址。"
+
+msgid "Later"
+msgstr "稍后"
+
+msgid "Latest snapshot − earliest snapshot"
+msgstr "最新快照 − 最早快照"
+
+msgid "Lazy Audio"
+msgstr "懒人听书"
+
+msgid "League of Legends"
+msgstr "英雄联盟"
+
+msgid "League of Legends Mobile"
+msgstr "英雄联盟手游"
 
 msgid "Learned BT Port"
 msgstr "已学习 BT 端口"
@@ -370,11 +2525,50 @@ msgstr "已学习 P2P 终端与 BitTorrent 端口"
 msgid "Learning Whitelist"
 msgstr "免学习白名单"
 
+msgid "Leave blank for automatic WAN detection, or select a physical WAN port, PON VLAN subinterface (e.g. pon.77), or PPPoE device. On optical PON WAN, USCH shapes and schedules business T-CONTs 1..15 while keeping T-CONT 0 (OMCI) unrestricted."
+msgstr "留空则自动探测当前活动 WAN，也可手动选择物理 WAN 口、PON VLAN 子接口（如 pon.77）或 PPPoE 接口。在光口 PON WAN 下，USCH 仅对业务 T-CONT 1..15 调度与整形，永久保持 T-CONT 0（OMCI）无阻塞直通。"
+
+msgid "Leave empty to auto-detect the active WAN (supports USB NIC / phone tether usb0, eth1, PON pon.<VLAN>, pppoe-wan or @wan alias; USB WAN shapes through NPU 1 Gbps hardware loopback, optical WAN protects GPON T-CONT 0 OMCI and syncs EPON LLID 0)."
+msgstr "留空自动探测当前活动 WAN（支持 USB 有线网卡 / 手机共享 usb0、电口 eth1、光口业务 pon.<VLAN>、pppoe-wan 或 @wan 逻辑别名；USB WAN 经 NPU 1Gbps 硬件环回整形，光口自动保护 GPON T-CONT 0 OMCI 通道并同步 EPON LLID 0）。"
+
+msgid "Legacy LAN-port SSCH Shaper (compatibility fallback)"
+msgstr "传统 LAN 端口 SSCH 整形器（兼容回退模式）"
+
+msgid "Light throttling Q7"
+msgstr "轻度压制 Q7"
+
 msgid "Limit"
 msgstr "限速"
 
 msgid "Limit & Quick Pin"
 msgstr "硬件限速 / 快捷建规"
+
+msgid "Limit Whole Category"
+msgstr "整类硬件限速"
+
+msgid "Limit by 12 categories"
+msgstr "按 12 大类整类限速"
+
+msgid "Limit must be an integer 0–2500000 (kbit/s); 0 = unlimited."
+msgstr "限速值需为 0–2500000 的整数（单位 kbit/s）；0 表示不限。"
+
+msgid "Limit target (app or category):"
+msgstr "限速目标（应用或大类）："
+
+msgid "Limit too large (max 10000000 kbit/s)."
+msgstr "限速值过大（上限 10000000 kbit/s）。"
+
+msgid "Limited"
+msgstr "限速中"
+
+msgid "Limited ↓"
+msgstr "已限速 ↓"
+
+msgid "Live"
+msgstr "当前实时"
+
+msgid "Live & Media First"
+msgstr "直播影音优先"
 
 msgid "Live Hardware Connections"
 msgstr "实时硬件连接透视"
@@ -382,23 +2576,125 @@ msgstr "实时硬件连接透视"
 msgid "Live NPU & Conntrack Connections"
 msgstr "NPU 硬件流表与 Conntrack 实时连接"
 
+msgid "Live OAF Rule Hit Ranking (category · app name)"
+msgstr "实时 OAF 规则识别命中排行（分类 · 中文应用名称）"
+
 msgid "Live Rate / Cap"
 msgstr "实时速率 / 硬件上限"
+
+msgid "Live Weight Tuning"
+msgstr "热调队列权重"
+
+msgid "Live connections & hardware flows"
+msgstr "实时连接与硬件流表"
+
+msgid "Live rate"
+msgstr "实时速率"
+
+msgid "Live streaming"
+msgstr "直播互动"
+
+msgid "Live − snapshot"
+msgstr "当前实时 − 该快照"
+
+msgid "Live/Web"
+msgstr "直播/网页"
+
+msgid "Loaded rules from file \""
+msgstr "已从文件「"
+
+msgid "Loads custom rules from App Rules (app IDs 1–49999)."
+msgstr "开启后加载「应用规则中心」中的自定义规则（支持应用 ID 1–49999）。"
+
+msgid "Low-latency, low-loss queuing; in the PLCR Yellow range, ECN-capable packets get hardware CE marking to reduce queueing delay and retransmits."
+msgstr "低延迟低损耗队列；PLCR Yellow 区间对支持 ECN 的报文硬件打 CE 标记，降低排队时延与重传。"
+
+msgid "MAC bucket #"
+msgstr "整机 MAC 桶 #"
 
 msgid "Mainline DHT"
 msgstr "DHT 节点寻址"
 
+msgid "Managed"
+msgstr "已管控"
+
+msgid "Mango TV"
+msgstr "芒果tv"
+
+msgid "Manual refresh"
+msgstr "本页不自动刷新"
+
+msgid "Master Lu"
+msgstr "鲁大师"
+
+msgid "Match (MAC / 5-tuple)"
+msgstr "匹配对象（MAC / 五元组）"
+
 msgid "Matched Rule & Application Signature Hits"
 msgstr "扩展规则与应用特征命中明细"
+
+msgid "Max Rate Ratio (%)"
+msgstr "最大速率比例 (%)"
 
 msgid "Maximum shaper bound (% of base rate)"
 msgstr "动态调速最高上限（基准带宽 %）"
 
+msgid "Maximum shaper bound (%)"
+msgstr "动态调速最高上限（基准带宽 %）"
+
+msgid "Meizu App Store"
+msgstr "魅族应用商店"
+
+msgid "Merge snapshots from JSON (same ID overwritten)"
+msgstr "从 JSON 文件合并快照（同 ID 覆盖）"
+
 msgid "Metrics"
 msgstr "行为指标"
 
+msgid "Migu Video"
+msgstr "咪咕视频"
+
+msgid "Min Rate Ratio (%)"
+msgstr "最小速率比例 (%)"
+
+msgid "Minecraft"
+msgstr "我的世界"
+
+msgid "Mini World"
+msgstr "迷你世界"
+
 msgid "Minimum shaper bound (% of base rate)"
 msgstr "动态调速最低保底（基准带宽 %）"
+
+msgid "Minimum shaper bound (%)"
+msgstr "动态调速最低保底（基准带宽 %）"
+
+msgid "Mobile Cloud"
+msgstr "移动云盘"
+
+msgid "Mode Change"
+msgstr "模式变更"
+
+msgid "Mogu Street"
+msgstr "蘑菇街"
+
+msgid "Momo"
+msgstr "陌陌"
+
+msgid "Mon"
+msgstr "周一"
+
+msgid "Multi-Queue Strict Priority Bitmap (strict_mask)"
+msgstr "多队列严格优先位图 (strict_mask)"
+
+msgid "Multi-Run Comparison"
+msgstr "多次演习对比"
+
+msgid "Multi-queue"
+msgstr "多队列"
+
+msgid "Multi-run compare · scenario replay · import/export"
+msgstr "多次演练对比 · 场景复现 · 导入导出"
 
 msgid "NPU Hardware Queue & Smart DPI Telemetry"
 msgstr "NPU 硬件队列与智能特征实时遥测"
@@ -406,17 +2702,236 @@ msgstr "NPU 硬件队列与智能特征实时遥测"
 msgid "NPU Hardware Rate Limit (Zero CPU Steady-State)"
 msgstr "NPU 硬件令牌桶限速（稳态 0% CPU 开销）"
 
+msgid "NPU L7 App / Category Hardware Limit (PLCR-4K)"
+msgstr "NPU L7 应用 / 分类硬件限速（PLCR-4K）"
+
+msgid "NPU PLCR token-bucket limit applied."
+msgstr "已下发 NPU 硬件 PLCR 令牌桶限速。"
+
+msgid "NPU QoS control is unavailable"
+msgstr "NPU QoS 控制不可用"
+
+msgid "NPU QoS control unavailable; SQM configuration will not take effect"
+msgstr "NPU QoS 控制不可用，SQM 配置不会生效"
+
+msgid "NPU Unavailable"
+msgstr "NPU 不可用"
+
+msgid "NPU hardware limit (bind selected app/category or whole device to a PLCR-4K token bucket)"
+msgstr "NPU 硬件限速（对所选应用/分类或整机绑定 PLCR-4K 令牌桶）"
+
+msgid "NPU hardware shaping configuration saved and applied"
+msgstr "已保存并应用 NPU 硬件流控配置"
+
+msgid "NPU hardware shaping configuration saved and applied."
+msgstr "已保存并应用 NPU 硬件流控配置。"
+
+msgid "NPU hardware token bucket · UL/DL limit"
+msgstr "NPU 硬件令牌桶 · 上下行限速"
+
+msgid "NPU shaping active · "
+msgstr "NPU 流控运行中 · "
+
 msgid "NPU-first line-rate traffic shaping, custom OpenAppFilter (OAF) signature engine, Q0–Q7 hot weight tuning, and per-flow/group/MAC hardware rate limiting for SR1010."
 msgstr "面向 SR1010 的 NPU 线速带宽整形、OpenAppFilter 扩展特征库、Q0–Q7 队列权重无损热调，以及单流/流组/整机三层硬件令牌桶限速。"
+
+msgid "NPU-first line-rate traffic shaping, custom OpenAppFilter (OAF) signature engine, Q0–Q7 hot weight tuning, and per-flow/group/MAC hardware rate limiting for ZX279133."
+msgstr "面向 ZX279133 / ZX279132 的 NPU 线速硬件流量整形、OpenAppFilter (OAF) 深度特征引擎、Q0–Q7 无损权重热调及 16M SE-HASH + PLCR-4K 单流/流组/MAC 硬件限速。"
 
 msgid "Name"
 msgstr "名称"
 
+msgid "Near link capacity; observe queueing, loss and Autorate"
+msgstr "接近链路上限，观察排队、丢包与 Autorate"
+
+msgid "NetEase"
+msgstr "网易"
+
+msgid "NetEase CC"
+msgstr "网易CC"
+
+msgid "NetEase Cloud Music"
+msgstr "网易云音乐"
+
+msgid "NetEase Dash"
+msgstr "网易大神"
+
+msgid "NetEase News Video"
+msgstr "网易新闻视频"
+
+msgid "Network"
+msgstr "网络管理"
+
+msgid "Network apps"
+msgstr "网络应用"
+
+msgid "New connections through the device will appear here; click Refresh Now above to read manually."
+msgstr "有新连接经过设备后会显示在这里；可点击上方「刷新当前」手动读取。"
+
+msgid "New schedule & quota policy"
+msgstr "新建时段与配额策略"
+
+msgid "No IP"
+msgstr "无 IP"
+
+msgid "No L7 application rate limits configured"
+msgstr "当前未配置 L7 应用硬件限速"
+
+msgid "No L7 audit events yet"
+msgstr "当前暂无 L7 审计事件"
+
+msgid "No OAF rules loaded or shaping inactive (zero-built-in mode: all traffic is hashed by 5-tuple across Q0–Q7)."
+msgstr "当前未加载 OAF 规则或未启动流控（零内置规则模式，所有流量按五元组均匀散列至 Q0–Q7）。"
+
+msgid "No OAF rules loaded: even 8-queue pass-through, only aggregate/host limits apply"
+msgstr "未加载 OAF 规则：保持均匀八队列，仅总带宽/主机限速生效"
+
+msgid "No UL/DL limit set"
+msgstr "未设置上下行限速"
+
 msgid "No active BitTorrent / P2P endpoints currently flagged."
 msgstr "当前暂无命中 BitTorrent / P2P 学习规则的终端或端口。"
 
+msgid "No active connections"
+msgstr "当前没有活动连接"
+
 msgid "No active connections match the current filter."
 msgstr "当前没有符合过滤条件的活跃连接。"
+
+msgid "No alert records."
+msgstr "暂无告警记录。"
+
+msgid "No app hits yet. Traffic matching OAF rules will appear here live."
+msgstr "当前暂无应用命中记录，产生匹配 OAF 规则的业务流量后将在此实时显示。"
+
+msgid "No audit events match the current filters"
+msgstr "当前筛选条件下没有匹配的审计事件"
+
+msgid "No audit events to export under the current filters."
+msgstr "当前筛选条件下没有可导出的审计事件。"
+
+msgid "No change records"
+msgstr "暂无变更记录"
+
+msgid "No classified app traffic in this range. Gaming, video, social or download traffic will populate categories and time profiles automatically."
+msgstr "该区间内暂无已分类应用流量。产生游戏、影音、社交或下载流量后将自动展示分类与时长画像。"
+
+msgid "No client control policies yet"
+msgstr "还没有客户端管控策略"
+
+msgid "No configuration differences"
+msgstr "配置内容无差异"
+
+msgid "No connections match the filters"
+msgstr "没有符合筛选条件的连接"
+
+msgid "No cumulative traffic"
+msgstr "暂无累计流量"
+
+msgid "No days selected"
+msgstr "未选星期"
+
+msgid "No drill snapshots yet."
+msgstr "还没有演习快照。"
+
+msgid "No events"
+msgstr "无事件"
+
+msgid "No events in the last 24 hours"
+msgstr "最近 24 小时暂无事件"
+
+msgid "No external rule database at /etc/sqm-npu/oaf.db; click \"Upload oaf.db\" to import a ZOAF v2/v3 package (v3 can include an icon pack), or write custom_oaf.cfg below."
+msgstr "未检测到外部编译规则库 /etc/sqm-npu/oaf.db；可点击「上传 oaf.db」导入 ZOAF v2/v3 规则包（v3 可含应用图标包），或在下方编写 custom_oaf.cfg。"
+
+msgid "No history archive files on flash; selecting a range that includes today clears today's live memory stats."
+msgstr "当前闪存暂无历史归档文件；若选择包含今天，将清空今日内存实时统计。"
+
+msgid "No identified app traffic in the current range under \""
+msgstr "当前统计区间内「"
+
+msgid "No live rate"
+msgstr "当前无实时速率"
+
+msgid "No new unsaved traffic or history archive disabled; write skipped to protect flash."
+msgstr "当前无新增未落盘流量或历史归档未开启，已跳过写入以保护闪存。"
+
+msgid "No per-client details available for this app (mac-snap returned no client app stats); refresh and try again later."
+msgstr "该应用暂无可用的每终端明细数据（mac-snap 未返回客户端应用统计），请稍后刷新重试。"
+
+msgid "No queue data"
+msgstr "暂无队列数据"
+
+msgid "No records"
+msgstr "暂无记录"
+
+msgid "No restore needed."
+msgstr "无需复现。"
+
+msgid "No rules available: Q0–Q7 stay even, only aggregate shaping and host/app limits apply. To respect software copyright, this plugin ships no rule database or rule content;"
+msgstr "当前没有可用规则：Q0–Q7 不会划分，仅总带宽整形与主机/应用限速生效。为尊重软件版权，本插件不内置规则库或规则内容；"
+
+msgid "No slot traffic data yet"
+msgstr "暂无时段流量数据"
+
+msgid "No snapshots imported"
+msgstr "没有导入任何快照"
+
+msgid "No snapshots to clear"
+msgstr "当前没有可清空的快照"
+
+msgid "No snapshots to export"
+msgstr "没有可导出的快照"
+
+msgid "No specific app records yet. Select one of the 12 categories above, or import from the Client Behavior category dialog once traffic appears."
+msgstr "当前暂无细分应用记录，可先勾选上方 12 大类，或在终端产生流量后从「终端行为画像」分类弹窗一键带入。"
+
+msgid "No traffic yet"
+msgstr "尚未有流量"
+
+msgid "Normal web/office traffic as a reference baseline"
+msgstr "网页/办公等常规流量，作为对照基线"
+
+msgid "Not active: SQM is off"
+msgstr "未生效：SQM 未启用"
+
+msgid "Not applied: choose a hardware downstream BT mode first."
+msgstr "未应用：请先改选一种硬件下行 BT 压制模式。"
+
+msgid "Not applied: select a hardware downlink BT mode first"
+msgstr "未应用：请先选择硬件下行 BT 模式"
+
+msgid "Not installed"
+msgstr "未安装"
+
+msgid "Not rollback-able"
+msgstr "不可回滚"
+
+msgid "Not running"
+msgstr "未运行"
+
+msgid "Not selected"
+msgstr "未选择"
+
+msgid "Not set"
+msgstr "未设置"
+
+msgid "Not yet flushed"
+msgstr "尚未落盘"
+
+msgid "Note (optional)"
+msgstr "备注名称（可选）"
+
+msgid "Note: only daily archive files for the selected start/end dates (inclusive) are deleted; if the range covers today, today's memory stats are cleared too. History outside the range is unaffected."
+msgstr "提示：仅删除所选起止日期（含两端）对应的按天归档文件；若日期段覆盖今天，将同时清空今日内存统计。区间外的历史记录不受影响。"
+
+msgid "Notify when the device comes back online"
+msgstr "设备重新上线时提醒"
+
+msgid "Now"
+msgstr "现在"
+
+msgid "Nutstore"
+msgstr "坚果云"
 
 msgid "OAF & Anti-BT Learning"
 msgstr "OAF 识别与防 BT"
@@ -427,8 +2942,26 @@ msgstr "OAF 特征与 QoSmate 保护命中"
 msgid "OAF L7 Dict"
 msgstr "OAF 七层特征"
 
+msgid "OAF Rules & Database"
+msgstr "OAF 规则与规则库"
+
 msgid "OAF SNI / Signature"
 msgstr "OAF 域名 / 特征命中"
+
+msgid "OAF queue split active"
+msgstr "OAF 队列划分生效"
+
+msgid "OAF queue split active · "
+msgstr "OAF 队列划分生效 · "
+
+msgid "OAF rules active; Q0–Q7 scheduled by weight"
+msgstr "OAF 规则已生效，Q0–Q7 按权重调度"
+
+msgid "OAF-rule driven only (zero built-in heuristics): acts only when queue split is active on OAF-matched @bt/Q7 and @bulk/Q6 downlink traffic; hardware rate-limit mode requires \"Downlink limit > 0\" above."
+msgstr "纯 OAF 规则驱动（零内置启发式）：仅在队列划分生效时针对 OAF 匹配为 @bt/Q7 与 @bulk/Q6 的下行流量生效；硬件限速模式需填写上方「下载限速 > 0」。"
+
+msgid "OPPO App Store"
+msgstr "OPPO应用商店"
 
 msgid "Observed"
 msgstr "观察记录"
@@ -439,11 +2972,125 @@ msgstr "慢路径观察中"
 msgid "Off"
 msgstr "关闭"
 
+msgid "Off (default: OAF rules only)"
+msgstr "关闭（默认：严格仅按 OAF 规则分类）"
+
+msgid "Off (pure WAN+LAN hardware DWRR only)"
+msgstr "关闭（仅启用上下行硬件 DWRR 优先级调度）"
+
 msgid "Off (upstream Q7 demotion only)"
 msgstr "关闭（仅执行上行 Q7 最低权重压制）"
 
+msgid "Off by default for strict zero-built-in rules; when on, LAN client DSCP is consulted only when the split is active and no OAF rule matched (EF/CS6→Q0, CS5/AF4→Q1, CS4/AF3→Q2, AF1→Q6, CS1/LE→Q7)."
+msgstr "默认关闭以保持严格零内置规则；开启后仅在队列划分生效且未命中 OAF 规则时参考内网终端 DSCP（EF/CS6→Q0、CS5/AF4→Q1、CS4/AF3→Q2、AF1→Q6、CS1/LE→Q7）。"
+
+msgid "Office & collaboration"
+msgstr "办公协作"
+
+msgid "Offline / standby"
+msgstr "离线/待命"
+
+msgid "Offload"
+msgstr "卸载"
+
+msgid "One-Click Block"
+msgstr "一键断网"
+
+msgid "One-click block enabled: all traffic from this device is blocked immediately"
+msgstr "已开启一键断网：立即阻断该终端全部网络流量"
+
+msgid "One-click block removed; device connectivity restored"
+msgstr "已解除一键断网，该终端网络恢复"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Online / active"
+msgstr "在线活跃"
+
+msgid "Online Alert"
+msgstr "上线提醒"
+
+msgid "Online alert"
+msgstr "设备上线提醒"
+
+msgid "Online alert disabled"
+msgstr "已关闭上线提醒"
+
+msgid "Online alert enabled"
+msgstr "已开启上线提醒"
+
+msgid "Online alert enabled:"
+msgstr "已开启上线提醒："
+
+msgid "Online unmanaged clients"
+msgstr "在线未受控终端"
+
+msgid "Only at 23:59 rollover and shutdown (lowest flash wear)"
+msgstr "仅跨日 23:59 与关机落盘（最低闪存磨损）"
+
+msgid "Only at day rollover / shutdown"
+msgstr "仅跨日/关机"
+
+msgid "Only saved snapshots are removed; the device configuration is unchanged."
+msgstr "仅删除已保存的快照，不影响设备当前配置。"
+
+msgid "Only selected clients:"
+msgstr "仅限指定终端："
+
+msgid "Onmyoji"
+msgstr "阴阳师"
+
+msgid "Open App Rules"
+msgstr "前往应用规则中心"
+
+msgid "Open App Rules to view rule database status and help"
+msgstr "前往应用规则中心查看当前规则库状态与说明"
+
+msgid "Open Client Behavior and click any category or app to create a PLCR hardware bucket for that app or category."
+msgstr "在「终端行为画像」点击任意分类或应用，即可为单个应用或整类创建 PLCR 硬件限速桶。"
+
+msgid "Open Setup Guide"
+msgstr "打开配置向导"
+
+msgid "Open client behavior"
+msgstr "前往终端行为画像"
+
+msgid "Open device quick actions"
+msgstr "点击打开设备快捷操作面板"
+
+msgid "Operation Audit & Config History"
+msgstr "操作审计与配置变更历史"
+
+msgid "Operation failed:"
+msgstr "执行操作失败："
+
 msgid "Operation failed: %s"
 msgstr "操作失败：%s"
+
+msgid "Operator:"
+msgstr "操作者："
+
+msgid "Optical stage-2 SP queue bitmap (e.g. 0x03 = Q0+Q1 strict priority in the T-CONT, the rest fall into orthogonal WRR groups)."
+msgstr "光口二级调度 SP 队列位图（如 0x03 表示 T-CONT 内 Q0+Q1 严格优先，其余队列自动归入正交 WRR 组）。"
+
+msgid "Optional: 8 space-separated percentages (0–100, e.g. \"25 40 0 0 0 0 80 50\") capping each WAN uplink queue Q0–Q7 (0 = unlimited; leave empty to use only the Q0 cap in Advanced)."
+msgstr "可选：8 个空格分隔百分比（0–100，如 \"25 40 0 0 0 0 80 50\"），分别限制 WAN 上行 Q0–Q7 单队列最大带宽占比（0 表示不限该队列，留空仅使用高级参数中的 Q0 上限）。"
+
+msgid "Other"
+msgstr "其他"
+
+msgid "Other policy event"
+msgstr "其他策略事件"
+
+msgid "Other traffic"
+msgstr "其他流量"
+
+msgid "Other traffic · Unclassified"
+msgstr "其他流量 · 未归类流量"
+
+msgid "Outside schedule"
+msgstr "待进入时段"
 
 msgid "P2P / BT learning sensitivity"
 msgstr "P2P / BT 学习灵敏度"
@@ -451,434 +3098,92 @@ msgstr "P2P / BT 学习灵敏度"
 msgid "P2P / BitTorrent Scavenger"
 msgstr "BT / P2P 惩罚队列"
 
+msgid "P2P active"
+msgstr "P2P 活跃"
+
+msgid "P2P background"
+msgstr "P2P后台"
+
+msgid "P2P traffic"
+msgstr "P2P雷区"
+
+msgid "PC Manager"
+msgstr "电脑管家"
+
+msgid "PCDN"
+msgstr "PCDN"
+
+msgid "PLCR 4095 Dedicated WAN Downlink Pipe (recommended: full 2.5G LAN speed + L4S ECN)"
+msgstr "PLCR 4095 独立 WAN 下行管道（推荐：释放 2.5G 内网满速 + 支持 L4S ECN）"
+
+msgid "PLCR buckets"
+msgstr "PLCR 桶"
+
+msgid "PLCR buckets "
+msgstr "PLCR 桶 "
+
+msgid "PLCR limit attached ↓"
+msgstr "挂载 PLCR 限速 ↓"
+
+msgid "PLCR-4K flow buckets used / max."
+msgstr "PLCR-4K 流表桶已用 / 上限。"
+
+msgid "PON SECSCH SP Queue Mask"
+msgstr "PON 二级调度 SP 严格优先队列掩码"
+
+msgid "PON SECSCH SP queue mask must be a hexadecimal value (for example 0x03)."
+msgstr "PON 二级调度 SP 队列掩码必须是十六进制格式（例如 0x03）。"
+
+msgid "PON SECSCH SP queue mask must be between 0x00 and 0xFF."
+msgstr "PON 二级调度 SP 队列掩码必须在 0x00 到 0xFF 之间。"
+
+msgid "PON SECSCH WRR Weights (Q0–Q7)"
+msgstr "PON 二级调度 WRR 队列权重 (Q0–Q7)"
+
+msgid "PON SP Queue Mask"
+msgstr "PON SP 队列掩码"
+
+msgid "PON Stage-2 Scheduling"
+msgstr "PON 二级调度"
+
+msgid "PON WRR Weights"
+msgstr "PON WRR 权重"
+
 msgid "PPS-Cut:%d · ACK-Demote:%d · Elephant:%d"
 msgstr "超包率熔断:%d · 纯ACK降级:%d · 大象流:%d"
 
 msgid "Packets"
 msgstr "报文数"
 
+msgid "Parameters:"
+msgstr "参数："
+
 msgid "Pause"
 msgstr "暂停刷新"
 
-msgid "Pin Q1"
-msgstr "锁定 Q1"
+msgid "Pause auto-refresh and keep the current view"
+msgstr "暂停自动刷新，保留当前画面"
 
-msgid "Pin destination port to Q1 Gaming"
-msgstr "将该目标端口锁定至 Q1 游戏高优队列"
+msgid "Peacekeeper Elite"
+msgstr "和平精英"
 
-msgid "Pinned Rule"
-msgstr "显式规则锁定"
+msgid "Peak PIR must be greater than 0 (cannot be 0 when CIR is configured)."
+msgstr "Peak PIR 必须大于 0（CIR 已配置时不能将 PIR 设为 0）。"
 
-msgid "Please enter a valid LAN device IP or IPv6 suffix."
-msgstr "请输入有效的内网设备 IP 或 IPv6 接口后缀。"
-
-msgid "Please enter valid rates between 0 and 2500 Mbit/s (2500000 kbit/s)."
-msgstr "请输入 0 至 2500 Mbit/s（2500000 kbit/s）之间的有效速率。"
-
-msgid "Populate @zte_q0..q5, @zte_game, @zte_bulk, and @zte_bt nftables sets automatically when dnsmasq-full is installed for 1st-packet classification."
-msgstr "检测到 dnsmasq-full 时自动在 DNS 解析阶段填充 @zte_q0..q5、@zte_game、@zte_bulk 与 @zte_bt 集合，实现 0 观察包首包分流。"
-
-msgid "Prioritize Cloud Gaming (Moonlight / Parsec / GeForce NOW → Q1)"
-msgstr "内置云游戏串流加速预设（Moonlight / Parsec / GeForce NOW → Q1）"
-
-msgid "Prioritize Gaming UDP (Exclude 80/443 QUIC)"
-msgstr "一键添加主机游戏 UDP 优先（排除 80/443 QUIC）"
-
-msgid "Prioritize WiFi Calling (IPSec UDP 500/4500 → Q0)"
-msgstr "内置 WiFi Calling 语音加速预设（IPSec UDP 500/4500 → Q0）"
-
-msgid "Probes:%d/128 · SNI:%d · Sigs:%d · Custom:%d"
-msgstr "硬件探针:%d/128 · 域名:%d · 签名:%d · 扩展规则:%d"
-
-msgid "Proto"
-msgstr "协议"
-
-msgid "Protocol"
-msgstr "协议"
-
-msgid "Q0 - Control / VoIP (Pinned)"
-msgstr "Q0 - 控制 / 语音 / DNS（锁定）"
-
-msgid "Q0 Strict Priority (SP)"
-msgstr "Q0 严格优先（SP）"
-
-msgid "Q0 cap: %s"
-msgstr "Q0 安全上限：%s"
-
-msgid "Q0 cap: off"
-msgstr "Q0 安全上限：未开启"
-
-msgid "Q0 control queue safety cap (%)"
-msgstr "Q0 最高优队列带宽安全上限（%）"
-
-msgid "Q1 - Gaming / Realtime (Pinned)"
-msgstr "Q1 - 游戏 / 实时互动（锁定）"
-
-msgid "Q2 - Interactive (Pinned)"
-msgstr "Q2 - 交互流量（锁定）"
-
-msgid "Q3 - Web Priority (Pinned)"
-msgstr "Q3 - 网页优先（锁定）"
-
-msgid "Q4 - Normal Default (Pinned)"
-msgstr "Q4 - 常规默认（锁定）"
-
-msgid "Q5 - Streaming (Pinned)"
-msgstr "Q5 - 视频流媒体（锁定）"
-
-msgid "Q6 - Bulk Download (Auto)"
-msgstr "Q6 - 大包下载（自动识别）"
-
-msgid "Q6 - Bulk Download (Pinned + Cap)"
-msgstr "Q6 - 大包下载（锁定 + 下行限速）"
-
-msgid "Q7 - Lowest Priority (Pinned)"
-msgstr "Q7 - 最低优先级（锁定）"
-
-msgid "QoSmate-style hardware PPS circuit breaker: auto-promoted Q1 UDP flows exceeding this packet rate in NPU SDT29 counters are demoted to Q5/Q6 (0 disables)."
-msgstr "QoSmate 风格硬件包率熔断：自动提权至 Q1 的 UDP 流若在 NPU SDT29 计数器中超过该包率上限，将在线降级至 Q5/Q6（0 表示关闭）。"
-
-msgid "Queue"
-msgstr "队列"
-
-msgid "Queue & Learning Dashboard"
-msgstr "队列与学习看板"
-
-msgid "Quick Download Presets:"
-msgstr "常用下载限速预设："
-
-msgid "Quick Gaming Device Preset:"
-msgstr "游戏设备一键加速预设："
-
-msgid "Quick Hot-Reload"
-msgstr "特征库热重载"
-
-msgid "Remaining TTL"
-msgstr "剩余记忆时间"
-
-msgid "Remote Peer: %s:%d (%s)"
-msgstr "远端对端：%s:%d（%s）"
-
-msgid "Remove Current Flow Cap"
-msgstr "解除当前单流/组限速"
-
-msgid "Remove cap"
-msgstr "移除该限速"
-
-msgid "Remove device limit"
-msgstr "移除整机限速"
-
-msgid "Removed NPU flow rate cap #%d."
-msgstr "已移除 #%d 号 NPU 单流/流组硬件限速。"
-
-msgid "Reset Counters"
-msgstr "清零统计"
-
-msgid "Restrict group cap to this remote IP (%s)"
-msgstr "仅针对当前远端 IP（%s）共享限速"
-
-msgid "Resume"
-msgstr "恢复刷新"
-
-msgid "Rewrite outgoing WAN packet ToS/DSCP to CS0 directly in ZX279133 NPU fast[22] after queue selection (automatically skips ECN flows)."
-msgstr "在队列选路完成后由 ZX279133 NPU 硬件（fast[22]）零 CPU 开销将上行报文 ToS/DSCP 清洗为 CS0（自动跳过启用 ECN 的流）。"
-
-msgid "SNI:%d Sig:%d BT/DHT/uTP:%d"
-msgstr "SNI域名:%d 七层签名:%d BT/DHT/uTP:%d"
-
-msgid "SP (Strict)"
-msgstr "严格优先"
-
-msgid "SQM configuration applied."
-msgstr "SQM 配置已生效。"
-
-msgid "SQM telemetry counters reset."
-msgstr "SQM 统计计数已清零。"
-
-msgid "Safe latency delta ceiling (ms)"
-msgstr "无拥塞提速延迟增量上限（ms）"
-
-msgid "Same-Port Service Group (Multi-Thread Shared PLCR Bucket)"
-msgstr "同端口业务流组（多线程共享单个硬件 PLCR 桶）"
-
-msgid "Save & Hot-Reload OAF Rules"
-msgstr "保存并热重载 OAF 特征库"
-
-msgid "Saved custom_oaf.cfg and hot-reloaded OAF signatures (SNI domains: %d, L7 signatures: %d)."
-msgstr "已保存 custom_oaf.cfg 并完成热重载（当前域名规则：%d 条，七层签名：%d 条）。"
-
-msgid "Separate hardware PLCR cap for Q6 Bulk downloads (Steam, OS updates, cloud drives). Set to 100 or 0 to leave Q6 uncapped."
-msgstr "为 Q6 大包下载（Steam、系统更新、网盘 CDN）设置独立的 NPU 硬件 PLCR 下行共享上限；设为 100 或 0 表示不限制 Q6。"
-
-msgid "Set NPU hardware speed cap for this flow, port group, or LAN device"
-msgstr "为该五元组连接、同端口多线程流组或整台内网设备设置 NPU 硬件限速"
-
-msgid "Shared NPU Hardware Policer (PLCR, zero CPU overhead)"
-msgstr "NPU 硬件共享令牌桶限速（PLCR，零 CPU 负担，推荐）"
-
-msgid "Shares one hardware token bucket across all %s connections from %s to port %d (ideal for multi-connection downloads)."
-msgstr "对所有 %s 连接（源自终端 %s、目的端口 %d）共享同一个硬件令牌桶（适合多线程下载/测速限速）。"
-
-msgid "Single Flow (5-Tuple Dedicated PLCR Bucket)"
-msgstr "当前单条连接（五元组独占硬件 PLCR 桶）"
-
-msgid "Slow-path observation window (packets)"
-msgstr "慢路径特征观察窗口（包数）"
-
-msgid "Smart Default"
-msgstr "智能默认"
-
-msgid "Smart OAF + Anti-BT Active"
-msgstr "OAF 智能分级 + 防 BT 学习运行中"
-
-msgid "Smart OAF + QoSmate + Anti-BT Mode (Recommended)"
-msgstr "OAF 特征识别 + QoSmate 保护 + 防 BT 学习模式（推荐）"
-
-msgid "Software Path Fallback (strip downstream HW offload for BT)"
-msgstr "回退 CPU 软转发路径（仅剥离 BT 下行硬件加速）"
-
-msgid "Source IP / Set / Suffix"
-msgstr "源地址 / 集合 / IPv6 后缀"
-
-msgid "Source Port(s)"
-msgstr "源端口"
-
-msgid "Specify a non-zero upload or download rate to create a hardware PLCR cap."
-msgstr "请至少填写一项大于 0 的上传或下载限速值以创建硬件令牌桶策略。"
-
-msgid "Streaming Priority"
-msgstr "流媒体优先"
-
-msgid "Strip ISP DSCP markings in NPU hardware before packets enter LAN Wi-Fi WMM queues (automatically skips ECN flows)."
-msgstr "在报文进入内网 Wi-Fi WMM 队列前由 NPU 硬件剥离运营商残留 DSCP 标记（自动跳过启用 ECN 的流）。"
-
-msgid "Supports IP/CIDR, @zte_game4 / @zte_bulk4 sets, IPv6 dynamic suffix (::1234/::ffff:ffff:ffff:ffff), and negated ports (!=80,443)."
-msgstr "支持 IP/网段、@zte_game4 / @zte_bulk4 动态集合、IPv6 动态前缀后缀掩码（::1234/::ffff:ffff:ffff:ffff）及端口排除（!=80,443）。"
-
-msgid "Supports native OAF syntax: \"#class <name> @q0..@q7|@game|@bulk|@bt\" and \"<id> <name>:[<proto>;<sport>;<dport>;<host>;<request_uri>;<dict>][...] [@target]\"."
-msgstr "原生兼容 OAF 语法：“#class <分类名> @q0..@q7|@game|@bulk|@bt”及“<ID> <应用名>:[<协议>;<源端口>;<目的端口>;<域名>;<URI>;<偏移字典>][...] [@目标队列]”。"
-
-msgid "Sustained Elephant Flow"
-msgstr "持续大象流"
-
-msgid "TLS SNI / Host"
-msgstr "TLS SNI / 域名"
-
-msgid "Target Class"
-msgstr "目标队列/动作"
-
-msgid "Tickrate / PPS"
-msgstr "包率 / Tickrate"
-
-msgid "Total TCP/UDP: %d · NPU ZCAM: %d · DDR: %d · Flow PLCR Buckets: %d/%d · Host MAC Caps: %d/32"
-msgstr "TCP/UDP 总连接：%d · ZCAM 表项：%d · DDR 表项：%d · 单流/组硬件桶：%d/%d · 整机 MAC 桶：%d/32"
-
-msgid "Traffic"
-msgstr "累计流量"
-
-msgid "Traffic Share"
-msgstr "流量占比"
-
-msgid "Traffic priority mode"
-msgstr "流量优先模式"
-
-msgid "Trigger"
-msgstr "识别来源"
-
-msgid "Trust LAN DSCP (EF/CS5 → Q0/Q1, CS1/LE → Q7)"
-msgstr "信任内网 DSCP（EF/CS5 → Q0/Q1，CS1/LE → Q7）"
-
-msgid "Trusted DSCP"
-msgstr "信任 DSCP"
-
-msgid "Type"
-msgstr "类型"
-
-msgid "UDP Game / STUN"
-msgstr "UDP 游戏 / STUN"
-
-msgid "UDP gaming PPS ceiling (packets/s)"
-msgstr "UDP 游戏队列包率熔断上限（pps）"
-
-msgid "Unclassified elephant threshold (MiB)"
-msgstr "未分类大象流降级阈值（MiB）"
-
-msgid "Unlearn"
-msgstr "解除降级"
-
-msgid "Unlearn All"
-msgstr "清空全部学习记录"
-
-msgid "Unlimited"
-msgstr "不限速"
-
-msgid "Unsaved weight changes"
-msgstr "权重已修改（待应用）"
-
-msgid "Updated NPU Q0–Q7 scheduler weights without flushing hardware flows."
-msgstr "已无损热更新 NPU Q0–Q7 队列硬件权重（未中断任何已卸载连接）。"
-
-msgid "Upload Cap:"
-msgstr "上传上限："
-
-msgid "Upload limit (kbit/s)"
-msgstr "上传限速（kbit/s）"
-
-msgid "Upstream Q6/Q7 Only"
-msgstr "仅上行 Q6/Q7 调度压制"
-
-msgid "WAN Q0–Q7 DWRR weights"
-msgstr "WAN 口 Q0–Q7 硬件队列权重"
-
-msgid "WAN Shaping & Smart Classification"
-msgstr "WAN 硬件整形与智能分级"
-
-msgid "WAN interface"
-msgstr "WAN 接口"
-
-msgid "Wash: off"
-msgstr "硬件清洗：关闭"
-
-msgid "Web / Streaming #1"
-msgstr "网页 / 视频流 #1"
-
-msgid "Web / Streaming #2"
-msgstr "网页 / 视频流 #2"
-
-msgid "Web / Streaming #3"
-msgstr "网页 / 视频流 #3"
-
-msgid "Web Hash"
-msgstr "网页哈希均衡"
-
-msgid "Weight Presets:"
-msgstr "权重预设："
-
-msgid "When downstream bytes exceed upstream bytes by this ratio and upstream packets average < 96B, move upstream ACKs to Q6 in NPU hardware without dropping packets (0 disables)."
-msgstr "当下载字节数超过上传该倍数且上行平均包长 < 96B 时，在 NPU 硬件中将上行纯 ACK 流移入 Q6 零丢包让路（0 表示关闭）。"
-
-msgid "Whitelist"
-msgstr "加入白名单"
-
-msgid "Whitelist Only (prevent unprivileged LAN apps from spoofing EF)"
-msgstr "仅信任白名单设备（防止普通内网软件伪造 EF 抢占高优队列）"
-
-msgid "Whitelisted LAN IP / CIDR"
-msgstr "免学习白名单 IP / 网段"
-
-msgid "Whole LAN Device (Hardware MAC Policer 0x414/0x814)"
-msgstr "整台内网设备（硬件 MAC 令牌桶 0x414/0x814）"
-
-msgid "ZTE SQM"
-msgstr "ZTE 智能 SQM"
-
-msgid "ZTE Smart Hardware SQM"
-msgstr "ZTE 智能硬件 SQM"
-
-msgid "pon (Optical PON WAN)"
-msgstr "pon（光纤 PON WAN）"
-
-msgid "uTP (BEP-29)"
-msgstr "uTP 传输协议"
-
-msgid "0 disables download port shaping on LAN SSCH port(s) (lan1..lan4 or lan-cpu0, keeping CPU/OMCI Port 8 untouched). Required when using downstream shared NPU policers or Autorate."
-msgstr "填 0 关闭 LAN 侧 SSCH 端口下行限速（自动作用于 lan1..lan4 或 lan-cpu0，严禁触碰 CPU/OMCI 专属 Port 8）。启用下行共享 NPU 限速桶或 Autorate 时需配置下行速率。"
-
-msgid "0 disables upload port shaping. On optical PON WAN, shapes business T-CONTs 1..15 in USCH while keeping T-CONT 0 (OMCI) open; on Ethernet WAN, shapes WAN SSCH. Max 2500000 kbit/s."
-msgstr "填 0 关闭上行端口整形。光口 PON WAN 下通过 USCH 仅对业务 T-CONT 1..15 整形并永久放行 T-CONT 0（OMCI）；电口 WAN 下对 WAN SSCH 整形。最大 2500000 kbit/s。"
-
-msgid "Auto-detect active WAN"
-msgstr "自动检测当前活动 WAN"
-
-msgid "Autorate [%s] RTT %.1fms (Δ+%.1fms · ↑%d%% ↓%d%%)"
-msgstr "Autorate [%s] 延迟 %.1fms（Δ+%.1fms · ↑%d%% ↓%d%%）"
-
-msgid "Flow Caps:%d · Buckets:%d/%d"
-msgstr "单流/组规则:%d · 硬件桶:%d/%d"
-
-msgid "Hardware Queue (%s SSCH)"
-msgstr "硬件队列（%s SSCH）"
-
-msgid "Hardware Queue (WAN USCH/SSCH)"
-msgstr "硬件队列（WAN USCH/SSCH）"
-
-msgid "Hardware Queue (pon USCH T-CONT 1..15)"
-msgstr "硬件队列（pon USCH 业务 T-CONT 1..15）"
-
-msgid "Leave blank for automatic WAN detection, or select a physical WAN port, PON VLAN subinterface (e.g. pon.77), or PPPoE device. On optical PON WAN, USCH shapes and schedules business T-CONTs 1..15 while keeping T-CONT 0 (OMCI) unrestricted."
-msgstr "留空则自动探测当前活动 WAN，也可手动选择物理 WAN 口、PON VLAN 子接口（如 pon.77）或 PPPoE 接口。在光口 PON WAN 下，USCH 仅对业务 T-CONT 1..15 调度与整形，永久保持 T-CONT 0（OMCI）无阻塞直通。"
-
-msgid "NPU-first line-rate traffic shaping, custom OpenAppFilter (OAF) signature engine, Q0–Q7 hot weight tuning, and per-flow/group/MAC hardware rate limiting for ZX279133."
-msgstr "面向 ZX279133 / ZX279132 的 NPU 线速硬件流量整形、OpenAppFilter (OAF) 深度特征引擎、Q0–Q7 无损权重热调及 16M SE-HASH + PLCR-4K 单流/流组/MAC 硬件限速。"
-
-msgid "Probes:%d/%d · SNI:%d · Sigs:%d · Custom:%d"
-msgstr "探针:%d/%d · 域名:%d · 签名:%d · 扩展:%d"
-
-msgid "Schedules Q0 strictly ahead of Q1–Q7 in NPU USCH/SSCH hardware; keep Q0 safety cap enabled to prevent lower queues from starving."
-msgstr "在 NPU USCH/SSCH 硬件调度器中令 Q0 严格优先于 Q1–Q7 发包；建议保持开启 Q0 安全上限以防止低优先级队列饥饿。"
-
-msgid "Space-separated hardware scheduler weights (1–262143) for Q0 through Q7 on %s USCH/SSCH. Can also be hot-tuned directly in the dashboard above."
-msgstr "%s USCH/SSCH 硬件调度器 Q0 至 Q7 的权重（8 个空格分隔整数，范围 1–262143），也可直接在上方看板无损热调。"
+msgid "Peak slot:"
+msgstr "峰值时段："
 
 msgid "Pending Apply / Rolled Back"
 msgstr "待生效 / 启动回滚"
 
-msgid "Apply Now"
-msgstr "立即应用"
+msgid "Pending sync"
+msgstr "待同步"
 
-msgid "Auto Active (BT:%s)"
-msgstr "自动竞争保护中 (BT:%s)"
+msgid "Per-Client Downlink CIR"
+msgstr "单终端下行保底 CIR"
 
-msgid "Auto Idle Full-Speed (Busy:%s)"
-msgstr "闲时满速 (忙时BT:%s)"
-
-msgid "Auto DWRR Full-Speed"
-msgstr "自动 DWRR 满速"
-
-msgid "Work-Conserving HW DWRR"
-msgstr "上下行硬件 DWRR 满速"
-
-msgid "Work-Conserving Auto (100% full speed when idle, PLCR only under Q0–Q5 contention)"
-msgstr "智能动态竞争（推荐：闲时 100% 满速，仅 Q0–Q5 高优有流量时触发 PLCR 压制）"
-
-msgid "Always-On Shared NPU Hardware Policer (PLCR, zero CPU overhead)"
-msgstr "静态常开硬件令牌桶（PLCR 零 CPU 开销，闲时亦按上限限速）"
-
-msgid "Off (pure WAN+LAN hardware DWRR only)"
-msgstr "关闭（仅启用上下行硬件 DWRR 优先级调度）"
-
-msgid "Space-separated hardware scheduler weights (1–262143) for Q0 through Q7 on %s USCH/SSCH and LAN SSCH. Can also be hot-tuned directly in the dashboard above."
-msgstr "%s USCH/SSCH 与 LAN SSCH 硬件调度器 Q0 至 Q7 的字节量子权重（8 个空格分隔整数，建议 ≥1536 且 ≤262143），也可直接在上方看板无损热调。"
-
-msgid "Separate hardware PLCR cap for Q6 Bulk downloads (Steam, OS updates, cloud drives). Set to 100 or 0 to leave Q6 uncapped (in Auto mode, also only enforced during Q0–Q5 contention)."
-msgstr "为 Q6 大包下载（Steam/系统更新/网盘）单独设置硬件 PLCR 上限。设为 100 或 0 表示不限制（在智能动态竞争模式下亦仅于 Q0–Q5 有高优流量时生效）。"
-
-msgid "Enable low-wear daily behavior history"
-msgstr "启用低磨损按天行为历史归档"
-
-msgid "Behavior history NAND flush interval"
-msgstr "行为历史 NAND 定时落盘周期"
-
-msgid "Behavior history retention (days)"
-msgstr "行为历史自动保留天数"
-
-msgid "[Not hardware] Downstream BT in a CPU software queue (legacy setting, not recommended)"
-msgstr "【非硬件】下行 BT 改由 CPU 软件队列控速（旧配置，不推荐，请改选上面的硬件模式）"
-
-msgid "Downstream BT suppression is set to the software queue: downstream BT traffic leaves the NPU and is shaped by the CPU. Keep this non-hardware setting?"
-msgstr "下行 BT 压制当前为软件队列：下行 BT 流量会撤出 NPU 硬件，改由 CPU 控速。确定保留这个非硬件设置吗？"
-
-msgid "Not applied: choose a hardware downstream BT mode first."
-msgstr "未应用：请先改选一种硬件下行 BT 压制模式。"
-
-msgid "WAN Downstream Shaping Pipeline"
-msgstr "WAN 下行硬件整形管道"
-
-msgid "Enable Hardware Zero-Loss L4S ECN CE Marking"
-msgstr "启用硬件零丢包 L4S ECN CE 拥塞打标"
-
-msgid "L4S ECN Marking Threshold CIR (% of Download PIR)"
-msgstr "L4S ECN 打标触发阈值 CIR（占下行带宽 %）"
+msgid "Per-Client Downlink PIR"
+msgstr "单终端下行峰值 PIR"
 
 msgid "Per-Client H-QoS Downlink Guaranteed CIR (kbit/s)"
 msgstr "单终端色敏 H-QoS 下行保底 CIR (kbit/s)"
@@ -892,68 +3197,1853 @@ msgstr "单终端色敏 H-QoS 上行保底 CIR (kbit/s)"
 msgid "Per-Client H-QoS Uplink Peak PIR (kbit/s)"
 msgstr "单终端色敏 H-QoS 上行峰值 PIR (kbit/s)"
 
-msgid "Multi-Queue Strict Priority Bitmap (strict_mask)"
-msgstr "多队列严格优先位图 (strict_mask)"
+msgid "Per-Client Uplink CIR"
+msgstr "单终端上行保底 CIR"
+
+msgid "Per-Client Uplink PIR"
+msgstr "单终端上行峰值 PIR"
+
+msgid "Per-Queue Uplink Caps (%)"
+msgstr "各队列上行上限 (%)"
 
 msgid "Per-Queue Uplink Shaper Caps Q0–Q7 (% CSV)"
 msgstr "WAN 上行 Q0–Q7 单队列带宽上限 (%)"
 
-msgid "At most 8 queue percentage values (Q0–Q7) are allowed."
-msgstr "最多允许填写 8 个队列百分比（对应 Q0–Q7）。"
+msgid "Per-client idle-borrow peak downlink PIR (0 disables dynamic per-client downlink limiting; when CIR is set it must be ≥ CIR and > 0)."
+msgstr "单终端空闲借用峰值下行上限 PIR（填 0 关闭动态单终端下行限速；配置 CIR 时必须 ≥ CIR 且 > 0）。"
 
-msgid "Each queue cap percentage must be an integer between 0 and 100."
-msgstr "每个队列上限百分比必须为 0 到 100 之间的整数。"
+msgid "Per-client peak uplink PIR (0 disables dynamic per-client uplink limiting; when CIR is set it must be ≥ CIR and > 0)."
+msgstr "单终端上行峰值带宽上限 PIR（填 0 关闭动态单终端上行限速；配置 CIR 时必须 ≥ CIR 且 > 0）。"
 
-msgid "Enable PON Stage-2 T-CONT SECSCH Scheduler"
-msgstr "启用 PON 光口 T-CONT 二级 SECSCH 调度器"
+msgid "Per-client stage-1 color-aware bucket (0x53540000) downlink CIR; must be ≤ PIR (0 = rate-limit by PIR only; the dynamic per-client bucket is disabled only when PIR=0)."
+msgstr "单终端第一级色敏令牌桶（0x53540000）下行保底带宽 CIR；需 ≤ PIR（填 0 表示按下行 PIR 单速限速，仅 PIR=0 才关闭动态单终端桶）。"
 
-msgid "PON SECSCH SP Queue Mask"
-msgstr "PON 二级调度 SP 严格优先队列掩码"
+msgid "Per-client stage-1 color-aware uplink CIR (≤ PIR; 0 = equal to uplink PIR)."
+msgstr "单终端第一级色敏令牌桶上行保底带宽 CIR（需 ≤ PIR；填 0 表示等同于上行 PIR）。"
 
-msgid "PON SECSCH WRR Weights (Q0–Q7)"
-msgstr "PON 二级调度 WRR 队列权重 (Q0–Q7)"
+msgid "Per-flow PLCR #"
+msgstr "单流 PLCR #"
 
-msgid "Bytes / PPS"
-msgstr "累计流量 / 每秒报文数"
+msgid "Piai"
+msgstr "派派"
 
-msgid "Click to toggle ascending / descending"
-msgstr "点击切换升序 / 降序"
+msgid "Pick an unmanaged client above in one click, or specify its MAC / hostname."
+msgstr "从上方未受控终端卡片一键选择，或指定 MAC / 主机名。"
 
-msgid "Click to sort by this column"
-msgstr "点击按此列排序"
+msgid "Pick apps in Client Behavior"
+msgstr "去行为画像选择应用"
 
-msgid "\"%s\" must be lower than \"%s\"; this combination would be silently rewritten by the daemon."
-msgstr "「%s」必须小于「%s」；该组合会被守护进程静默改写。"
+msgid "Pick one of the 12 categories or a specific app, with optional QUIC fallback and anti-evasion."
+msgstr "按 12 大类或具体应用选择，可叠加 QUIC 回退与防逃逸。"
 
-msgid "\"%s\" must be higher than \"%s\"; this combination would be silently rewritten by the daemon."
-msgstr "「%s」必须大于「%s」；该组合会被守护进程静默改写。"
+msgid "Pin Q1"
+msgstr "锁定 Q1"
 
-msgid "At least one IPv4 address is required for the latency probes."
-msgstr "延迟探测节点至少需要填写一个 IPv4 地址。"
+msgid "Pin destination port to Q1 Gaming"
+msgstr "将该目标端口锁定至 Q1 游戏高优队列"
 
-msgid "Latency probe \"%s\" is not a valid IPv4 address."
-msgstr "延迟探测节点「%s」不是合法的 IPv4 地址。"
+msgid "Pin queue Q"
+msgstr "锁定队列 Q"
 
-msgid "PON SECSCH SP queue mask must be a hexadecimal value (for example 0x03)."
-msgstr "PON 二级调度 SP 队列掩码必须是十六进制格式（例如 0x03）。"
+msgid "Pin to hardware queue Q0 (top-priority control / VoIP)"
+msgstr "锁定硬件队列 Q0（最高优控制 / VoIP 专线）"
 
-msgid "PON SECSCH SP queue mask must be between 0x00 and 0xFF."
-msgstr "PON 二级调度 SP 队列掩码必须在 0x00 到 0xFF 之间。"
+msgid "Pin to hardware queue Q1 (gaming / video calls)"
+msgstr "锁定硬件队列 Q1（电竞对战 / 视频会议）"
 
-msgid "The command succeeded but the rule is not present in the hardware list, so it did not take effect."
-msgstr "命令返回成功，但硬件列表中未出现该规则，说明规则未真正生效。"
+msgid "Pin to hardware queue Q2 (social / live streaming)"
+msgstr "锁定硬件队列 Q2（社交通讯 / 互动直播）"
 
-msgid "Command reported success but the rule did not take effect."
-msgstr "命令返回成功，但规则未真正生效"
+msgid "Pin to hardware queue Q3 (live video / priority web)"
+msgstr "锁定硬件队列 Q3（直播与优先网页）"
 
-msgid "Minimum shaper bound (%)"
-msgstr "动态调速最低保底（基准带宽 %）"
+msgid "Pin to hardware queue Q4 (video & audio / general)"
+msgstr "锁定硬件队列 Q4（影音流媒与常规）"
 
-msgid "Maximum shaper bound (%)"
-msgstr "动态调速最高上限（基准带宽 %）"
+msgid "Pin to hardware queue Q5 (video buffer flows)"
+msgstr "锁定硬件队列 Q5（视频缓冲流降权）"
+
+msgid "Pin to hardware queue Q6 (background downloads)"
+msgstr "锁定硬件队列 Q6（后台大文件下载）"
+
+msgid "Pin to hardware queue Q7 (lowest-priority background)"
+msgstr "锁定硬件队列 Q7（最低优背景流压制）"
+
+msgid "Pinduoduo"
+msgstr "拼多多"
+
+msgid "Pinduoduo Video"
+msgstr "拼多多视频"
+
+msgid "Pinned Rule"
+msgstr "显式规则锁定"
+
+msgid "Plan Downlink (Mbps)"
+msgstr "签约下行 (Mbps)"
+
+msgid "Plan Downlink Bandwidth (Mbps)"
+msgstr "签约下行带宽（Mbps）"
+
+msgid "Plan Uplink (Mbps)"
+msgstr "签约上行 (Mbps)"
+
+msgid "Plan Uplink Bandwidth (Mbps)"
+msgstr "签约上行带宽（Mbps）"
+
+msgid "Please enter a valid LAN device IP or IPv6 suffix."
+msgstr "请输入有效的内网设备 IP 或 IPv6 接口后缀。"
+
+msgid "Please enter valid rates between 0 and 2500 Mbit/s (2500000 kbit/s)."
+msgstr "请输入 0 至 2500 Mbit/s（2500000 kbit/s）之间的有效速率。"
+
+msgid "Policy toggle updated and synced to kernel and firewall."
+msgstr "已更新管控策略开关并同步内核与防火墙。"
+
+msgid "Populate @zte_q0..q5, @zte_game, @zte_bulk, and @zte_bt nftables sets automatically when dnsmasq-full is installed for 1st-packet classification."
+msgstr "检测到 dnsmasq-full 时自动在 DNS 解析阶段填充 @zte_q0..q5、@zte_game、@zte_bulk 与 @zte_bt 集合，实现 0 观察包首包分流。"
+
+msgid "Port group #"
+msgstr "同端口组 #"
+
+msgid "Prevents abnormal Q0 traffic from starving Q1–Q7 when the split is active. Daemon accepts 0–100 (0 = no cap);"
+msgstr "队列划分生效时防止异常 Q0 流量饿死 Q1–Q7 队列。守护进程接受 0–100（0 表示不设上限）；"
+
+msgid "Prioritize Cloud Gaming (Moonlight / Parsec / GeForce NOW → Q1)"
+msgstr "内置云游戏串流加速预设（Moonlight / Parsec / GeForce NOW → Q1）"
+
+msgid "Prioritize Gaming UDP (Exclude 80/443 QUIC)"
+msgstr "一键添加主机游戏 UDP 优先（排除 80/443 QUIC）"
+
+msgid "Prioritize WiFi Calling (IPSec UDP 500/4500 → Q0)"
+msgstr "内置 WiFi Calling 语音加速预设（IPSec UDP 500/4500 → Q0）"
+
+msgid "Priority Mode"
+msgstr "优先模式"
+
+msgid "Probes:%d/%d · SNI:%d · Sigs:%d · Custom:%d"
+msgstr "探针:%d/%d · 域名:%d · 签名:%d · 扩展:%d"
+
+msgid "Probes:%d/128 · SNI:%d · Sigs:%d · Custom:%d"
+msgstr "硬件探针:%d/128 · 域名:%d · 签名:%d · 扩展规则:%d"
+
+msgid "Proto"
+msgstr "协议"
+
+msgid "Protocol"
+msgstr "协议"
+
+msgid "Proxy tunnels"
+msgstr "代理隧道"
+
+msgid "Q0 - Control / VoIP (Pinned)"
+msgstr "Q0 - 控制 / 语音 / DNS（锁定）"
+
+msgid "Q0 Safety Cap (%)"
+msgstr "Q0 安全上限 (%)"
+
+msgid "Q0 Strict Priority (SP)"
+msgstr "Q0 严格优先（SP）"
+
+msgid "Q0 cap: %s"
+msgstr "Q0 安全上限：%s"
+
+msgid "Q0 cap: off"
+msgstr "Q0 安全上限：未开启"
+
+msgid "Q0 control queue safety cap (%)"
+msgstr "Q0 最高优队列带宽安全上限（%）"
+
+msgid "Q0 · Control & Real-time"
+msgstr "Q0 · 控制与实时通话"
+
+msgid "Q0-Q7 cumulative queue bytes (total "
+msgstr "Q0–Q7 累计队列字节（合计 "
+
+msgid "Q0–Q7 DWRR Weights"
+msgstr "Q0–Q7 DWRR 权重"
+
+msgid "Q0–Q7 DWRR weights (configured); saved but unused until the split is active. Hover for all 8 weights."
+msgstr "Q0–Q7 DWRR 权重（配置值）；队列未划分时仅保存配置，不参与调度。悬停查看完整 8 个权重。"
+
+msgid "Q0–Q7 Hardware Queue Traffic & Live Weight Tuning"
+msgstr "Q0–Q7 硬件队列流量构成与权重热调"
+
+msgid "Q0–Q7 Hardware Queue Traffic (currently even 4096 B queues)"
+msgstr "Q0–Q7 硬件队列流量构成（当前为均匀 4096 B 队列）"
+
+msgid "Q0–Q7 Queue Split"
+msgstr "Q0–Q7 队列划分"
+
+msgid "Q0–Q7 cumulative byte share (by queue, not instantaneous depth); hover for all 8 queues."
+msgstr "Q0–Q7 累计字节占比（按队列归类，不是瞬时队列深度）；悬停查看 8 个队列明细。"
+
+msgid "Q0–Q7 queue weights saved; currently even queues, they take effect once OAF rules are loaded and the queue split activates."
+msgstr "已保存 Q0–Q7 队列权重配置；当前处于均匀队列状态，加载 OAF 规则并激活队列划分后自动生效。"
+
+msgid "Q0–Q7 traffic composition:"
+msgstr "Q0–Q7 流量构成："
+
+msgid "Q0–Q7 weights:"
+msgstr "Q0–Q7 权重："
+
+msgid "Q1 - Gaming / Realtime (Pinned)"
+msgstr "Q1 - 游戏 / 实时互动（锁定）"
+
+msgid "Q1 · Gaming & Meetings"
+msgstr "Q1 · 游戏对战与会议"
+
+msgid "Q2 - Interactive (Pinned)"
+msgstr "Q2 - 交互流量（锁定）"
+
+msgid "Q2 · Social & Messaging"
+msgstr "Q2 · 即时社交通讯"
+
+msgid "Q3 - Web Priority (Pinned)"
+msgstr "Q3 - 网页优先（锁定）"
+
+msgid "Q3 · Live Video & Priority Web"
+msgstr "Q3 · 直播与优先网页"
+
+msgid "Q4 - Normal Default (Pinned)"
+msgstr "Q4 - 常规默认（锁定）"
+
+msgid "Q4 · Video & Audio / General"
+msgstr "Q4 · 影音流媒与常规"
+
+msgid "Q5 - Streaming (Pinned)"
+msgstr "Q5 - 视频流媒体（锁定）"
+
+msgid "Q5 · Long Video Buffering"
+msgstr "Q5 · 长视频缓冲流"
+
+msgid "Q6 - Bulk Download (Auto)"
+msgstr "Q6 - 大包下载（自动识别）"
+
+msgid "Q6 - Bulk Download (Pinned + Cap)"
+msgstr "Q6 - 大包下载（锁定 + 下行限速）"
+
+msgid "Q6 Bulk Shared Cap (%)"
+msgstr "Q6 Bulk 共享上限 (%)"
+
+msgid "Q6 · Cloud & Fast Downloads"
+msgstr "Q6 · 云盘与高速下载"
+
+msgid "Q7 - Lowest Priority (Pinned)"
+msgstr "Q7 - 最低优先级（锁定）"
+
+msgid "Q7 BT Shared Cap (%)"
+msgstr "Q7 BT 共享上限 (%)"
+
+msgid "Q7 · Background BT/P2P"
+msgstr "Q7 · BT/P2P 后台让路"
+
+msgid "QQ Music"
+msgstr "QQ音乐"
+
+msgid "QQ Short Video"
+msgstr "QQ短视频"
+
+msgid "QQ Speed"
+msgstr "QQ飞车"
+
+msgid "QUIC fallback"
+msgstr "QUIC降级"
+
+msgid "Qianqian Music"
+msgstr "千千音乐"
+
+msgid "QoSmate-style hardware PPS circuit breaker: auto-promoted Q1 UDP flows exceeding this packet rate in NPU SDT29 counters are demoted to Q5/Q6 (0 disables)."
+msgstr "QoSmate 风格硬件包率熔断：自动提权至 Q1 的 UDP 流若在 NPU SDT29 计数器中超过该包率上限，将在线降级至 Q5/Q6（0 表示关闭）。"
+
+msgid "Query"
+msgstr "查询"
+
+msgid "Query date:"
+msgstr "查询日期："
+
+msgid "Queue"
+msgstr "队列"
+
+msgid "Queue & Learning Dashboard"
+msgstr "队列与学习看板"
+
+msgid "Queue Scheduling"
+msgstr "队列调度状态"
+
+msgid "Queue Traffic Composition"
+msgstr "队列流量构成"
+
+msgid "Queue Weights"
+msgstr "队列权重"
+
+msgid "Queue pinned"
+msgstr "队列锁定"
+
+msgid "Queue split"
+msgstr "队列已划分"
+
+msgid "Queue split off"
+msgstr "队列未划分"
+
+msgid "Queue split requires OAF rules > 0; without a rule database, app identification falls back to port/protocol."
+msgstr "队列划分依赖 OAF 规则 > 0；规则库未安装时应用识别回退为端口/协议分类。"
+
+msgid "Queue split requires: enabled, smart priority, OAF rules loaded."
+msgstr "队列划分需同时满足：已启用、智能优先、已加载 OAF 规则。"
+
+msgid "Queues scheduled by weight"
+msgstr "队列按权重调度"
+
+msgid "Quick Download Presets:"
+msgstr "常用下载限速预设："
+
+msgid "Quick Gaming Device Preset:"
+msgstr "游戏设备一键加速预设："
+
+msgid "Quick Hot-Reload"
+msgstr "特征库热重载"
+
+msgid "Quick fill:"
+msgstr "快捷填充："
+
+msgid "Quick filters"
+msgstr "快速筛选"
+
+msgid "Quick select client from behavior profile:"
+msgstr "从行为画像快捷选择终端："
+
+msgid "Quick select online device:"
+msgstr "快捷选择在线设备："
+
+msgid "Quick-insert rule templates (IDs 1–49999 available):"
+msgstr "快捷插入中文规则模板（ID 1–49999 全段可用）："
+
+msgid "Quota"
+msgstr "配额"
+
+msgid "Quota exceeded → block"
+msgstr "超配额自动阻断"
+
+msgid "Quota exceeded → rate limit"
+msgstr "超配额自动转限速"
+
+msgid "Quota exceeded, control active"
+msgstr "已超额触发管控"
+
+msgid "Quota hit"
+msgstr "配额已触发"
+
+msgid "Quota tracking"
+msgstr "配额监测中"
+
+msgid "Rate limit by identified sub-application"
+msgstr "按已识别细分应用限速"
+
+msgid "Rate limited"
+msgstr "硬件限速中"
+
+msgid "Rate-limited"
+msgstr "已限速"
+
+msgid "Re-read alert records"
+msgstr "重新读取告警记录"
+
+msgid "Re-read change history"
+msgstr "重新读取变更历史"
+
+msgid "Re-read device state (this tab does not poll to avoid interrupting edits)"
+msgstr "重新读取设备状态（本页不自动轮询，避免打断填写与勾选）"
+
+msgid "Re-sort"
+msgstr "重排"
+
+msgid "Re-sort list by current cumulative traffic"
+msgstr "按当前累计流量重新排序列表"
+
+msgid "Re-sync Now"
+msgstr "立即校准状态"
+
+msgid "Re-synced all client L7 schedules, quotas and evasion policies."
+msgstr "已立即校准全部客户端 L7 时段、配额与防逃逸策略。"
+
+msgid "Read failed"
+msgstr "读取失败"
+
+msgid "Read-only"
+msgstr "只读权限"
+
+msgid "Read-only (cannot apply)"
+msgstr "只读权限（不可应用）"
+
+msgid "Read-only, cannot roll back"
+msgstr "只读权限无法回滚"
+
+msgid "Real-time calls"
+msgstr "实时通话"
+
+msgid "Received"
+msgstr "接收数据"
+
+msgid "Recommend limits from your ISP plan and enable shaping in one step (no built-in rule database)"
+msgstr "按运营商签约带宽推荐限速，并一键完成首次启用（不包含任何内置规则库）"
+
+msgid "Records metric summaries only and never changes the device configuration · up to %s entries"
+msgstr "仅记录指标摘要，不修改设备配置 · 上限 %s 条"
+
+msgid "Records save/apply, weight tuning, hardware rate limits and rule base operations, keeping the most recent %s entries; entries with a snapshot can be restored to the full configuration before that operation (including weights and up/down/host/application rate limits)."
+msgstr "记录保存/应用、热调权重、硬件限速与规则库操作，保留最近 %s 条；带快照的记录可恢复到该操作之前的完整配置（含权重与上下行/主机/应用限速）。"
+
+msgid "Red Alert Online"
+msgstr "红警OL"
+
+msgid "Refresh"
+msgstr "刷新当前"
+
+msgid "Refresh Alerts"
+msgstr "刷新告警"
+
+msgid "Refresh Records"
+msgstr "刷新记录"
+
+msgid "Refresh error"
+msgstr "刷新异常"
+
+msgid "Refresh events"
+msgstr "刷新事件"
+
+msgid "Refresh paused"
+msgstr "刷新已暂停"
+
+msgid "Reload Rule DB"
+msgstr "重载规则库"
+
+msgid "Remaining TTL"
+msgstr "剩余记忆时间"
+
+msgid "Remote Peer: %s:%d (%s)"
+msgstr "远端对端：%s:%d（%s）"
+
+msgid "Remove"
+msgstr "解除"
+
+msgid "Remove App Limit"
+msgstr "移除应用限速"
+
+msgid "Remove Current Flow Cap"
+msgstr "解除当前单流/组限速"
+
+msgid "Remove Device Limit"
+msgstr "移除终端限速"
+
+msgid "Remove Limit"
+msgstr "解除限速"
+
+msgid "Remove Whitelist Entry"
+msgstr "移除白名单"
+
+msgid "Remove cap"
+msgstr "移除该限速"
+
+msgid "Remove device limit"
+msgstr "移除整机限速"
+
+msgid "Remove oaf.db"
+msgstr "移除 oaf.db"
+
+msgid "Removed L7 hardware limit bucket #"
+msgstr "已解除 L7 硬件限速桶 #"
+
+msgid "Removed NPU flow rate cap #%d."
+msgstr "已移除 #%d 号 NPU 单流/流组硬件限速。"
+
+msgid "Removed hardware PLCR rule #"
+msgstr "已解除硬件 PLCR 限速规则 #"
+
+msgid "Removed limit on \""
+msgstr "已解除「"
+
+msgid "Removed the NPU hardware limit for this app/category."
+msgstr "已解除该应用/分类的 NPU 硬件限速。"
+
+msgid "Renren Video"
+msgstr "人人视频"
+
+msgid "Repeated drill flow: capture → adjust policy/load → capture again → compare here"
+msgstr "多次演练流程：捕获 → 调整策略/负载 → 再捕获 → 在此对比"
+
+msgid "Repeats weekly after saving: blocks the device during the window and restores it afterwards. Use One-Click Block for all-day blocking."
+msgstr "保存后按周循环生效：进入时段立即阻断该终端整机网络，超出时段自动恢复。全天阻断请使用「一键断网」。"
+
+msgid "Replace oaf.db"
+msgstr "替换 oaf.db"
+
+msgid "Reset Counters"
+msgstr "清零统计"
+
+msgid "Resolved"
+msgstr "已恢复"
+
+msgid "Restore Drill Weights"
+msgstr "复现演习权重"
+
+msgid "Restore Weights"
+msgstr "复现权重"
+
+msgid "Restore the full configuration before this operation and re-apply NPU hardware shaping"
+msgstr "恢复到该操作之前的完整配置并重新下发 NPU 硬件流控"
+
+msgid "Restores only queue weights (writes sqm-npu.wan.wan_weights); enable state, rate limits, OAF rules and schedules are untouched."
+msgstr "仅恢复队列权重（写入 sqm-npu.wan.wan_weights），不会修改启用状态、上下行限速、OAF 规则或时段策略。"
+
+msgid "Restrict group cap to this remote IP (%s)"
+msgstr "仅针对当前远端 IP（%s）共享限速"
+
+msgid "Resume"
+msgstr "恢复刷新"
+
+msgid "Resume automatic status polling (~3 s)"
+msgstr "恢复每约 3 秒自动读取设备状态"
+
+msgid "Retry"
+msgstr "重试读取"
+
+msgid "Retry Now"
+msgstr "立即重试"
+
+msgid "Rewrite outgoing WAN packet ToS/DSCP to CS0 directly in ZX279133 NPU fast[22] after queue selection (automatically skips ECN flows)."
+msgstr "在队列选路完成后由 ZX279133 NPU 硬件（fast[22]）零 CPU 开销将上行报文 ToS/DSCP 清洗为 CS0（自动跳过启用 ECN 的流）。"
+
+msgid "Roll Back to Previous Config"
+msgstr "回滚到此前配置"
+
+msgid "Rollback Config"
+msgstr "回滚配置"
+
+msgid "Rollback failed:"
+msgstr "回滚失败："
+
+msgid "Rolled back to the configuration before this operation and re-applied NPU hardware shaping."
+msgstr "已回滚到该操作之前的配置，并重新下发 NPU 硬件流控。"
+
+msgid "Rolling back…"
+msgstr "正在回滚…"
+
+msgid "Rule DB installed"
+msgstr "规则库已安装"
+
+msgid "Rule DB not installed"
+msgstr "规则库未安装"
+
+msgid "Rules / Queue"
+msgstr "规则 / 队列"
+
+msgid "Rules persisted in UCI such as host/app limits are restored with the snapshot; hardware-only temporary limits are not part of the UCI snapshot."
+msgstr "主机/应用限速等已持久化到 UCI 的规则随快照一起恢复；仅在硬件层的临时流控限速不在 UCI 快照内。"
+
+msgid "Run Status"
+msgstr "运行状态"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Running · balanced pass-through"
+msgstr "运行中 · 均衡直通"
+
+msgid "Running · even queues"
+msgstr "运行中 · 均匀队列"
+
+msgid "Running · queue split active"
+msgstr "运行中 · 队列已划分"
+
+msgid "Runs 24/7 regardless of schedules, rate-limiting matched apps or categories with NPU dual hardware buckets; restored after reboot."
+msgstr "独立于时段策略，全天候对识别命中的应用或大类执行 NPU 硬件双桶限速，重启自动恢复。"
+
+msgid "Runtime operation, no UCI config difference"
+msgstr "运行时操作，无 UCI 配置差异"
+
+msgid "SMZDM"
+msgstr "什么值得买"
+
+msgid "SNI:%d Sig:%d BT/DHT/uTP:%d"
+msgstr "SNI域名:%d 七层签名:%d BT/DHT/uTP:%d"
+
+msgid "SP (Strict)"
+msgstr "严格优先"
+
+msgid "SP Strict-Priority Mask"
+msgstr "SP 严格优先掩码"
+
+msgid "SP strict priority"
+msgstr "SP 绝对优先"
+
+msgid "SQM Setup Guide"
+msgstr "SQM 配置引导"
+
+msgid "SQM configuration applied."
+msgstr "SQM 配置已生效。"
+
+msgid "SQM disabled: even 8-queue 4096 B pass-through"
+msgstr "SQM 未启用：八队列 4096 B 均匀直通"
+
+msgid "SQM does not shape when both limits are 0. Enter at least one value > 0; to schedule by rules only, close the guide and enable it manually in Settings."
+msgstr "下行与上行同时为 0 时 SQM 不会整形带宽。请至少填写一个大于 0 的限速值；如只想按规则调度，请关闭向导后在参数配置中手动启用。"
+
+msgid "SQM is enabled, but Q0–Q7 queues are not split yet"
+msgstr "SQM 已启用，但 Q0–Q7 队列尚未划分"
 
 msgid "SQM is off. Without SQM only a rule that blocks a whole device works; rate limits, queues, quotas and rules for single applications or categories start to work when SQM is enabled."
 msgstr "SQM 未启用：此时只有「整机阻断」规则（精准阻断且受控业务范围与配额留空）生效；限速、队列、配额以及只针对应用/分类的规则需启用 SQM 后才生效。"
 
-msgid "Not active: SQM is off"
-msgstr "未生效：SQM 未启用"
+msgid "SQM not enabled · 3 steps to get started"
+msgstr "尚未启用 SQM · 3 步完成首次配置"
+
+msgid "SQM tabs"
+msgstr "SQM 功能页签"
+
+msgid "SQM telemetry counters reset."
+msgstr "SQM 统计计数已清零。"
+
+msgid "Safe latency delta ceiling (ms)"
+msgstr "无拥塞提速延迟增量上限（ms）"
+
+msgid "Same-Port Service Group (Multi-Thread Shared PLCR Bucket)"
+msgstr "同端口业务流组（多线程共享单个硬件 PLCR 桶）"
+
+msgid "Sat"
+msgstr "周六"
+
+msgid "Sausage Party"
+msgstr "香肠派对"
+
+msgid "Save & Apply"
+msgstr "保存并立即生效"
+
+msgid "Save & Apply Hardware Limit"
+msgstr "保存并下发硬件限速"
+
+msgid "Save & Apply in Settings, tune weights in Flow Overview, or apply host/app/flow limits;"
+msgstr "在「参数配置」保存并应用、在流控总览热调权重，或执行主机/应用/流控限速后，"
+
+msgid "Save & Hot-Reload OAF Rules"
+msgstr "保存并热重载 OAF 特征库"
+
+msgid "Save Changes"
+msgstr "保存修改"
+
+msgid "Save Limit"
+msgstr "保存限速"
+
+msgid "Save the current device state as a snapshot without changing configuration"
+msgstr "把当前设备状态固化为一条快照，不修改设备配置"
+
+msgid "Saved and applied whole-device hardware MAC limit."
+msgstr "已保存并下发整机硬件 MAC 限速。"
+
+msgid "Saved and synced to NPU L7 policy and firewall sets."
+msgstr "已保存并立即同步 NPU L7 管控策略与防火墙集合。"
+
+msgid "Saved custom_oaf.cfg and hot-reloaded OAF signatures (SNI domains: %d, L7 signatures: %d)."
+msgstr "已保存 custom_oaf.cfg 并完成热重载（当前域名规则：%d 条，七层签名：%d 条）。"
+
+msgid "Saving and applying NPU configuration…"
+msgstr "正在保存并应用 NPU 配置…"
+
+msgid "Scales UL/DL limits from RTT deltas and queue depth; sleeps when idle."
+msgstr "依据 RTT 增量与队列水位自动伸缩上下行限速，空闲时休眠。"
+
+msgid "Scenario"
+msgstr "场景"
+
+msgid "Scenario:"
+msgstr "场景："
+
+msgid "Scheduled block"
+msgstr "定时断网"
+
+msgid "Scheduled block cleared"
+msgstr "已清除定时断网计划"
+
+msgid "Scheduled block set:"
+msgstr "已设置定时断网计划："
+
+msgid "Scheduled block updated:"
+msgstr "已更新定时断网计划："
+
+msgid "Scheduled block:"
+msgstr "定时断网："
+
+msgid "Scheduled flush triggers only when new traffic reaches 64 KB; idle routers write no flash."
+msgstr "定时落盘仅在新增流量达到 64 KB 以上时触发；路由空闲不写闪存。"
+
+msgid "Schedules Q0 strictly ahead of Q1–Q7 in NPU USCH/SSCH hardware; keep Q0 safety cap enabled to prevent lower queues from starving."
+msgstr "在 NPU USCH/SSCH 硬件调度器中令 Q0 严格优先于 Q1–Q7 发包；建议保持开启 Q0 安全上限以防止低优先级队列饥饿。"
+
+msgid "Scope (all empty = control the whole device; checked categories/apps = limit only the selected traffic, leaving other usage untouched)"
+msgstr "受控业务范围（全部留空 = 管控该终端整机；勾选分类或应用 = 仅管控所选业务，不影响该机其他网络使用）"
+
+msgid "Search audit events"
+msgstr "搜索审计事件"
+
+msgid "Search client, MAC, app or event"
+msgstr "搜索终端、MAC、应用或事件"
+
+msgid "Search device name, IP or MAC"
+msgstr "搜索设备名称、IP 或 MAC"
+
+msgid "Seer"
+msgstr "赛尔号"
+
+msgid "Select"
+msgstr "选择"
+
+msgid "Select 2–"
+msgstr "勾选 2–"
+
+msgid "Select a client"
+msgstr "选择终端"
+
+msgid "Select a valid date range (start must not be after end)."
+msgstr "请选择有效的起止日期（开始日期不能晚于结束日期）。"
+
+msgid "Select an app or category to limit first."
+msgstr "请先选择需要限速的应用或分类。"
+
+msgid "Select at least one active day."
+msgstr "请至少勾选一天生效星期。"
+
+msgid "Select by 12 categories:"
+msgstr "按 12 大类勾选："
+
+msgid "Select snapshots above to compare multiple runs with the live state"
+msgstr "勾选上方快照后，可对比多次演习与当前实时的差异"
+
+msgid "Select snapshots to compare:"
+msgstr "选择快照用于对比："
+
+msgid "Select specific identified apps (up to 8):"
+msgstr "按已识别具体应用勾选（最多同时选 8 款）："
+
+msgid "Selected"
+msgstr "已选"
+
+msgid "Selected clients only:"
+msgstr "仅限终端："
+
+msgid "Sent"
+msgstr "发送数据"
+
+msgid "Separate hardware PLCR cap for Q6 Bulk downloads (Steam, OS updates, cloud drives). Set to 100 or 0 to leave Q6 uncapped (in Auto mode, also only enforced during Q0–Q5 contention)."
+msgstr "为 Q6 大包下载（Steam/系统更新/网盘）单独设置硬件 PLCR 上限。设为 100 或 0 表示不限制（在智能动态竞争模式下亦仅于 Q0–Q5 有高优流量时生效）。"
+
+msgid "Separate hardware PLCR cap for Q6 Bulk downloads (Steam, OS updates, cloud drives). Set to 100 or 0 to leave Q6 uncapped."
+msgstr "为 Q6 大包下载（Steam、系统更新、网盘 CDN）设置独立的 NPU 硬件 PLCR 下行共享上限；设为 100 或 0 表示不限制 Q6。"
+
+msgid "Set 90%–95% of measured ISP uplink bandwidth (e.g. 95000 for 100 Mbps; 0 = no aggregate uplink limit)."
+msgstr "建议填写运营商实测上行带宽的 90%–95%（例如 100Mbps 上行填 95000；填 0 不限总上行）。"
+
+msgid "Set 92%–96% of measured ISP downlink bandwidth (e.g. 940000 for 1000 Mbps; 0 = no aggregate downlink limit)."
+msgstr "建议填写运营商实测下行带宽的 92%–96%（例如 1000Mbps 下行填 940000；填 0 不限总下行）。"
+
+msgid "Set NPU hardware limit for this app"
+msgstr "对该应用设置 NPU 硬件限速"
+
+msgid "Set NPU hardware speed cap for this flow, port group, or LAN device"
+msgstr "为该五元组连接、同端口多线程流组或整台内网设备设置 NPU 硬件限速"
+
+msgid "Set an uplink or downlink limit first (0 = unlimited in that direction)."
+msgstr "请至少设置上行或下行限速值（0 表示该方向不限）。"
+
+msgid "Set by a control policy"
+msgstr "由管控策略设置"
+
+msgid "Set schedule and quotas"
+msgstr "设置时段与配额"
+
+msgid "Settings are in the \"Core Shaping & Advanced Parameters\" form below, in 4 groups: Basic Settings, L4S & Color-Aware H-QoS, Autorate, Advanced."
+msgstr "配置项分布在下方「核心流控与高级参数配置」表单中，共 4 个分组：基础设置、L4S 与色敏 H-QoS、动态调速 (Autorate)、高级参数。"
+
+msgid "Setup Guide"
+msgstr "配置向导"
+
+msgid "Shaping Bucket Capacity"
+msgstr "流控桶容量"
+
+msgid "Shaping Hardware Limits"
+msgstr "流控硬件限速"
+
+msgid "Shaping disabled: 5-tuple hashing spreads flows evenly over Q0–Q7"
+msgstr "未启动流控：五元组哈希均匀分布至 Q0–Q7"
+
+msgid "Share"
+msgstr "占该应用"
+
+msgid "Share / Hits"
+msgstr "类内占比 / 命中"
+
+msgid "Share of downlink bandwidth for the Q6 (@bulk/@q6) bulk-download bucket (20–98%; in 3-stage smart mode only under heavy priority load)."
+msgstr "下行 Q6 (@bulk/@q6) 大包下载共享硬件令牌桶占总下行带宽的百分比（20–98%，三阶智能模式下仅在重度高优负载时触发）。"
+
+msgid "Share of downlink bandwidth for the Q7 (@bt/@q7) shared hardware bucket (10–95%, requires \"Downlink limit > 0\")."
+msgstr "下行 Q7 (@bt/@q7) 共享硬件令牌桶占总下行带宽的百分比（10–95%，需设置「下载限速 > 0」）。"
+
+msgid "Shared NPU Hardware Policer (PLCR, zero CPU overhead)"
+msgstr "NPU 硬件共享令牌桶限速（PLCR，零 CPU 负担，推荐）"
+
+msgid "Shared by all"
+msgstr "全网共享"
+
+msgid "Shared by all LAN clients"
+msgstr "全网终端共享"
+
+msgid "Shares one hardware token bucket across all %s connections from %s to port %d (ideal for multi-connection downloads)."
+msgstr "对所有 %s 连接（源自终端 %s、目的端口 %d）共享同一个硬件令牌桶（适合多线程下载/测速限速）。"
+
+msgid "Showing the first 80 connections; adjust filters or sorting to see more."
+msgstr "仅显示前 80 条，调整筛选条件或排序后可查看更多连接。"
+
+msgid "Sina"
+msgstr "新浪"
+
+msgid "Sina Video"
+msgstr "新浪视频"
+
+msgid "Single Flow (5-Tuple Dedicated PLCR Bucket)"
+msgstr "当前单条连接（五元组独占硬件 PLCR 桶）"
+
+msgid "Sky: Children of the Light"
+msgstr "光遇"
+
+msgid "Slow-path inspect"
+msgstr "慢速观察"
+
+msgid "Slow-path observation window (packets)"
+msgstr "慢路径特征观察窗口（包数）"
+
+msgid "Small real-time packets; watch RTT and Q0/Q1 weights"
+msgstr "小包实时流量，重点看 RTT 与 Q0/Q1 权重"
+
+msgid "Smart Balanced"
+msgstr "智能均衡推荐"
+
+msgid "Smart Default"
+msgstr "智能默认"
+
+msgid "Smart OAF + Anti-BT Active"
+msgstr "OAF 智能分级 + 防 BT 学习运行中"
+
+msgid "Smart OAF + QoSmate + Anti-BT Mode (Recommended)"
+msgstr "OAF 特征识别 + QoSmate 保护 + 防 BT 学习模式（推荐）"
+
+msgid "Smart Queue Priority"
+msgstr "智能队列优先"
+
+msgid "Smart Queue Priority (recommended: schedule Q0–Q7 after OAF rules load)"
+msgstr "智能队列优先（推荐：加载 OAF 规则后自动按 Q0–Q7 调度）"
+
+msgid "Smart Queue Priority (recommended: split Q0–Q7 after OAF rules load)"
+msgstr "智能队列优先（推荐：加载 OAF 规则后自动划分 Q0–Q7）"
+
+msgid "Smart priority"
+msgstr "智能优先"
+
+msgid "Smart priority activates the Q0–Q7 split once external OAF rules (>0) are loaded; balanced pass-through keeps the rule database intact and forces even 8-queue 4096 B pass-through."
+msgstr "智能优先模式在加载外部 OAF 规则（>0 条）后自动激活 Q0–Q7 队列划分；均衡直通模式保留规则库不动，强制回退为八队列 4096 B 均匀直通。"
+
+msgid "Smart priority: schedule Q0–Q7 by weight after OAF rules load (even queues without rules); balanced pass-through: keep rules but force even 4096 B."
+msgstr "智能优先：加载 OAF 规则后按 Q0–Q7 权重调度（无规则时仍为均匀队列）；均衡直通：保留规则但强制均匀 4096 B。"
+
+msgid "Smart priority: split Q0–Q7 once OAF rules load; balanced pass-through: keep rules but force even 4096 B."
+msgstr "智能优先：加载 OAF 规则后自动划分 Q0–Q7；均衡直通：保留规则但强制均匀 4096 B。"
+
+msgid "Snapshot captured (this session only)"
+msgstr "快照已捕获（仅本次会话有效）"
+
+msgid "Snapshots cannot be saved automatically and will be lost after a reload; use \"Export JSON\" to keep them."
+msgstr "快照无法自动保存，刷新页面后会丢失；可改用「导出 JSON」保存。"
+
+msgid "Snapshots cannot be saved automatically and will not survive a reload"
+msgstr "快照无法自动保存，刷新后不会保留"
+
+msgid "Snapshots record queue composition, rate limits, weights, RTT and rule/flow state; the device configuration is never changed. Export to JSON to keep a copy."
+msgstr "快照记录队列构成、限速、权重、RTT 与规则/流表状态，不会修改设备配置；可导出 JSON 保存。"
+
+msgid "Social & messaging"
+msgstr "社交通讯"
+
+msgid "Software Path Fallback (strip downstream HW offload for BT)"
+msgstr "回退 CPU 软转发路径（仅剥离 BT 下行硬件加速）"
+
+msgid "Software fast path"
+msgstr "软件快转"
+
+msgid "Sohu Video"
+msgstr "搜狐视频"
+
+msgid "Sorted by total bytes"
+msgstr "按累计字节排序"
+
+msgid "Source IP / Set / Suffix"
+msgstr "源地址 / 集合 / IPv6 后缀"
+
+msgid "Source Port(s)"
+msgstr "源端口"
+
+msgid "Space-separated hardware scheduler weights (1–262143) for Q0 through Q7 on %s USCH/SSCH and LAN SSCH. Can also be hot-tuned directly in the dashboard above."
+msgstr "%s USCH/SSCH 与 LAN SSCH 硬件调度器 Q0 至 Q7 的字节量子权重（8 个空格分隔整数，建议 ≥1536 且 ≤262143），也可直接在上方看板无损热调。"
+
+msgid "Space-separated hardware scheduler weights (1–262143) for Q0 through Q7 on %s USCH/SSCH. Can also be hot-tuned directly in the dashboard above."
+msgstr "%s USCH/SSCH 硬件调度器 Q0 至 Q7 的权重（8 个空格分隔整数，范围 1–262143），也可直接在上方看板无损热调。"
+
+msgid "Specify a non-zero upload or download rate to create a hardware PLCR cap."
+msgstr "请至少填写一项大于 0 的上传或下载限速值以创建硬件令牌桶策略。"
+
+msgid "Stacked by hour · events older than 24 h are listed below only"
+msgstr "按小时堆叠 · 超过 24 小时的事件仅计入下方列表"
+
+msgid "Start NPU Shaping"
+msgstr "启动 NPU 流控"
+
+msgid "Start Time"
+msgstr "开始时间"
+
+msgid "Start and end times cannot be equal; use One-Click Block for all-day blocking."
+msgstr "开始时间与结束时间不能相同；全天断网请使用「一键断网」。"
+
+msgid "Start date:"
+msgstr "开始日期："
+
+msgid "State / TTL"
+msgstr "状态 / TTL"
+
+msgid "State Change"
+msgstr "状态变更"
+
+msgid "State of Survival"
+msgstr "明日之后"
+
+msgid "Status refresh failed; showing the last successfully read data"
+msgstr "状态刷新失败，当前显示的是上次成功读取的数据"
+
+msgid "Steps: 1) pick a drill scenario above and run the matching traffic → 2) click \"Capture Snapshot\" for a baseline → 3) change weights/limits or load and capture again → 4) compare runs below and use \"Restore Weights\" if needed."
+msgstr "复现步骤：① 在上方选择演习场景并运行对应业务流量 → ② 点击「捕获当前快照」记录基线 → ③ 调整权重/限速或更换负载后再次捕获 → ④ 在下方对比多次演习的差异，必要时点击「复现权重」。"
+
+msgid "Stop NPU Shaping"
+msgstr "停止 NPU 流控"
+
+msgid "Streaming Priority"
+msgstr "流媒体优先"
+
+msgid "Strip ISP DSCP markings in NPU hardware before packets enter LAN Wi-Fi WMM queues (automatically skips ECN flows)."
+msgstr "在报文进入内网 Wi-Fi WMM 队列前由 NPU 硬件剥离运营商残留 DSCP 标记（自动跳过启用 ECN 的流）。"
+
+msgid "Success"
+msgstr "成功"
+
+msgid "Summary"
+msgstr "汇总"
+
+msgid "Sun"
+msgstr "周日"
+
+msgid "Suning"
+msgstr "苏宁易购"
+
+msgid "Sunlogin"
+msgstr "向日葵"
+
+msgid "Supports IP/CIDR, @zte_game4 / @zte_bulk4 sets, IPv6 dynamic suffix (::1234/::ffff:ffff:ffff:ffff), and negated ports (!=80,443)."
+msgstr "支持 IP/网段、@zte_game4 / @zte_bulk4 动态集合、IPv6 动态前缀后缀掩码（::1234/::ffff:ffff:ffff:ffff）及端口排除（!=80,443）。"
+
+msgid "Supports native OAF syntax: \"#class <name> @q0..@q7|@game|@bulk|@bt\" and \"<id> <name>:[<proto>;<sport>;<dport>;<host>;<request_uri>;<dict>][...] [@target]\"."
+msgstr "原生兼容 OAF 语法：“#class <分类名> @q0..@q7|@game|@bulk|@bt”及“<ID> <应用名>:[<协议>;<源端口>;<目的端口>;<域名>;<URI>;<偏移字典>][...] [@目标队列]”。"
+
+msgid "Supports per-MAC blocking, hardware rate limiting or queue pinning to a given application out of the 12 categories"
+msgstr "支持按 MAC 阻断、硬件限速或锁定队列至指定应用/12 大类，内置每日时长/流量配额、QUIC 回退 TLS SNI 及防 DoH/代理逃逸控制。"
+
+msgid "Supports per-app / per-category hardware limits and quotas"
+msgstr "支持单应用 / 整类硬件限速与配额管控"
+
+msgid "Sustained Elephant Flow"
+msgstr "持续大象流"
+
+msgid "Sustained bulk flow; check whether Q6/Q7 are throttled"
+msgstr "持续大流，重点看 Q6/Q7 是否被压制"
+
+msgid "Switched manually to balanced pass-through (rules stay on disk; switch back to smart priority to restore the split)"
+msgstr "已手动切换为均衡直通模式（规则库保留在磁盘，切回智能优先即可恢复划分）"
+
+msgid "Sync Client Policies"
+msgstr "同步终端策略"
+
+msgid "System control"
+msgstr "系统控制"
+
+msgid "System notifications are enabled"
+msgstr "系统通知已开启"
+
+msgid "TCP RST block + hardware flow removed"
+msgstr "TCP RST 阻断并踢除硬件流"
+
+msgid "TLS SNI / Host"
+msgstr "TLS SNI / 域名"
+
+msgid "Tantan"
+msgstr "探探"
+
+msgid "Taobao"
+msgstr "淘宝"
+
+msgid "Tap Battle"
+msgstr "保卫萝卜4"
+
+msgid "Target Class"
+msgstr "目标队列/动作"
+
+msgid "Target MAC or LAN IP:"
+msgstr "目标终端 MAC 或内网 IP："
+
+msgid "Target entry #"
+msgstr "目标条目 #"
+
+msgid "Tencent Accelerator"
+msgstr "腾讯加速器"
+
+msgid "Tencent Cloud Gaming"
+msgstr "腾讯云游戏"
+
+msgid "Tencent Docs"
+msgstr "腾讯文档"
+
+msgid "Tencent Meeting"
+msgstr "腾讯会议"
+
+msgid "Tencent MyApp"
+msgstr "应用宝"
+
+msgid "Tencent Video"
+msgstr "腾讯视频"
+
+msgid "Tencent Weiyun"
+msgstr "腾讯微云"
+
+msgid "The PLCR 4095 dedicated downlink root pipe shapes and L4S-marks WAN ingress only, freeing 2.5G LAN ↔ Wi-Fi / NAS line-rate traffic."
+msgstr "PLCR 4095 独立下行根管道仅对 WAN 入向流量控速与 L4S 打标，彻底释放 2.5G 内网 LAN ↔ Wi-Fi / NAS 线速互访。"
+
+msgid "The accepted range is widened to 0-100 so existing values such as 100 are not treated as invalid."
+msgstr "取值范围放宽到 0–100，避免已有配置（例如 100）被判为非法。"
+
+msgid "The command succeeded but the rule is not present in the hardware list, so it did not take effect."
+msgstr "命令返回成功，但硬件列表中未出现该规则，说明规则未真正生效。"
+
+msgid "The current configuration is saved as a new history entry; you can undo the rollback again from Change Audit."
+msgstr "当前配置会自动保留为一条新的历史记录，回滚后仍可在「变更审计」中再次回滚撤销。"
+
+msgid "The queue split is active; weights will take effect immediately."
+msgstr "当前队列划分已生效，权重会立即热生效。"
+
+msgid "The queue split is inactive; weights are saved and applied automatically once it activates."
+msgstr "当前队列未划分，权重会保存并在队列划分生效时自动应用。"
+
+msgid "This account is read-only"
+msgstr "当前账号只有只读权限"
+
+msgid "This account is read-only and cannot change device policies."
+msgstr "当前账号只有只读权限，无法修改设备策略。"
+
+msgid "This account is read-only and cannot roll back."
+msgstr "当前账号只有只读权限，无法执行回滚。"
+
+msgid "This account is read-only and cannot save configuration"
+msgstr "当前账号只有只读权限，无法保存配置"
+
+msgid "This account is read-only: device state and policies are visible but cannot be changed."
+msgstr "当前账号为只读权限：可查看设备状态与策略，无法修改。"
+
+msgid "This account is read-only: monitoring, audit and alerts are available; changes require a write-permitted admin group"
+msgstr "当前账号仅有只读权限：可查看监控、审计与告警，修改操作需管理员授予写权限组"
+
+msgid "This account is read-only; limits are view-only."
+msgstr "当前账号为只读权限，仅可查看限速设置。"
+
+msgid "This account is read-only; scheduled block settings are view-only."
+msgstr "当前账号为只读权限，仅可查看定时断网设置。"
+
+msgid "This cannot be undone; click \"Export JSON\" first to keep them. Device configuration is untouched."
+msgstr "此操作不可撤销；如需保留，请先点击「导出 JSON」。不会影响设备当前配置。"
+
+msgid "This snapshot's queue weights match the current configuration"
+msgstr "该快照的队列权重与当前配置一致"
+
+msgid "This tab does not auto-refresh to avoid interrupting edits or selection; click \"Refresh now\" to read the latest status"
+msgstr "本页不自动轮询，避免打断输入与勾选；点击「刷新当前」可手动读取最新状态"
+
+msgid "Three Kingdoms Strategy"
+msgstr "率土之滨"
+
+msgid "Thu"
+msgstr "周四"
+
+msgid "Tianyi Cloud"
+msgstr "天翼云盘"
+
+msgid "Tickrate / PPS"
+msgstr "包率 / Tickrate"
+
+msgid "Time quota"
+msgstr "时长配额"
+
+msgid "Time range"
+msgstr "时间范围"
+
+msgid "To split queues, prepare and load your own rules (this plugin ships no rule database or rule content)."
+msgstr "队列划分需要自行准备并加载规则（本插件不内置规则库或规则内容）。"
+
+msgid "Today"
+msgstr "今天"
+
+msgid "Today %s"
+msgstr "今日流量 %s"
+
+msgid "Today only"
+msgstr "仅今天"
+
+msgid "Today total"
+msgstr "今日合计"
+
+msgid "Today's quota progress"
+msgstr "今日配额进度"
+
+msgid "Toggle selection for comparison"
+msgstr "加入或移出下方对比表"
+
+msgid "Top 5 connections by traffic"
+msgstr "累计流量前 5 连接"
+
+msgid "Total %s · ZCAM %s · SE-HASH %s · PLCR buckets %s/%s"
+msgstr "总连接 %s · ZCAM %s · SE-HASH %s · 硬件 PLCR 桶 %s/%s"
+
+msgid "Total ("
+msgstr "合计（"
+
+msgid "Total Q0–Q7 cumulative bytes, growing with uptime; reset to zero by Reset Counters."
+msgstr "Q0–Q7 累计字节合计，随运行时长增长；重置计数后归零。"
+
+msgid "Total TCP/UDP: %d · NPU ZCAM: %d · DDR: %d · Flow PLCR Buckets: %d/%d · Host MAC Caps: %d/32"
+msgstr "TCP/UDP 总连接：%d · ZCAM 表项：%d · DDR 表项：%d · 单流/组硬件桶：%d/%d · 整机 MAC 桶：%d/32"
+
+msgid "Total active time"
+msgstr "活跃时长合计"
+
+msgid "Total hits"
+msgstr "合计命中"
+
+msgid "Total traffic"
+msgstr "流量合计"
+
+msgid "Toutiao Video"
+msgstr "今日头条视频"
+
+msgid "Traffic"
+msgstr "累计流量"
+
+msgid "Traffic / PPS"
+msgstr "累计流量 / PPS"
+
+msgid "Traffic Priority Mode"
+msgstr "流量优先模式"
+
+msgid "Traffic Share"
+msgstr "流量占比"
+
+msgid "Traffic by queue"
+msgstr "队列流量分布"
+
+msgid "Traffic priority mode"
+msgstr "流量优先模式"
+
+msgid "Traffic quota"
+msgstr "流量配额"
+
+msgid "Trigger"
+msgstr "识别来源"
+
+msgid "Trust DSCP from all LAN devices (OAF rules always take priority)"
+msgstr "信任全部内网设备 DSCP（OAF 规则始终优先）"
+
+msgid "Trust DSCP from whitelisted devices only (add IP/CIDR below)"
+msgstr "仅信任白名单设备 DSCP（需在下方添加白名单 IP/CIDR）"
+
+msgid "Trust LAN DSCP (EF/CS5 → Q0/Q1, CS1/LE → Q7)"
+msgstr "信任内网 DSCP（EF/CS5 → Q0/Q1，CS1/LE → Q7）"
+
+msgid "Trusted DSCP"
+msgstr "信任 DSCP"
+
+msgid "Tue"
+msgstr "周二"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "UBIFS history archive disabled (only current-boot memory records; enable under \"Advanced\" below)"
+msgstr "UBIFS 历史归档已关闭（仅保存当前开机周期内存记录，可在下方“高级参数”开启）"
+
+msgid "UBIFS low-wear archive: stored "
+msgstr "UBIFS 低磨损归档：已存 "
+
+msgid "UC Video"
+msgstr "UC视频"
+
+msgid "UCI currently has enabled=1 (download "
+msgstr "当前 UCI 已保存 enabled=1（下行 "
+
+msgid "UDP Game / STUN"
+msgstr "UDP 游戏 / STUN"
+
+msgid "UDP gaming PPS ceiling (packets/s)"
+msgstr "UDP 游戏队列包率熔断上限（pps）"
+
+msgid "UL/DL Hardware Shaping & L4S"
+msgstr "上下行硬件整形与 L4S 管道"
+
+msgid "UL/DL Limits (Configured)"
+msgstr "上下行限速（配置）"
+
+msgid "UU Accelerator"
+msgstr "UU加速器"
+
+msgid "Unacknowledged"
+msgstr "未确认"
+
+msgid "Unattributed"
+msgstr "未归属"
+
+msgid "Unclassified elephant threshold (MiB)"
+msgstr "未分类大象流降级阈值（MiB）"
+
+msgid "Unicom Cloud"
+msgstr "联通云盘"
+
+msgid "Unknown client"
+msgstr "未知终端"
+
+msgid "Unknown error"
+msgstr "未知错误"
+
+msgid "Unlearn"
+msgstr "解除降级"
+
+msgid "Unlearn All"
+msgstr "清空全部学习记录"
+
+msgid "Unlimited"
+msgstr "不限速"
+
+msgid "Unlimited / 10M"
+msgstr "不限 / 10M"
+
+msgid "Unlimited / 20M"
+msgstr "不限 / 20M"
+
+msgid "Unsaved behavior stats safely written to NAND (UBIFS sparse compression)."
+msgstr "已将当前未落盘行为统计安全写入 NAND（UBIFS 稀疏压缩）。"
+
+msgid "Unsaved weight changes"
+msgstr "权重已修改（待应用）"
+
+msgid "Unspecified"
+msgstr "未细分"
+
+msgid "Update App Limit"
+msgstr "更新应用限速"
+
+msgid "Update Device Limit"
+msgstr "更新终端限速"
+
+msgid "Update Per-Flow Limit"
+msgstr "更新单流限速"
+
+msgid "Updated NPU Q0–Q7 scheduler weights without flushing hardware flows."
+msgstr "已无损热更新 NPU Q0–Q7 队列硬件权重（未中断任何已卸载连接）。"
+
+msgid "Uplink (kbit/s)"
+msgstr "上行 (kbit/s)"
+
+msgid "Uplink DSCP Wash"
+msgstr "上行 DSCP 清洗"
+
+msgid "Uplink Limit"
+msgstr "上行限速"
+
+msgid "Uplink Limit (kbit/s)"
+msgstr "上行限速 (kbit/s)"
+
+msgid "Uplink cap (kbit/s, 0 = unlimited):"
+msgstr "上行上限 (kbit/s，0 不限)："
+
+msgid "Uplink is below 0.5 Mbps; please confirm the value."
+msgstr "上行低于 0.5 Mbps，请确认数值。"
+
+msgid "Uplink limit (kbit/s):"
+msgstr "上行限速 (kbit/s)："
+
+msgid "Uplink limit (kbit/s, ≥64):"
+msgstr "上行限速配额 (kbit/s，≥64)："
+
+msgid "Uplink unlimited"
+msgstr "上行不限"
+
+msgid "Upload Cap:"
+msgstr "上传上限："
+
+msgid "Upload limit (kbit/s)"
+msgstr "上传限速（kbit/s）"
+
+msgid "Upload oaf.db"
+msgstr "上传 oaf.db"
+
+msgid "Upstream Q6/Q7 Only"
+msgstr "仅上行 Q6/Q7 调度压制"
+
+msgid "Use the format generated by \"Export JSON\" on this page."
+msgstr "请使用本页「导出 JSON」生成的格式。"
+
+msgid "VIP priority"
+msgstr "VIP 优先"
+
+msgid "VIP priority (Q1 low-latency high-weight queue + P2P penalty exemption)"
+msgstr "VIP 高优保障（优先进入 Q1 低时延高权队列 + 豁免 P2P 惩罚）"
+
+msgid "Validating, writing UCI, pushing to hardware, then reading state back."
+msgstr "校验配置、写入 UCI 并下发到硬件，随后自动回读状态。"
+
+msgid "Validation failed"
+msgstr "校验失败"
+
+msgid "Video & audio"
+msgstr "影音流媒"
+
+msgid "Video buffer"
+msgstr "视频缓冲"
+
+msgid "View alert history & acknowledge"
+msgstr "查看告警历史与确认"
+
+msgid "View all clients summary"
+msgstr "查看全部终端汇总画像"
+
+msgid "Vipshop"
+msgstr "唯品会"
+
+msgid "WAN Downstream Shaping Pipeline"
+msgstr "WAN 下行硬件整形管道"
+
+msgid "WAN Interface"
+msgstr "WAN 接口"
+
+msgid "WAN Q0–Q7 DWRR weights"
+msgstr "WAN 口 Q0–Q7 硬件队列权重"
+
+msgid "WAN Shaping & Smart Classification"
+msgstr "WAN 硬件整形与智能分级"
+
+msgid "WAN interface"
+msgstr "WAN 接口"
+
+msgid "WPS / Kingsoft"
+msgstr "WPS/金山软件"
+
+msgid "Waiting for OAF rules"
+msgstr "等待 OAF 规则"
+
+msgid "Wash: off"
+msgstr "硬件清洗：关闭"
+
+msgid "WeChat"
+msgstr "微信"
+
+msgid "WeChat Channels"
+msgstr "视频号"
+
+msgid "WeChat Pay"
+msgstr "微信支付"
+
+msgid "Web & news"
+msgstr "网页资讯"
+
+msgid "Web / Streaming #1"
+msgstr "网页 / 视频流 #1"
+
+msgid "Web / Streaming #2"
+msgstr "网页 / 视频流 #2"
+
+msgid "Web / Streaming #3"
+msgstr "网页 / 视频流 #3"
+
+msgid "Web Hash"
+msgstr "网页哈希均衡"
+
+msgid "Wed"
+msgstr "周三"
+
+msgid "Weekdays"
+msgstr "工作日"
+
+msgid "Weekdays (Mon–Fri)"
+msgstr "工作日 (周一至周五)"
+
+msgid "Weekends"
+msgstr "周末"
+
+msgid "Weekends (Sat–Sun)"
+msgstr "周末 (周六/周日)"
+
+msgid "Weibo"
+msgstr "微博"
+
+msgid "Weidian"
+msgstr "微店"
+
+msgid "Weight Presets:"
+msgstr "权重预设："
+
+msgid "Weights changed"
+msgstr "权重已变更"
+
+msgid "Weishi"
+msgstr "微视"
+
+msgid "When disabled, hardware passes traffic evenly over 8 queues at 4096 B; when enabled, aggregate shaping and host limits apply, and Q0–Q7 queue split activates only when OAF rules (>0) are loaded."
+msgstr "未启用时保持八队列 4096 B 均匀硬件直通；启用后总带宽整形与主机限速生效，且仅在加载 OAF 规则 (>0 条) 时激活 Q0–Q7 队列划分。"
+
+msgid "When downstream bytes exceed upstream bytes by this ratio and upstream packets average < 96B, move upstream ACKs to Q6 in NPU hardware without dropping packets (0 disables)."
+msgstr "当下载字节数超过上传该倍数且上行平均包长 < 96B 时，在 NPU 硬件中将上行纯 ACK 流移入 Q6 零丢包让路（0 表示关闭）。"
+
+msgid "When rate is between CIR and PIR (PLCR Yellow), NPU microcode rewrites ECN-capable (ECT0/ECT1) IPv4/IPv6 packets to CE (0b11) in place and updates checksums incrementally for zero-loss congestion signaling."
+msgstr "当速率处于 CIR 与 PIR 之间（PLCR Yellow）时，NPU 微码对支持 ECN (ECT0/ECT1) 的 IPv4/IPv6 报文原地改写 CE (0b11) 并增量修正校验和，实现零丢包降窗。"
+
+msgid "When the queue split is active, domain OAF rules are synced to dnsmasq nftset for first-packet classification."
+msgstr "队列划分生效时将域名型 OAF 规则同步至 dnsmasq nftset 首包直判。"
+
+msgid "Whitelist"
+msgstr "加入白名单"
+
+msgid "Whitelist IP/CIDR"
+msgstr "白名单 IP/CIDR"
+
+msgid "Whitelist Only (prevent unprivileged LAN apps from spoofing EF)"
+msgstr "仅信任白名单设备（防止普通内网软件伪造 EF 抢占高优队列）"
+
+msgid "Whitelisted LAN IP / CIDR"
+msgstr "免学习白名单 IP / 网段"
+
+msgid "Whole LAN Device (Hardware MAC Policer 0x414/0x814)"
+msgstr "整台内网设备（硬件 MAC 令牌桶 0x414/0x814）"
+
+msgid "Whole-device Hardware MAC Token Bucket (0x414/0x814)"
+msgstr "整机硬件 MAC 令牌桶限速 (0x414/0x814)"
+
+msgid "Whole-device hardware MAC limit applied."
+msgstr "已下发整机硬件 MAC 限速。"
+
+msgid "Whole-device hardware MAC limit removed."
+msgstr "已解除整机硬件 MAC 限速。"
+
+msgid "Whole-device traffic"
+msgstr "整机全部业务"
+
+msgid "Will write and enable:"
+msgstr "将写入并启用："
+
+msgid "Windows Update"
+msgstr "windows更新"
+
+msgid "With rate"
+msgstr "有速率"
+
+msgid "Without rules, SQM still shapes aggregate bandwidth and host/app limits, but Q0–Q7 stay even."
+msgstr "没有规则时 SQM 仍可做总带宽整形与主机/应用限速，但 Q0–Q7 保持均匀队列。"
+
+msgid "Work-Conserving Auto (100% full speed when idle, PLCR only under Q0–Q5 contention)"
+msgstr "智能动态竞争（推荐：闲时 100% 满速，仅 Q0–Q5 高优有流量时触发 PLCR 压制）"
+
+msgid "Work-Conserving HW DWRR"
+msgstr "上下行硬件 DWRR 满速"
+
+msgid "Xiami Music"
+msgstr "虾米音乐"
+
+msgid "Xianyu"
+msgstr "闲鱼"
+
+msgid "Xianyu Video"
+msgstr "闲鱼视频"
+
+msgid "Xiaohongshu"
+msgstr "小红书"
+
+msgid "Xiaomi App Store"
+msgstr "小米应用商店"
+
+msgid "Xigua Video"
+msgstr "西瓜视频"
+
+msgid "Ximalaya"
+msgstr "喜马拉雅"
+
+msgid "Xunlei"
+msgstr "迅雷"
+
+msgid "Yang Video"
+msgstr "央视频"
+
+msgid "Yanxuan"
+msgstr "网易严选"
+
+msgid "Yidui"
+msgstr "伊对"
+
+msgid "Yizhibo"
+msgstr "一直播"
+
+msgid "Youdao Dictionary"
+msgstr "有道词典"
+
+msgid "Youku & Kumiao"
+msgstr "优酷&酷喵"
+
+msgid "Youpin"
+msgstr "小米有品"
+
+msgid "ZCAM/DDR flows · per-flow/MAC limits"
+msgstr "ZCAM/DDR 连接 · 单流/MAC 限速"
+
+msgid "ZTE NPU Smart Traffic Shaping Engine"
+msgstr "ZTE NPU 智能流控引擎"
+
+msgid "ZTE SQM"
+msgstr "ZTE 智能 SQM"
+
+msgid "ZTE Smart Hardware SQM"
+msgstr "ZTE 智能硬件 SQM"
+
+msgid "Zero built-in rules · external OAF engine"
+msgstr "零内置规则 · 外部 OAF 引擎"
+
+msgid "Zero-builtin mode: the firmware ships no default application/port/protocol signatures. Currently loaded into the kernel: "
+msgstr "零内置规则模式：固件不再内置任何默认应用/端口/协议特征。当前已载入内核 "
+
+msgid "Zhihu"
+msgstr "知乎"
+
+msgid "Zhuanzhuan"
+msgstr "转转"
+
+msgid "[Not hardware] Downstream BT in a CPU software queue (legacy setting, not recommended)"
+msgstr "【非硬件】下行 BT 改由 CPU 软件队列控速（旧配置，不推荐，请改选上面的硬件模式）"
+
+msgid "aa:bb:cc:dd:ee:ff or 192.168.x.x"
+msgstr "aa:bb:cc:dd:ee:ff 或 192.168.x.x"
+
+msgid "acknowledged at "
+msgstr "确认于 "
+
+msgid "active hardware rate-limit rules (whole-device MAC buckets "
+msgstr "当前生效的硬件限速规则（整机 MAC 桶 "
+
+msgid "ago"
+msgstr "前"
+
+msgid "another "
+msgstr "另有 "
+
+msgid "append"
+msgstr "追加合并"
+
+msgid "application · "
+msgstr "应用 · "
+
+msgid "audit entries with config diffs and timestamps will appear here and can be rolled back in one click."
+msgstr "这里会出现带配置差异和时间戳的审计条目，并可一键回滚。"
+
+msgid "category · "
+msgstr "分类 · "
+
+msgid "cleared "
+msgstr "已清理 "
+
+msgid "click to view individually "
+msgstr "点击单独查看 "
+
+msgid "client "
+msgstr "终端 "
+
+msgid "clients"
+msgstr "终端"
+
+msgid "compare up to "
+msgstr "最多同时对比 "
+
+msgid "confirm removal of the external application signature database "
+msgstr "确认移除外部应用特征库 "
+
+msgid "covers "
+msgstr "覆盖 "
+
+msgid "cumulative total "
+msgstr "累计合计 "
+
+msgid "cumulative upload "
+msgstr "累计上传 "
+
+msgid "current OAF rules: "
+msgstr "当前 OAF 规则为 "
+
+msgid "currently active "
+msgstr "当前活动 "
+
+msgid "custom_oaf.cfg saved (SQM is disabled; enable it in Flow Overview → Basic Settings and save to activate the queue split)."
+msgstr "已保存 custom_oaf.cfg（当前 SQM 未启用，请在「流控总览 → 基础设置」开启 SQM 并保存应用以激活队列划分）。"
+
+msgid "custom_oaf.cfg saved (currently balanced pass-through; switch back to Smart Queue Priority to activate the Q0–Q7 split)."
+msgstr "已保存 custom_oaf.cfg（当前为均衡直通模式，切回「智能队列优先」即可激活 Q0–Q7 划分）。"
+
+msgid "custom_oaf.cfg saved; hardware queue split and rule table synced."
+msgstr "已保存 custom_oaf.cfg 并同步硬件队列划分与规则表。"
+
+msgid "detected "
+msgstr "检测到 "
+
+msgid "detected whole-device policy limit "
+msgstr "检测到整机策略限速 "
+
+msgid "devices"
+msgstr "台"
+
+msgid "dnsmasq nftset Acceleration"
+msgstr "dnsmasq nftset 加速"
+
+msgid "domain match "
+msgstr "域名匹配 "
+
+msgid "download "
+msgstr "下行 "
+
+msgid "download suppression: three-stage smart · "
+msgstr "下行压制：三阶智能 · "
+
+msgid "e.g. 100"
+msgstr "例如 100"
+
+msgid "e.g. 1000"
+msgstr "例如 1000"
+
+msgid "e.g. Kids tablet / Living room TV / Office PC"
+msgstr "例如：儿童平板 / 客厅电视 / 办公主机"
+
+msgid "e.g. after limiting gaming to 20 Mbps"
+msgstr "例如：游戏限速 20 Mbps 后"
+
+msgid "entries"
+msgstr "条"
+
+msgid "events"
+msgstr "条事件"
+
+msgid "every "
+msgstr "每 "
+
+msgid "exercise snapshots imported: added "
+msgstr "已导入演习快照：新增 "
+
+msgid "exported "
+msgstr "已导出 "
+
+msgid "first "
+msgstr "首次 "
+
+msgid "flows)"
+msgstr "流)"
+
+msgid "h"
+msgstr "小时"
+
+msgid "host "
+msgstr "主机 "
+
+msgid "host limit "
+msgstr "主机限速 "
+
+msgid "iQIYI"
+msgstr "爱奇艺"
+
+msgid "idle · last active "
+msgstr "空闲 · 最近活跃 "
+
+msgid "interface "
+msgstr "接口 "
+
+msgid "linked "
+msgstr "关联 "
+
+msgid "live · "
+msgstr "实时 · "
+
+msgid "loaded "
+msgstr "已加载 "
+
+msgid "min"
+msgstr "分"
+
+msgid "no auto-refresh on this view · last "
+msgstr "本页不自动刷新 · 最近 "
+
+msgid "oaf.db disabled · "
+msgstr "oaf.db 已禁用 · "
+
+msgid "oaf.db not installed"
+msgstr "oaf.db 未安装"
+
+msgid "oaf.db passed ZOAF validation and was atomically installed; hardware rules and the Q0–Q7 split are hot-synced."
+msgstr "oaf.db 已通过 ZOAF 校验并原子安装，硬件规则与 Q0–Q7 队列划分已热同步。"
+
+msgid "oaf.db passed ZOAF validation and was installed to /etc/sqm-npu/oaf.db (SQM is disabled; enable it in Flow Overview → Basic Settings and save to activate the queue split)."
+msgstr "oaf.db 已通过 ZOAF 校验并安装至 /etc/sqm-npu/oaf.db（当前 SQM 未启用，请在「流控总览 → 基础设置」开启 SQM 并保存应用以激活队列划分）。"
+
+msgid "oaf.db passed ZOAF validation and was installed to /etc/sqm-npu/oaf.db (currently balanced pass-through; switch back to Smart Queue Priority to activate the Q0–Q7 split)."
+msgstr "oaf.db 已通过 ZOAF 校验并安装至 /etc/sqm-npu/oaf.db（当前为均衡直通模式，切回「智能队列优先」即可激活 Q0–Q7 划分）。"
+
+msgid "oaf.db validation failed ("
+msgstr "oaf.db 校验失败 ("
+
+msgid "oaf.db · disabled ("
+msgstr "oaf.db · 已禁用 ("
+
+msgid "oaf.db · invalid format"
+msgstr "oaf.db · 格式异常"
+
+msgid "oaf.db · not installed"
+msgstr "oaf.db · 未安装"
+
+msgid "other "
+msgstr "其他 "
+
+msgid "over the limit; removing the oldest "
+msgstr "超出上限移除最早 "
+
+msgid "per-device limit · "
+msgstr "单机限速 · "
+
+msgid "policy limit "
+msgstr "策略限速 "
+
+msgid "pon (Optical PON WAN)"
+msgstr "pon（光纤 PON WAN）"
+
+msgid "primary queue "
+msgstr "主队列 "
+
+msgid "quantum "
+msgstr "量子 "
+
+msgid "quick setup applied: SQM enabled, download "
+msgstr "快速配置已应用：启用 SQM，下行 "
+
+msgid "range "
+msgstr "区间 "
+
+msgid "replace"
+msgstr "覆盖替换"
+
+msgid "restores the full sqm-npu configuration before this operation (including "
+msgstr "将恢复到该操作之前的完整 sqm-npu 配置（含共 "
+
+msgid "rules"
+msgstr "条规则"
+
+msgid "run "
+msgstr "执行 "
+
+msgid "running ↑ "
+msgstr "运行时 ↑ "
+
+msgid "s"
+msgstr "秒"
+
+msgid "skipped "
+msgstr "跳过 "
+
+msgid "snapshots can be compared; uncheck one first."
+msgstr "先取消勾选一条，再选择新的快照。"
+
+msgid "to"
+msgstr "至"
+
+msgid "to schedule by app/category, prepare your own rules and import them in App Rules."
+msgstr "如需按应用/分类调度，请先自行准备规则并在应用规则中心导入。"
+
+msgid "total "
+msgstr "共 "
+
+msgid "uTP (BEP-29)"
+msgstr "uTP 传输协议"
+
+msgid "upload "
+msgstr "上行 "
+
+msgid "vivo Store"
+msgstr "vivo商店"
+
+msgid "which lacks per-client dimensions; per-client details will be used automatically once mac-snap client app stats are available."
+msgstr "该数据不含每终端维度；待 mac-snap 客户端应用统计可用后将自动切换为按终端明细。"
+
+msgid "— Quick select from online clients —"
+msgstr "— 从行为画像在线终端快捷选择 —"
+
+msgid "— Select an identified app or category to limit —"
+msgstr "— 请选择要限速的识别应用或大类 —"
+
+msgid "↑"
+msgstr "↑"
+
+msgid "↓"
+msgstr "↓"
+
+msgid "、"
+msgstr "、"
+
+msgid "。"
+msgstr "。"
+
+msgid "」（"
+msgstr "」（"
+
+msgid "仅记录指标摘要，不修改设备配置 · 上限 %s 条"
+msgstr "仅记录指标摘要，不修改设备配置 · 上限 %s 条"
+
+msgid "其余 %s 条快照仍保留。"
+msgstr "其余 %s 条快照仍保留。"
+
+msgid "将删除已保存的全部 %s 条演习快照。"
+msgstr "将删除已保存的全部 %s 条演习快照。"
+
+msgid "记录保存/应用、热调权重、硬件限速与规则库操作，保留最近 %s 条；带快照的记录可恢复到该操作之前的完整配置（含权重与上下行/主机/应用限速）。"
+msgstr "记录保存/应用、热调权重、硬件限速与规则库操作，保留最近 %s 条；带快照的记录可恢复到该操作之前的完整配置（含权重与上下行/主机/应用限速）。"
+
+msgid "（"
+msgstr "（"
+
+msgid "）"
+msgstr "）"
+
+msgid "）。"
+msgstr "）。"
+
+msgid "）："
+msgstr "）："
+
+msgid "）？"
+msgstr "）？"
+
+msgid "："
+msgstr "："

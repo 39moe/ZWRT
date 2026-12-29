@@ -13,6 +13,7 @@
 
 var describeOafDb = common.describeOafDb;
 var fmtKbps = common.fmtKbps;
+var iconSvg = common.iconSvg;
 var fmtClock = common.fmtClock;
 
 var methods = {
@@ -29,19 +30,19 @@ var methods = {
 		var dbInfo = describeOafDb(cfg);
 		var title, desc;
 		if (!enabled) {
-			title = '尚未启用 SQM · 3 步完成首次配置';
-			desc = '填写运营商签约带宽、确认优先模式并启用。当前规则库：' + dbInfo.shortText + '，OAF 规则 ' + totalOaf + ' 条。' +
-				'没有规则时 SQM 仍可做总带宽整形与主机/应用限速，但 Q0–Q7 保持均匀队列。';
+			title = _('SQM not enabled · 3 steps to get started');
+			desc = _('Enter your ISP plan bandwidth, pick a priority mode and enable. Current rule database:') + dbInfo.shortText + _(', OAF rules ') + totalOaf + _(' entries.') +
+				_('Without rules, SQM still shapes aggregate bandwidth and host/app limits, but Q0–Q7 stay even.');
 		} else if (!hwActive) {
-			title = '启用配置已保存，尚未应用到 NPU 硬件';
-			desc = '当前 UCI 已保存 enabled=1（下行 ' + fmtKbps(cfg.download || 0) + ' · 上行 ' + fmtKbps(cfg.upload || 0) +
-				'），但硬件流控尚未激活。请打开配置向导确认并应用，或到「参数配置」页点击「保存并应用」。';
+			title = _('Enabled setting saved, not yet applied to NPU hardware');
+			desc = _('UCI currently has enabled=1 (download ') + fmtKbps(cfg.download || 0) + _(' · upload ') + fmtKbps(cfg.upload || 0) +
+				_('), but hardware shaping is not active. Open the Setup Guide to confirm and apply, or click "Save & Apply" on the Settings tab.');
 		} else {
-			title = 'SQM 已启用，但 Q0–Q7 队列尚未划分';
-			desc = '当前 OAF 规则为 ' + totalOaf + ' 条，Q0–Q7 保持均匀 4096 B，仅总带宽整形与主机/应用限速生效。' +
-				'队列划分需要自行准备并加载规则（本插件不内置规则库或规则内容）。';
+			title = _('SQM is enabled, but Q0–Q7 queues are not split yet');
+			desc = _('current OAF rules: ') + totalOaf + _(' rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply.') +
+				_('To split queues, prepare and load your own rules (this plugin ships no rule database or rule content).');
 		}
-		return E('div', { 'class': 'zsqm-guide' + (!enabled ? '' : ' is-warn'), 'role': 'region', 'aria-label': 'SQM 配置引导' }, [
+		return E('div', { 'class': 'zsqm-guide' + (!enabled ? '' : ' is-warn'), 'role': 'region', 'aria-label': _('SQM Setup Guide') }, [
 			E('div', { 'class': 'zsqm-guide-main' }, [
 				E('div', { 'class': 'zsqm-guide-title' }, title),
 				E('div', { 'class': 'zsqm-guide-desc' }, desc)
@@ -50,22 +51,22 @@ var methods = {
 				E('button', {
 					'type': 'button', 'class': 'cbi-button cbi-button-action',
 					'click': function() { self.openSetupGuide(); }
-				}, '打开配置向导'),
+				}, _('Open Setup Guide')),
 				E('button', {
 					'type': 'button', 'class': 'cbi-button',
-					'title': '前往应用规则中心查看当前规则库状态与说明',
+					'title': _('Open App Rules to view rule database status and help'),
 					'click': function() {
 						self.guideDismissed = true;
 						self.activePanel = 'rules';
 						self.ensureCustomOafLoaded();
 						self.refreshActiveView();
 					}
-				}, '应用规则中心'),
+				}, _('App Rules')),
 				E('button', {
 					'type': 'button', 'class': 'cbi-button',
-					'title': '暂时隐藏此提示（刷新页面后重新显示）',
+					'title': _('Hide this hint for now (shown again after refresh)'),
 					'click': function() { self.guideDismissed = true; self.refreshActiveView(); }
-				}, '稍后')
+				}, _('Later'))
 			])
 		]);
 	},
@@ -80,8 +81,8 @@ var methods = {
 		var curDown = Number(uci.get('sqm-npu', 'wan', 'download')) || 0;
 		var curProfile = String(uci.get('sqm-npu', 'wan', 'profile') || 'smart') === 'balanced' ? 'balanced' : 'smart';
 		var wanText = (cfg.wan_dev && cfg.wan_dev !== 'auto')
-			? (cfg.wan_dev + (cfg.wan_phys && cfg.wan_dev !== cfg.wan_phys ? ('（' + cfg.wan_phys + '）') : ''))
-			: ('自动探测' + (cfg.wan_phys ? ('（当前 ' + cfg.wan_phys + '）') : ''));
+			? (cfg.wan_dev + (cfg.wan_phys && cfg.wan_dev !== cfg.wan_phys ? (_('（') + cfg.wan_phys + _('）')) : ''))
+			: (_('Auto-detect') + (cfg.wan_phys ? (_(' (current ') + cfg.wan_phys + _('）')) : ''));
 
 		var parseLimit = function(raw) {
 			var v = String(raw == null ? '' : raw).trim();
@@ -98,29 +99,29 @@ var methods = {
 
 		var signedDownIn = E('input', {
 			'type': 'number', 'min': '0', 'step': '1', 'class': 'cbi-input-text',
-			'placeholder': '例如 1000', 'aria-label': '签约下行带宽（Mbps）',
+			'placeholder': _('e.g. 1000'), 'aria-label': _('Plan Downlink Bandwidth (Mbps)'),
 			'autocomplete': 'off', 'inputmode': 'decimal'
 		});
 		var signedUpIn = E('input', {
 			'type': 'number', 'min': '0', 'step': '1', 'class': 'cbi-input-text',
-			'placeholder': '例如 100', 'aria-label': '签约上行带宽（Mbps）',
+			'placeholder': _('e.g. 100'), 'aria-label': _('Plan Uplink Bandwidth (Mbps)'),
 			'autocomplete': 'off', 'inputmode': 'decimal'
 		});
 		var downIn = E('input', {
 			'type': 'number', 'min': '0', 'max': '2500000', 'step': '1', 'class': 'cbi-input-text',
-			'aria-label': '下行限速（kbit/s）', 'autocomplete': 'off',
+			'aria-label': _('Downlink Limit (kbit/s)'), 'autocomplete': 'off',
 			'value': curDown > 0 ? String(curDown) : ''
 		});
 		var upIn = E('input', {
 			'type': 'number', 'min': '0', 'max': '2500000', 'step': '1', 'class': 'cbi-input-text',
-			'aria-label': '上行限速（kbit/s）', 'autocomplete': 'off',
+			'aria-label': _('Uplink Limit (kbit/s)'), 'autocomplete': 'off',
 			'value': curUp > 0 ? String(curUp) : ''
 		});
-		var profileSel = E('select', { 'class': 'cbi-input-select', 'aria-label': '流量优先模式' }, [
+		var profileSel = E('select', { 'class': 'cbi-input-select', 'aria-label': _('Traffic Priority Mode') }, [
 			E('option', { 'value': 'smart', 'selected': curProfile === 'smart' ? 'selected' : null },
-				'智能队列优先（推荐：加载 OAF 规则后自动按 Q0–Q7 调度）'),
+				_('Smart Queue Priority (recommended: schedule Q0–Q7 after OAF rules load)')),
 			E('option', { 'value': 'balanced', 'selected': curProfile === 'balanced' ? 'selected' : null },
-				'均衡直通（保留规则库，强制八队列 4096 B 均匀）')
+				_('Balanced Pass-Through (keep rules, force even 8-queue 4096 B)'))
 		]);
 		var summary = E('div', { 'class': 'zsqm-guide-summary', 'aria-live': 'polite' });
 		var errEl = E('div', { 'class': 'zsqm-guide-err', 'role': 'alert' });
@@ -135,14 +136,14 @@ var methods = {
 			var down = parseLimit(downIn.value), up = parseLimit(upIn.value);
 			var parts = [];
 			if (down == null || up == null) {
-				parts.push('限速值需为 0–2500000 的整数（单位 kbit/s）；0 表示不限。');
+				parts.push(_('Limit must be an integer 0–2500000 (kbit/s); 0 = unlimited.'));
 			} else {
-				parts.push('将写入并启用：' + (down > 0 ? ('下行 ' + fmtKbps(down) + '（' + down + ' kbit/s）') : '下行不限') +
-					' · ' + (up > 0 ? ('上行 ' + fmtKbps(up) + '（' + up + ' kbit/s）') : '上行不限'));
+				parts.push(_('Will write and enable:') + (down > 0 ? (_('download ') + fmtKbps(down) + _('（') + down + ' kbit/s）') : _('Downlink unlimited')) +
+					' · ' + (up > 0 ? (_('upload ') + fmtKbps(up) + _('（') + up + ' kbit/s）') : _('Uplink unlimited')));
 				if (down > 0 && down < 1000)
-					parts.push('下行低于 1 Mbps，请确认数值。');
+					parts.push(_('Downlink is below 1 Mbps; please confirm the value.'));
 				if (up > 0 && up < 500)
-					parts.push('上行低于 0.5 Mbps，请确认数值。');
+					parts.push(_('Uplink is below 0.5 Mbps; please confirm the value.'));
 			}
 			summary.textContent = parts.join(' ');
 		};
@@ -152,7 +153,7 @@ var methods = {
 		var fillFromSigned = function() {
 			var sd = parseSigned(signedDownIn.value), su = parseSigned(signedUpIn.value);
 			if (sd == null && su == null) {
-				showErr('请先填写至少一项签约带宽（Mbps，大于 0），再点击计算。');
+				showErr(_('Enter at least one plan bandwidth (Mbps, > 0) before calculating.'));
 				return false;
 			}
 			showErr('');
@@ -165,50 +166,50 @@ var methods = {
 		refreshSummary();
 
 		var rulesNote = totalOaf > 0
-			? ('已加载 ' + totalOaf + ' 条 OAF 规则；智能优先模式下将按 Q0–Q7 权重调度。')
-			: ('当前没有可用规则：Q0–Q7 不会划分，仅总带宽整形与主机/应用限速生效。为尊重软件版权，本插件不内置规则库或规则内容；' +
-				'如需按应用/分类调度，请先自行准备规则并在应用规则中心导入。');
+			? (_('loaded ') + totalOaf + _(' OAF rules; smart priority mode schedules traffic by Q0-Q7 weights.'))
+			: (_('No rules available: Q0–Q7 stay even, only aggregate shaping and host/app limits apply. To respect software copyright, this plugin ships no rule database or rule content;') +
+				_('to schedule by app/category, prepare your own rules and import them in App Rules.'));
 
 		var body = E('div', { 'class': 'zsqm-modal-body' }, [
 			E('div', { 'class': 'zsqm-guide-steps' }, [
 				E('div', { 'class': 'zsqm-guide-step' }, [
-					E('div', { 'class': 'zsqm-guide-step-h' }, '① 带宽与限速（WAN：' + wanText + '）'),
+					E('div', { 'class': 'zsqm-guide-step-h' }, _('1) Bandwidth & Limits (WAN:') + wanText + _('）')),
 					E('div', { 'class': 'zsqm-guide-note' },
-						'填写运营商签约带宽（Mbps），点击「按 94% / 92% 计算并填入」得到推荐限速；也可以直接填写限速值（kbit/s）。'),
+						_('Enter your ISP plan bandwidth (Mbps) and click "Calculate 94% / 92%" to fill recommended limits, or enter limits directly (kbit/s).')),
 					E('div', { 'class': 'zsqm-guide-calc' }, [
 						E('label', { 'class': 'zsqm-field' }, [
-							E('span', {}, '签约下行 (Mbps)'), signedDownIn
+							E('span', {}, _('Plan Downlink (Mbps)')), signedDownIn
 						]),
 						E('label', { 'class': 'zsqm-field' }, [
-							E('span', {}, '签约上行 (Mbps)'), signedUpIn
+							E('span', {}, _('Plan Uplink (Mbps)')), signedUpIn
 						]),
 						E('button', {
 							'type': 'button', 'class': 'cbi-button cbi-button-action',
-							'title': '下行按签约带宽 94%、上行按 92% 计算推荐限速并填入下方输入框',
+							'title': _('Calculate 94% of plan downlink and 92% of plan uplink and fill the fields below'),
 							'click': fillFromSigned
-						}, '按 94% / 92% 计算并填入')
+						}, _('Calculate 94% / 92% & Fill'))
 					]),
 					E('div', { 'class': 'zsqm-form-grid-2' }, [
 						E('label', { 'class': 'zsqm-field' }, [
-							E('span', {}, '下行限速 (kbit/s)'), downIn
+							E('span', {}, _('Downlink Limit (kbit/s)')), downIn
 						]),
 						E('label', { 'class': 'zsqm-field' }, [
-							E('span', {}, '上行限速 (kbit/s)'), upIn
+							E('span', {}, _('Uplink Limit (kbit/s)')), upIn
 						])
 					]),
 					summary
 				]),
 				E('div', { 'class': 'zsqm-guide-step' }, [
-					E('div', { 'class': 'zsqm-guide-step-h' }, '② 流量优先模式'),
+					E('div', { 'class': 'zsqm-guide-step-h' }, _('2) Traffic Priority Mode')),
 					profileSel,
 					E('div', { 'class': 'zsqm-guide-note' },
-						'智能优先：加载 OAF 规则后按 Q0–Q7 权重调度（无规则时仍为均匀队列）；均衡直通：保留规则但强制均匀 4096 B。')
+						_('Smart priority: schedule Q0–Q7 by weight after OAF rules load (even queues without rules); balanced pass-through: keep rules but force even 4096 B.'))
 				]),
 				E('div', { 'class': 'zsqm-guide-step' }, [
-					E('div', { 'class': 'zsqm-guide-step-h' }, '③ 规则库与队列状态'),
+					E('div', { 'class': 'zsqm-guide-step-h' }, _('3) Rule Database & Queue State')),
 					E('div', { 'class': 'zsqm-btn-row' }, [
-						E('span', { 'class': 'zsqm-tag ' + (dbInfo.tagCls || 'zsqm-tag-neutral') }, dbInfo.tagText || '未安装'),
-						E('span', { 'class': 'zsqm-guide-note' }, dbInfo.shortText + ' · OAF 规则 ' + totalOaf + ' 条')
+						E('span', { 'class': 'zsqm-tag ' + (dbInfo.tagCls || 'zsqm-tag-neutral') }, dbInfo.tagText || _('Not installed')),
+						E('span', { 'class': 'zsqm-guide-note' }, dbInfo.shortText + _(' · OAF rules ') + totalOaf + _(' entries'))
 					]),
 					E('div', { 'class': 'zsqm-guide-note' }, rulesNote)
 				])
@@ -227,16 +228,16 @@ var methods = {
 					up = parseLimit(upIn.value);
 				}
 				if (down == null || up == null) {
-					showErr('限速值无效：请填写 0–2500000 的整数（单位 kbit/s），或填写签约带宽后点击自动计算。');
+					showErr(_('Invalid limit: enter an integer 0–2500000 (kbit/s), or enter plan bandwidth and auto-calculate.'));
 					return;
 				}
 				if (down === 0 && up === 0) {
-					showErr('下行与上行同时为 0 时 SQM 不会整形带宽。请至少填写一个大于 0 的限速值；如只想按规则调度，请关闭向导后在参数配置中手动启用。');
+					showErr(_('SQM does not shape when both limits are 0. Enter at least one value > 0; to schedule by rules only, close the guide and enable it manually in Settings.'));
 					return;
 				}
 				showErr('');
 				applyBtn.disabled = true;
-				applyBtn.textContent = '正在应用…';
+				applyBtn.textContent = _('Applying…');
 				var profile = profileSel.value === 'balanced' ? 'balanced' : 'smart';
 				uci.set('sqm-npu', 'wan', 'enabled', '1');
 				uci.set('sqm-npu', 'wan', 'upload', String(up));
@@ -254,29 +255,29 @@ var methods = {
 					if (res && res.code !== 0)
 						throw new Error((res.stderr || res.stdout || '').trim() || ('exit ' + res.code));
 					ui.hideModal();
-					var msg = '快速配置已应用：启用 SQM，下行 ' + (down > 0 ? fmtKbps(down) : '不限') +
-						' / 上行 ' + (up > 0 ? fmtKbps(up) : '不限') + '，优先模式：' +
-						(profile === 'balanced' ? '均衡直通' : '智能优先') + '。';
+					var msg = _('quick setup applied: SQM enabled, download ') + (down > 0 ? fmtKbps(down) : _('Unlimited')) +
+						_(' / upload ') + (up > 0 ? fmtKbps(up) : _('Unlimited')) + _(', priority mode:') +
+						(profile === 'balanced' ? _('Balanced pass-through') : _('Smart priority')) + _('。');
 					if (profile !== 'balanced' && totalOaf === 0)
-						msg += ' 当前 OAF 规则为 0：Q0–Q7 仍为均匀队列，仅带宽整形/限速生效。';
+						msg += _(' With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply.');
 					ui.addTimeLimitedNotification(null, E('p', {}, [msg]), 8000, 'notice');
 					self.activePanel = 'overview';
 					self.guideDismissed = false;
 					return self.fetchPanelData();
 				}).catch(function(err) {
 					applyBtn.disabled = false;
-					applyBtn.textContent = '保存并应用';
-					showErr('应用失败：' + (err && err.message ? err.message : String(err)));
+					applyBtn.textContent = _('Save & Apply');
+					showErr(_('Apply failed:') + (err && err.message ? err.message : String(err)));
 				});
 			}
-		}, '保存并应用');
+		}, _('Save & Apply'));
 		if (self.isReadOnly()) {
 			applyBtn.disabled = true;
-			applyBtn.title = '当前账号只有只读权限，无法保存配置';
-			applyBtn.textContent = '只读权限（不可应用）';
+			applyBtn.title = _('This account is read-only and cannot save configuration');
+			applyBtn.textContent = _('Read-only (cannot apply)');
 		}
 
-		ui.showModal('首次配置向导', [
+		ui.showModal(_('First-Time Setup Guide'), [
 			body,
 			E('div', { 'class': 'zsqm-modal-foot button-row right' }, [
 				E('button', {
@@ -285,14 +286,14 @@ var methods = {
 				}, _('Cancel')),
 				E('button', {
 					'type': 'button', 'class': 'btn cbi-button',
-					'title': '关闭向导并前往应用规则中心查看规则库与自定义规则',
+					'title': _('Close guide and open App Rules to view rule databases and custom rules'),
 					'click': function() {
 						ui.hideModal();
 						self.activePanel = 'rules';
 						self.ensureCustomOafLoaded();
 						self.refreshActiveView();
 					}
-				}, '前往应用规则中心'),
+				}, _('Open App Rules')),
 				applyBtn
 			])
 		], 'cbi-modal', 'zsqm-modal', 'zsqm-modal-wide');
@@ -347,27 +348,27 @@ var methods = {
 		var cmd = (args && args[0]) ? String(args[0]) : '';
 		var sub = (args && args[1]) ? String(args[1]) : '';
 		var map = {
-			'set-weights': '应用队列权重',
-			'flow-limit': (sub === 'clear' ? '清除单流限速' : '更新单流限速'),
-			'host-limit': (sub === 'clear' || sub === 'del' ? '移除终端限速' : '更新终端限速'),
-			'app-limit': (sub === 'clear' || sub === 'del' ? '移除应用限速' : '更新应用限速'),
-			'whitelist-add': '添加白名单',
-			'whitelist-del': '移除白名单',
-			'reset-stats': '重置统计计数',
-			'hist-flush': '归档行为历史',
-			'hist-clear': '清理行为历史',
-			'mac-clear': '清理终端记录',
-			'sync-mac-policy': '同步终端策略',
-			'apply': '应用 NPU 流控配置',
-			'start': '启动 NPU 流控',
-			'stop': '停止 NPU 流控',
-			'oaf-reload': '重载规则库',
-			'oaf-install': '安装外部规则库',
-			'unlearn': '清空学习缓存',
-			'history-rollback': '回滚配置',
-			'alerts-ack': '确认告警'
+			'set-weights': _('Apply Queue Weights'),
+			'flow-limit': (sub === 'clear' ? _('Clear Per-Flow Limits') : _('Update Per-Flow Limit')),
+			'host-limit': (sub === 'clear' || sub === 'del' ? _('Remove Device Limit') : _('Update Device Limit')),
+			'app-limit': (sub === 'clear' || sub === 'del' ? _('Remove App Limit') : _('Update App Limit')),
+			'whitelist-add': _('Add Whitelist'),
+			'whitelist-del': _('Remove Whitelist Entry'),
+			'reset-stats': _('Reset Counters'),
+			'hist-flush': _('Archive Behavior History'),
+			'hist-clear': _('Clean Behavior History'),
+			'mac-clear': _('Clear Client Records'),
+			'sync-mac-policy': _('Sync Client Policies'),
+			'apply': _('Apply NPU Shaping Config'),
+			'start': _('Start NPU Shaping'),
+			'stop': _('Stop NPU Shaping'),
+			'oaf-reload': _('Reload Rule DB'),
+			'oaf-install': _('Install External Rule DB'),
+			'unlearn': _('Clear Learn Cache'),
+			'history-rollback': _('Rollback Config'),
+			'alerts-ack': _('Acknowledge Alert')
 		};
-		return map[cmd] || ('执行 ' + cmd);
+		return map[cmd] || (_('run ') + cmd);
 	},
 
 	renderFeedbackBar: function() {
@@ -375,15 +376,15 @@ var methods = {
 		var fb = this.lastFeedback;
 		if (!fb) return '';
 		var clsMap = { ok: 'is-ok', warn: 'is-warn', danger: 'is-err', info: '' };
-		var glyphMap = { ok: '✓', warn: '⚠', danger: '✕', info: 'ⓘ' };
+		var iconMap = { ok: 'check', warn: 'alert', danger: 'close', info: 'info' };
 		var cls = clsMap[fb.level] == null ? '' : clsMap[fb.level];
-		var glyph = glyphMap[fb.level] || glyphMap.info;
+		var glyph = iconSvg(iconMap[fb.level] || 'info', 16);
 		return E('div', {
 			'class': ('zsqm-feedback ' + cls).trim(),
 			'role': 'status',
 			'data-feedback-level': fb.level
 		}, [
-			E('span', { 'class': 'zsqm-feedback-glyph', 'aria-hidden': 'true' }, glyph),
+			E('span', { 'class': 'zsqm-feedback-glyph', 'aria-hidden': 'true' }, [ glyph ]),
 			E('div', { 'class': 'zsqm-feedback-body' }, [
 				E('div', { 'class': 'zsqm-feedback-title' }, fb.title),
 				fb.detail ? E('div', { 'class': 'zsqm-feedback-detail' }, fb.detail) : null
@@ -392,13 +393,13 @@ var methods = {
 			E('button', {
 				'type': 'button',
 				'class': 'zsqm-feedback-close',
-				'title': '关闭提示',
-				'aria-label': '关闭提示',
+				'title': _('Dismiss'),
+				'aria-label': _('Dismiss'),
 				'click': function() {
 					self.lastFeedback = null;
 					self.refreshActiveView(true);
 				}
-			}, '×')
+			}, [ iconSvg('close', 14) ])
 		].filter(function(x) { return x != null; }));
 	},
 
@@ -410,16 +411,16 @@ var methods = {
 		var self = this;
 		if (!this.pollError || this.pollPaused) return '';
 		return E('div', { 'class': 'zsqm-feedback is-warn', 'role': 'alert' }, [
-			E('span', { 'class': 'zsqm-feedback-glyph', 'aria-hidden': 'true' }, '⚠'),
+			E('span', { 'class': 'zsqm-feedback-glyph', 'aria-hidden': 'true' }, [ iconSvg('alert', 16) ]),
 			E('div', { 'class': 'zsqm-feedback-body' }, [
-				E('div', { 'class': 'zsqm-feedback-title' }, '状态刷新失败，当前显示的是上次成功读取的数据'),
+				E('div', { 'class': 'zsqm-feedback-title' }, _('Status refresh failed; showing the last successfully read data')),
 				E('div', { 'class': 'zsqm-feedback-detail' }, this.pollError)
 			]),
 			E('button', {
 				'type': 'button',
 				'class': 'cbi-button zsqm-btn-sm zsqm-feedback-action',
 				'click': function() { self.fetchPanelData(false); }
-			}, '立即重试')
+			}, _('Retry Now'))
 		]);
 	},
 };

@@ -22,13 +22,13 @@ var STORAGE_ALERTS = 'zte-sqm.online-alerts.v1';
 var ACTIVE_IDLE_SEC = 180;
 
 var WEEKDAYS = [
-	{ val: '1', label: '周一' },
-	{ val: '2', label: '周二' },
-	{ val: '3', label: '周三' },
-	{ val: '4', label: '周四' },
-	{ val: '5', label: '周五' },
-	{ val: '6', label: '周六' },
-	{ val: '0', label: '周日' }
+	{ val: '1', label: _('Mon') },
+	{ val: '2', label: _('Tue') },
+	{ val: '3', label: _('Wed') },
+	{ val: '4', label: _('Thu') },
+	{ val: '5', label: _('Fri') },
+	{ val: '6', label: _('Sat') },
+	{ val: '0', label: _('Sun') }
 ];
 var ALL_DAYS = [ '0', '1', '2', '3', '4', '5', '6' ];
 
@@ -224,25 +224,25 @@ function daysAll(set) {
 function daysText(set) {
 	var picked = WEEKDAYS.filter(function(w) { return !!set[w.val]; });
 	if (picked.length === 7)
-		return '每天';
+		return _('Daily');
 	if (picked.length === 5 && [ '1', '2', '3', '4', '5' ].every(function(d) { return !!set[d]; }))
-		return '工作日';
+		return _('Weekdays');
 	if (picked.length === 2 && set['0'] && set['6'])
-		return '周末';
+		return _('Weekends');
 	if (!picked.length)
-		return '未选择';
-	return picked.map(function(w) { return w.label; }).join('、');
+		return _('Not selected');
+	return picked.map(function(w) { return w.label; }).join(_('、'));
 }
 
 function fmtIdle(sec) {
 	var s = Math.max(0, Math.floor(Number(sec) || 0));
 	if (s < 60)
-		return s + ' 秒前';
+		return s + _(' s ago');
 	if (s < 3600)
-		return Math.floor(s / 60) + ' 分钟前';
+		return Math.floor(s / 60) + _(' min ago');
 	if (s < 86400)
-		return Math.floor(s / 3600) + ' 小时前';
-	return Math.floor(s / 86400) + ' 天前';
+		return Math.floor(s / 3600) + _(' hours ago');
+	return Math.floor(s / 86400) + _(' days ago');
 }
 
 function clientActive(c) {
@@ -286,7 +286,7 @@ function guessKind(c) {
 
 function ratePair(up, down) {
 	var u = Number(up) || 0, d = Number(down) || 0;
-	return '↑ ' + (u > 0 ? fmtKbps(u) : '不限') + ' · ↓ ' + (d > 0 ? fmtKbps(d) : '不限');
+	return '↑ ' + (u > 0 ? fmtKbps(u) : _('Unlimited')) + ' · ↓ ' + (d > 0 ? fmtKbps(d) : _('Unlimited'));
 }
 
 function policySummaryText(item) {
@@ -294,13 +294,13 @@ function policySummaryText(item) {
 		return '';
 	var when = '';
 	if (!item.allDay)
-		when = '（' + daysText(item.days) + ' ' + item.start + '–' + item.end + '）';
+		when = _('（') + daysText(item.days) + ' ' + item.start + '–' + item.end + _('）');
 	return ratePair(item.up, item.down) + when;
 }
 
 function scheduleText(item) {
 	if (!item)
-		return '未设置';
+		return _('Not set');
 	return daysText(item.days) + ' ' + item.start + '–' + item.end;
 }
 
@@ -331,7 +331,7 @@ function hasAlert(mac) {
 }
 
 function errorMsg(err) {
-	return (err && err.message) ? err.message : String(err || '未知错误');
+	return (err && err.message) ? err.message : String(err || _('Unknown error'));
 }
 
 var methods = {
@@ -447,21 +447,21 @@ var methods = {
 		var blocked = (c.policy === 'block') || (st.allDayBlocks && st.allDayBlocks.length > 0);
 		var limited = (c.policy === 'low') || st.host || (st.lowWhole && st.lowWhole.length > 0);
 		if (blocked)
-			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-blk', 'title': '整机断网管控中' }, '已断网'));
+			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-blk', 'title': _('Device blocked') }, _('Blocked')));
 		else if (st.schedules && st.schedules.length)
-			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-info', 'title': '定时断网：' + scheduleText(st.schedules[0]) }, '定时断网'));
+			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-info', 'title': _('Scheduled block:') + scheduleText(st.schedules[0]) }, _('Scheduled block')));
 		if (limited)
-			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-low', 'title': '设备限速生效中' }, '限速中'));
+			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-low', 'title': _('Device rate limit active') }, _('Limited')));
 		if (c.quota_hit)
-			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-low', 'title': '每日配额已触发' }, '配额触发'));
+			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-low', 'title': _('Daily quota hit') }, _('Quota hit')));
 		if (c.is_pcdn)
-			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-blk', 'title': 'PCDN 高比例上传' }, 'PCDN'));
+			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-blk', 'title': _('High-upload PCDN') }, 'PCDN'));
 		if (c.is_p2p)
-			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-p2p', 'title': 'P2P 活跃' }, 'P2P'));
+			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-p2p', 'title': _('P2P active') }, 'P2P'));
 		if (!out.length && c.policy === 'vip')
 			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-vip' }, 'VIP'));
 		if (!out.length && c.policy === 'queue')
-			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-vip' }, '队列锁定'));
+			out.push(E('span', { 'class': 'zsqm-badge zsqm-b-vip' }, _('Queue pinned')));
 		return out.slice(0, 3);
 	},
 
@@ -473,8 +473,8 @@ var methods = {
 		var online = isAll ? true : clientActive(c);
 		var kind = isAll ? 'all' : guessKind(c);
 		var badges = self.buildDeviceBadges(c, st);
-		var name = isAll ? '全部终端' : (c.hostname || c.ip || c.mac);
-		var sub = isAll ? (c.ip || '') : ((c.ip || '无 IP') + ' · ' + c.mac);
+		var name = isAll ? _('All clients') : (c.hostname || c.ip || c.mac);
+		var sub = isAll ? (c.ip || '') : ((c.ip || _('No IP')) + ' · ' + c.mac);
 		var tot = (Number(c.rx_bytes) || 0) + (Number(c.tx_bytes) || 0);
 		var restricted = !isAll && (!!c.policy && c.policy !== 'none' || !!c.quota_hit || !!c.is_pcdn || !!c.is_p2p ||
 			(st && (st.host || st.allDayBlocks.length || st.schedules.length || st.lowWhole.length || st.others > 0)));
@@ -491,7 +491,7 @@ var methods = {
 
 		var avatarKids = [ iconSvg(kind, isAll ? 21 : 22) ];
 		if (st && st.tracking)
-			avatarKids.push(E('span', { 'class': 'zsqm-dev-bell', 'title': '已开启上线提醒' }, [ iconSvg('bell', 10) ]));
+			avatarKids.push(E('span', { 'class': 'zsqm-dev-bell', 'title': _('Online alert enabled') }, [ iconSvg('bell', 10) ]));
 
 		return E('div', {
 			'class': cls,
@@ -501,7 +501,7 @@ var methods = {
 			'data-search': search,
 			'role': 'button',
 			'tabindex': '0',
-			'title': isAll ? '查看全部终端汇总画像' : '点击打开设备快捷操作面板',
+			'title': isAll ? _('View all clients summary') : _('Open device quick actions'),
 			'click': onActivate,
 			'keydown': function(ev) {
 				if (ev.key === 'Enter' || ev.key === ' ') {
@@ -516,7 +516,7 @@ var methods = {
 					E('span', { 'class': 'zsqm-dev-name', 'title': name }, [ name ]),
 					E('span', {
 						'class': 'zsqm-dev-status-dot' + (online ? ' is-on' : ''),
-						'title': isAll ? '汇总' : (online ? '活跃' : '空闲')
+						'title': isAll ? _('Summary') : (online ? _('Active') : _('Idle'))
 					}),
 					badges.length ? E('span', { 'class': 'zsqm-dev-badges' }, badges) : ''
 				]),
@@ -542,7 +542,7 @@ var methods = {
 		var searchIn = E('input', {
 			'class': 'zsqm-dev-search-input',
 			'type': 'search',
-			'placeholder': '搜索设备名称、IP 或 MAC',
+			'placeholder': _('Search device name, IP or MAC'),
 			'value': self.devQuery,
 			'input': function(ev) {
 				self.devQuery = ev.target.value || '';
@@ -550,9 +550,9 @@ var methods = {
 			}
 		});
 		var filterDefs = [
-			{ id: 'all', label: '全部' },
-			{ id: 'active', label: '活跃' },
-			{ id: 'restricted', label: '已管控' }
+			{ id: 'all', label: _('All') },
+			{ id: 'active', label: _('Active') },
+			{ id: 'restricted', label: _('Managed') }
 		];
 		var chipBtns = {};
 		var filters = E('div', { 'class': 'zsqm-dev-filters' }, filterDefs.map(function(fd) {
@@ -610,9 +610,9 @@ var methods = {
 	},
 
 	deviceWarnReadOnly: function(inlineEl) {
-		var msg = '当前账号只有只读权限，无法修改设备策略。';
+		var msg = _('This account is read-only and cannot change device policies.');
 		if (typeof this.setFeedback === 'function')
-			this.setFeedback('warn', '当前账号只有只读权限', '请由管理员授予写权限后再执行修改操作。');
+			this.setFeedback('warn', _('This account is read-only'), _('Ask an administrator for write access before making changes.'));
 		this.refreshActiveView(true);
 		if (inlineEl) {
 			if (inlineEl.classList && inlineEl.classList.contains('zsqm-qp-notice'))
@@ -686,11 +686,11 @@ var methods = {
 	buildQuickNoticeFromFeedback: function(okMsg) {
 		var fb = this.lastFeedback;
 		if (fb && (fb.level === 'danger' || fb.level === 'err')) {
-			var errTxt = fb.detail ? (fb.title + '：' + fb.detail) : fb.title;
+			var errTxt = fb.detail ? (fb.title + _('：') + fb.detail) : fb.title;
 			return { level: 'err', text: errTxt };
 		}
 		if (fb && fb.level === 'warn') {
-			var warnTxt = fb.detail ? (fb.title + '：' + fb.detail) : fb.title;
+			var warnTxt = fb.detail ? (fb.title + _('：') + fb.detail) : fb.title;
 			return { level: 'warn', text: warnTxt };
 		}
 		return okMsg ? { level: 'ok', text: okMsg } : null;
@@ -722,11 +722,11 @@ var methods = {
 		try {
 			mutator();
 		} catch (err) {
-			var mutMsg = '保存策略失败：' + errorMsg(err);
+			var mutMsg = _('Failed to save policy:') + errorMsg(err);
 			if (typeof onRevert === 'function')
 				onRevert();
 			if (typeof self.setFeedback === 'function')
-				self.setFeedback('danger', '保存策略失败', errorMsg(err));
+				self.setFeedback('danger', _('Failed to save policy'), errorMsg(err));
 			return self.revertSqmUci().then(function() {
 				if (inlineEl) {
 					if (inlineEl.classList && inlineEl.classList.contains('zsqm-qp-notice'))
@@ -750,8 +750,8 @@ var methods = {
 		}).catch(function(err) {
 			var errText = errorMsg(err);
 			if (typeof self.setFeedback === 'function')
-				self.setFeedback('danger', '保存策略失败', errText);
-			notice = { level: 'err', text: '保存策略失败：' + errText };
+				self.setFeedback('danger', _('Failed to save policy'), errText);
+			notice = { level: 'err', text: _('Failed to save policy:') + errText };
 			return self.revertSqmUci();
 		}).then(function() {
 			return self.reopenQuickPanel(mac, notice, seq);
@@ -780,12 +780,12 @@ var methods = {
 			// does not fire an immediate "came online" reminder.
 			this._devOnlineMap[macL] = online;
 			var grantHint = (typeof Notification !== 'undefined' && Notification.permission === 'granted')
-				? '浏览器通知已启用'
-				: '当前将以页面内提醒呈现（允许浏览器通知后可后台提醒）';
-			msg = '已开启上线提醒：' + ((cl && (cl.hostname || cl.ip)) || macL) + ' 重新上线时会提醒你 · ' + grantHint;
+				? _('System notifications are enabled')
+				: _('Currently shown as an in-page notice only; enable system notifications for background alerts');
+			msg = _('Online alert enabled:') + ((cl && (cl.hostname || cl.ip)) || macL) + _(' notifies you when it comes back online · ') + grantHint;
 		} else {
 			delete map[macL];
-			msg = '已关闭上线提醒';
+			msg = _('Online alert disabled');
 		}
 		writeAlerts(map);
 		if (this.dashRoot && typeof this.refreshActiveView === 'function')
@@ -802,14 +802,14 @@ var methods = {
 		try {
 			if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
 				// eslint-disable-next-line no-new
-				new Notification('设备上线提醒', {
-					body: detail + ' 已重新上线',
+				new Notification(_('Online alert'), {
+					body: detail + _(' is back online'),
 					tag: 'zsqm-online-' + macL
 				});
 			}
 		} catch (e) {}
 		if (typeof this.setFeedback === 'function')
-			this.setFeedback('ok', '设备上线提醒', detail + ' 已重新上线');
+			this.setFeedback('ok', _('Online alert'), detail + _(' is back online'));
 	},
 
 	processOnlineEvents: function(snap) {
@@ -852,17 +852,17 @@ var methods = {
 		var online = clientActive(latest);
 		var kind = guessKind(latest);
 		var ro = self.isReadOnly();
-		var hostText = state.host ? ratePair(state.host.up, state.host.down) : (state.lowWhole.length ? '策略限速 ' + ratePair(state.lowWhole[0].up, state.lowWhole[0].down) : '未设置');
-		var schedText = state.schedules.length ? (scheduleText(state.schedules[0]) + (state.schedules.length > 1 ? (' 等 ' + state.schedules.length + ' 项') : '')) : '未设置';
+		var hostText = state.host ? ratePair(state.host.up, state.host.down) : (state.lowWhole.length ? _('policy limit ') + ratePair(state.lowWhole[0].up, state.lowWhole[0].down) : _('Not set'));
+		var schedText = state.schedules.length ? (scheduleText(state.schedules[0]) + (state.schedules.length > 1 ? (_(' and ') + state.schedules.length + _(' items')) : '')) : _('Not set');
 		var blockOn = state.allDayBlocks.length > 0;
 		var tracking = state.tracking;
 		var idle = Number(latest.idle_sec);
-		var statusText = online ? '在线活跃' : ('空闲 · 最近活跃 ' + fmtIdle(isFinite(idle) ? idle : 0));
+		var statusText = online ? _('Online / active') : (_('idle · last active ') + fmtIdle(isFinite(idle) ? idle : 0));
 		var totalBytes = (Number(latest.rx_bytes) || 0) + (Number(latest.tx_bytes) || 0);
 
 		var bellEl = E('span', {
 			'class': 'zsqm-qp-avatar-bell',
-			'title': '已开启上线提醒',
+			'title': _('Online alert enabled'),
 			'style': tracking ? '' : 'display:none;'
 		}, [ iconSvg('bell', 12) ]);
 
@@ -892,23 +892,23 @@ var methods = {
 					]),
 					badges.length ? E('div', { 'class': 'zsqm-qp-badges' }, badges) : ''
 				]),
-				E('button', { 'type': 'button', 'class': 'zsqm-qp-close', 'title': '关闭', 'aria-label': '关闭', 'click': ui.hideModal }, [ iconSvg('close', 17) ])
+				E('button', { 'type': 'button', 'class': 'zsqm-qp-close', 'title': _('Close'), 'aria-label': _('Close'), 'click': ui.hideModal }, [ iconSvg('close', 17) ])
 			]),
 			E('div', { 'class': 'zsqm-qp-idrow' }, [
-				E('span', { 'class': 'zsqm-qp-idchip' }, [ iconSvg('unknown', 12), E('span', {}, [ latest.ip || '无 IP' ]) ]),
+				E('span', { 'class': 'zsqm-qp-idchip' }, [ iconSvg('unknown', 12), E('span', {}, [ latest.ip || _('No IP') ]) ]),
 				E('span', { 'class': 'zsqm-qp-idchip mono' }, [ iconSvg('router', 12), E('span', {}, [ latest.mac ]) ])
 			]),
 			E('div', { 'class': 'zsqm-qp-traffic' }, [
 				E('div', { 'class': 'zsqm-qp-stat' }, [
-					E('div', { 'class': 'zsqm-qp-stat-k' }, '接收数据'),
+					E('div', { 'class': 'zsqm-qp-stat-k' }, _('Received')),
 					E('div', { 'class': 'zsqm-qp-stat-v' }, [ fmtBytes(latest.rx_bytes) ])
 				]),
 				E('div', { 'class': 'zsqm-qp-stat' }, [
-					E('div', { 'class': 'zsqm-qp-stat-k' }, '发送数据'),
+					E('div', { 'class': 'zsqm-qp-stat-k' }, _('Sent')),
 					E('div', { 'class': 'zsqm-qp-stat-v' }, [ fmtBytes(latest.tx_bytes) ])
 				]),
 				E('div', { 'class': 'zsqm-qp-stat' }, [
-					E('div', { 'class': 'zsqm-qp-stat-k' }, '今日合计'),
+					E('div', { 'class': 'zsqm-qp-stat-k' }, _('Today total')),
 					E('div', { 'class': 'zsqm-qp-stat-v' }, [ fmtBytes(totalBytes) ])
 				])
 			])
@@ -924,7 +924,7 @@ var methods = {
 					opts.sub ? E('div', { 'class': 'zsqm-qp-row-sub' }, [ opts.sub ]) : ''
 				]),
 				E('div', { 'class': 'zsqm-qp-row-end' }, [
-					E('span', { 'class': 'zsqm-qp-val' + (opts.active ? ' is-active' : '') + (value === '未设置' ? ' is-empty' : '') }, [ value ]),
+					E('span', { 'class': 'zsqm-qp-val' + (opts.active ? ' is-active' : '') + (value === _('Not set') ? ' is-empty' : '') }, [ value ]),
 					E('span', { 'class': 'zsqm-qp-chev' }, [ iconSvg('chevron', 15) ])
 				])
 			];
@@ -966,32 +966,32 @@ var methods = {
 		var rows = E('div', { 'class': 'zsqm-qp-list' }, [
 			noticeEl,
 			E('div', { 'class': 'zsqm-qp-section' }, [
-				E('span', {}, '网络管理'),
-				E('span', { 'class': 'zsqm-qp-section-hint' }, '点击立即生效')
+				E('span', {}, _('Network')),
+				E('span', { 'class': 'zsqm-qp-section-hint' }, _('Applies immediately'))
 			]),
-			makeRow('gauge', '设备限速', hostText, {
+			makeRow('gauge', _('Device Limit'), hostText, {
 				active: !!state.host || state.lowWhole.length > 0,
-				sub: state.host ? 'NPU 硬件令牌桶 · 上下行限速' : (state.lowWhole.length ? '由精准管控策略设置' : '未设置上下行限速'),
+				sub: state.host ? _('NPU hardware token bucket · UL/DL limit') : (state.lowWhole.length ? _('Set by a control policy') : _('No UL/DL limit set')),
 				onClick: function() { self.openQuickLimitSheet(latest); }
 			}),
-			makeRow('clock', '定时断网', schedText, {
+			makeRow('clock', _('Scheduled block'), schedText, {
 				active: state.schedules.length > 0,
-				sub: state.schedules.length ? '按周计划自动阻断整机网络' : '设置在固定时段自动断网',
+				sub: state.schedules.length ? _('Block the device network on a weekly schedule') : _('Block network on a fixed schedule'),
 				onClick: function() { self.openQuickScheduleSheet(latest); }
 			}),
-			makeSwitchRow('bell', '上线提醒', tracking, function(ev) {
+			makeSwitchRow('bell', _('Online Alert'), tracking, function(ev) {
 				var want = !!ev.target.checked;
 				var res = self.handleOnlineAlertToggle(mac, want);
 				bellEl.style.display = res.enabled ? '' : 'none';
 				showInlineNotice('ok', res.text);
 			}, {
-				sub: '设备重新上线时提醒（本机浏览器）'
+				sub: _('Notify when the device comes back online')
 			}),
-			makeSwitchRow('block', '一键断网', blockOn, function(ev) {
+			makeSwitchRow('block', _('One-Click Block'), blockOn, function(ev) {
 				var want = !!ev.target.checked;
 				if (ro) {
 					ev.target.checked = !want;
-					showInlineNotice('warn', '当前账号只有只读权限，无法修改设备策略。');
+					showInlineNotice('warn', _('This account is read-only and cannot change device policies.'));
 					self.deviceWarnReadOnly(noticeEl);
 					return;
 				}
@@ -1015,7 +1015,7 @@ var methods = {
 						[ 'cats', 'apps', 'quota_min', 'quota_mb' ].forEach(function(k) {
 							uci.unset('sqm-npu', sid, k);
 						});
-					}, '已开启一键断网：立即阻断该终端全部网络流量', mac, noticeEl, function() {
+					}, _('One-click block enabled: all traffic from this device is blocked immediately'), mac, noticeEl, function() {
 						ev.target.checked = false;
 					});
 				} else {
@@ -1027,13 +1027,13 @@ var methods = {
 						state.allDayBlocks.forEach(function(sec) {
 							uci.remove('sqm-npu', sec.sid);
 						});
-					}, '已解除一键断网，该终端网络恢复', mac, noticeEl, function() {
+					}, _('One-click block removed; device connectivity restored'), mac, noticeEl, function() {
 						ev.target.checked = true;
 					});
 				}
 			}, {
 				disabled: ro,
-				sub: blockOn ? '整机全时段阻断中，立即生效' : '一键阻断该终端全部流量（全时段）',
+				sub: blockOn ? _('Device blocked at all times; effective immediately') : _('Block all traffic from this device (all hours)'),
 				switchCls: 'zsqm-switch-danger'
 			})
 		]);
@@ -1041,17 +1041,17 @@ var methods = {
 		var footKids = [];
 		if (state.others > 0) {
 			footKids.push(E('div', { 'class': 'zsqm-qp-other-note' }, [
-				'另有 ' + state.others + ' 条应用/分类限速或配额策略，可在完整策略面板中管理。'
+				_('another ') + state.others + _(' application/category rate-limit or quota policies; manage them in the full policy view.')
 			]));
 		}
 		if (ro)
-			footKids.push(E('div', { 'class': 'zsqm-qp-ro-note' }, '当前账号为只读权限：可查看设备状态与策略，无法修改。'));
+			footKids.push(E('div', { 'class': 'zsqm-qp-ro-note' }, _('This account is read-only: device state and policies are visible but cannot be changed.')));
 		footKids.push(E('div', { 'class': 'zsqm-qp-foot button-row' }, [
 			E('button', {
 				'type': 'button',
 				'class': 'zsqm-qp-foot-btn primary',
 				'click': ui.hideModal
-			}, '完成'),
+			}, _('Done')),
 			E('button', {
 				'type': 'button',
 				'class': 'zsqm-qp-foot-btn',
@@ -1059,10 +1059,10 @@ var methods = {
 					ui.hideModal();
 					self.openMacPolicyModal(latest.mac, latest.hostname || latest.ip);
 				}
-			}, [ iconSvg('sliders', 16), E('span', {}, '完整策略与配额') ])
+			}, [ iconSvg('sliders', 16), E('span', {}, _('Full Policies & Quotas')) ])
 		]));
 
-		ui.showModal('终端快捷操作', [
+		ui.showModal(_('Client Quick Actions'), [
 			E('div', { 'class': 'zsqm-quick-body' }, [
 				header,
 				rows,
@@ -1089,7 +1089,7 @@ var methods = {
 			'min': '0',
 			'step': '1',
 			'inputmode': 'numeric',
-			'placeholder': '0 = 不限上行',
+			'placeholder': _('0 = unlimited uplink'),
 			'value': String(curUp || 0),
 			'disabled': ro ? 'disabled' : null
 		});
@@ -1099,7 +1099,7 @@ var methods = {
 			'min': '0',
 			'step': '1',
 			'inputmode': 'numeric',
-			'placeholder': '0 = 不限下行',
+			'placeholder': _('0 = unlimited downlink'),
 			'value': String(curDown || 0),
 			'disabled': ro ? 'disabled' : null
 		});
@@ -1140,7 +1140,7 @@ var methods = {
 		if (state.lowWhole.length) {
 			warnPolicy = E('div', { 'class': 'zsqm-qp-note' }, [
 				E('div', { 'class': 'zsqm-qp-note-text' }, [
-					'检测到整机策略限速 ' + policySummaryText(state.lowWhole[0]) + '（由「精准管控」策略管理）。快速限速将写入独立的 NPU 主机令牌桶；如需调整策略限速请点击右侧按钮。'
+					_('detected whole-device policy limit ') + policySummaryText(state.lowWhole[0]) + _('(managed by a control policy). Quick limits write to a separate NPU host token bucket; click the button on the right to adjust the policy limit.')
 				]),
 				E('button', {
 					'type': 'button',
@@ -1149,7 +1149,7 @@ var methods = {
 						ui.hideModal();
 						self.openMacPolicyModal(mac, name, state.lowWhole[0].sid);
 					}
-				}, '编辑策略限速')
+				}, _('Edit Policy Limit'))
 			]);
 		}
 
@@ -1162,28 +1162,28 @@ var methods = {
 			var rawUp = String(upIn.value == null ? '' : upIn.value).trim();
 			var rawDn = String(downIn.value == null ? '' : downIn.value).trim();
 			if ((rawUp !== '' && !/^\d+$/.test(rawUp)) || (rawDn !== '' && !/^\d+$/.test(rawDn))) {
-				errEl.textContent = '请输入非负整数（单位 kbit/s，0 表示不限）。';
+				errEl.textContent = _('Enter a non-negative integer (kbit/s, 0 = unlimited).');
 				errEl.style.display = '';
 				return;
 			}
 			var up = rawUp === '' ? 0 : parseInt(rawUp, 10);
 			var dn = rawDn === '' ? 0 : parseInt(rawDn, 10);
 			if (up > 10000000 || dn > 10000000) {
-				errEl.textContent = '限速值过大（上限 10000000 kbit/s）。';
+				errEl.textContent = _('Limit too large (max 10000000 kbit/s).');
 				errEl.style.display = '';
 				return;
 			}
 			if (up === 0 && dn === 0) {
 				if (state.host) {
-					self.runQuickCtl(['host-limit', 'del', mac], '已解除该终端的设备限速', null, mac, errEl);
+					self.runQuickCtl(['host-limit', 'del', mac], _('Device limit removed for this client'), null, mac, errEl);
 					return;
 				}
-				errEl.textContent = '请至少设置上行或下行限速值（0 表示该方向不限）。';
+				errEl.textContent = _('Set an uplink or downlink limit first (0 = unlimited in that direction).');
 				errEl.style.display = '';
 				return;
 			}
 			self.runQuickCtl(['host-limit', 'set', mac, String(up), String(dn)],
-				'已下发设备限速：' + ratePair(up, dn), { kind: 'host', key: mac }, mac, errEl);
+				_('Device limit applied:') + ratePair(up, dn), { kind: 'host', key: mac }, mac, errEl);
 		};
 
 		var footBtns = [
@@ -1191,7 +1191,7 @@ var methods = {
 				'type': 'button',
 				'class': 'zsqm-qp-foot-btn',
 				'click': function() { self.backToQuickPanel(mac); }
-			}, '返回')
+			}, _('Back'))
 		];
 		if (state.host) {
 			footBtns.push(E('button', {
@@ -1200,44 +1200,44 @@ var methods = {
 				'disabled': ro ? 'disabled' : null,
 				'click': function() {
 					if (ro) { self.deviceWarnReadOnly(errEl); return; }
-					self.runQuickCtl(['host-limit', 'del', mac], '已解除该终端的设备限速', null, mac, errEl);
+					self.runQuickCtl(['host-limit', 'del', mac], _('Device limit removed for this client'), null, mac, errEl);
 				}
-			}, '解除限速'));
+			}, _('Remove Limit')));
 		}
 		footBtns.push(E('button', {
 			'type': 'button',
 			'class': 'zsqm-qp-foot-btn primary',
 			'disabled': ro ? 'disabled' : null,
 			'click': saveLimit
-		}, '保存并下发'));
+		}, _('Save & Apply')));
 
-		ui.showModal('设备限速', [
+		ui.showModal(_('Device Limit'), [
 			E('div', { 'class': 'zsqm-quick-body zsqm-qp-sheet' }, [
 				E('div', { 'class': 'zsqm-qp-sheet-head' }, [
-					E('button', { 'type': 'button', 'class': 'zsqm-qp-back', 'title': '返回', 'click': function() { self.backToQuickPanel(mac); } }, [ iconSvg('back', 19) ]),
+					E('button', { 'type': 'button', 'class': 'zsqm-qp-back', 'title': _('Back'), 'click': function() { self.backToQuickPanel(mac); } }, [ iconSvg('back', 19) ]),
 					E('div', { 'class': 'zsqm-qp-sheet-title-wrap' }, [
-						E('div', { 'class': 'zsqm-qp-sheet-title' }, '设备限速'),
-						E('div', { 'class': 'zsqm-qp-sheet-sub' }, [ name + ' · NPU 硬件 MAC 令牌桶' ])
+						E('div', { 'class': 'zsqm-qp-sheet-title' }, _('Device Limit')),
+						E('div', { 'class': 'zsqm-qp-sheet-sub' }, [ name + _(' · NPU hardware MAC token bucket') ])
 					]),
-					E('button', { 'type': 'button', 'class': 'zsqm-qp-close', 'title': '关闭', 'click': ui.hideModal }, [ iconSvg('close', 17) ])
+					E('button', { 'type': 'button', 'class': 'zsqm-qp-close', 'title': _('Close'), 'click': ui.hideModal }, [ iconSvg('close', 17) ])
 				]),
 				E('div', { 'class': 'zsqm-qp-sheet-body' }, [
-					ro ? E('div', { 'class': 'zsqm-qp-ro-note' }, '当前账号为只读权限，仅可查看限速设置。') : '',
+					ro ? E('div', { 'class': 'zsqm-qp-ro-note' }, _('This account is read-only; limits are view-only.')) : '',
 					warnPolicy,
-					E('div', { 'class': 'zsqm-qp-field-label' }, '常用限速档位（上行 / 下行）'),
+					E('div', { 'class': 'zsqm-qp-field-label' }, _('Common presets (uplink / downlink)')),
 					presets,
 					E('div', { 'class': 'zsqm-qp-form-grid' }, [
 						E('label', { 'class': 'zsqm-qp-field' }, [
-							E('span', {}, '上行限速'),
+							E('span', {}, _('Uplink Limit')),
 							E('div', { 'class': 'zsqm-qp-input-wrap' }, [ upIn, E('span', { 'class': 'zsqm-qp-unit' }, 'kbit/s') ])
 						]),
 						E('label', { 'class': 'zsqm-qp-field' }, [
-							E('span', {}, '下行限速'),
+							E('span', {}, _('Downlink Limit')),
 							E('div', { 'class': 'zsqm-qp-input-wrap' }, [ downIn, E('span', { 'class': 'zsqm-qp-unit' }, 'kbit/s') ])
 						])
 					]),
 					errEl,
-					E('div', { 'class': 'zsqm-qp-tip' }, '填写 0 表示该方向不限速；保存后立即下发到 NPU 硬件令牌桶，刷新/重启后保持生效。')
+					E('div', { 'class': 'zsqm-qp-tip' }, _('0 = unlimited in that direction; applied to the NPU hardware token bucket on save and persistent across reloads/reboots.'))
 				]),
 				E('div', { 'class': 'zsqm-qp-foot button-row' }, footBtns)
 			])
@@ -1284,9 +1284,9 @@ var methods = {
 			});
 		};
 		var dayPresets = E('div', { 'class': 'zsqm-qp-day-presets' }, [
-			E('button', { 'type': 'button', 'class': 'zsqm-qp-mini', 'disabled': ro ? 'disabled' : null, 'click': function() { applyPreset('all'); } }, '每天'),
-			E('button', { 'type': 'button', 'class': 'zsqm-qp-mini', 'disabled': ro ? 'disabled' : null, 'click': function() { applyPreset('workdays'); } }, '工作日'),
-			E('button', { 'type': 'button', 'class': 'zsqm-qp-mini', 'disabled': ro ? 'disabled' : null, 'click': function() { applyPreset('weekend'); } }, '周末')
+			E('button', { 'type': 'button', 'class': 'zsqm-qp-mini', 'disabled': ro ? 'disabled' : null, 'click': function() { applyPreset('all'); } }, _('Daily')),
+			E('button', { 'type': 'button', 'class': 'zsqm-qp-mini', 'disabled': ro ? 'disabled' : null, 'click': function() { applyPreset('workdays'); } }, _('Weekdays')),
+			E('button', { 'type': 'button', 'class': 'zsqm-qp-mini', 'disabled': ro ? 'disabled' : null, 'click': function() { applyPreset('weekend'); } }, _('Weekends'))
 		]);
 
 		var startIn = E('input', {
@@ -1305,7 +1305,7 @@ var methods = {
 
 		var multiNote = state.schedules.length > 1
 			? E('div', { 'class': 'zsqm-qp-note' }, [ E('div', { 'class': 'zsqm-qp-note-text' }, [
-				'检测到 ' + state.schedules.length + ' 条整机定时断网规则，此处编辑最近一条；清除将移除全部整机定时断网规则。'
+				_('detected ') + state.schedules.length + _(' whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them.')
 			]) ])
 			: '';
 
@@ -1321,19 +1321,19 @@ var methods = {
 					picked.push(w.val);
 			});
 			if (!picked.length) {
-				errEl.textContent = '请至少选择一天生效日期。';
+				errEl.textContent = _('Select at least one active day.');
 				errEl.style.display = '';
 				return;
 			}
 			var stVal = String(startIn.value || '').trim();
 			var enVal = String(endIn.value || '').trim();
 			if (!/^\d{2}:\d{2}$/.test(stVal) || !/^\d{2}:\d{2}$/.test(enVal)) {
-				errEl.textContent = '请填写有效的开始与结束时间。';
+				errEl.textContent = _('Enter valid start and end times.');
 				errEl.style.display = '';
 				return;
 			}
 			if (stVal === enVal) {
-				errEl.textContent = '开始时间与结束时间不能相同；全天断网请使用「一键断网」。';
+				errEl.textContent = _('Start and end times cannot be equal; use One-Click Block for all-day blocking.');
 				errEl.style.display = '';
 				return;
 			}
@@ -1354,8 +1354,8 @@ var methods = {
 				[ 'cats', 'apps', 'quota_min', 'quota_mb' ].forEach(function(k) {
 					uci.unset('sqm-npu', sid, k);
 				});
-			}, existing ? '已更新定时断网计划：' + daysText((function() { var s = {}; picked.forEach(function(d) { s[d] = true; }); return s; })()) + ' ' + stVal + '–' + enVal
-				: '已设置定时断网计划：' + daysText((function() { var s = {}; picked.forEach(function(d) { s[d] = true; }); return s; })()) + ' ' + stVal + '–' + enVal, mac, errEl);
+			}, existing ? _('Scheduled block updated:') + daysText((function() { var s = {}; picked.forEach(function(d) { s[d] = true; }); return s; })()) + ' ' + stVal + '–' + enVal
+				: _('Scheduled block set:') + daysText((function() { var s = {}; picked.forEach(function(d) { s[d] = true; }); return s; })()) + ' ' + stVal + '–' + enVal, mac, errEl);
 		};
 
 		var footBtns = [
@@ -1363,7 +1363,7 @@ var methods = {
 				'type': 'button',
 				'class': 'zsqm-qp-foot-btn',
 				'click': function() { self.backToQuickPanel(mac); }
-			}, '返回')
+			}, _('Back'))
 		];
 		if (existing) {
 			footBtns.push(E('button', {
@@ -1376,41 +1376,41 @@ var methods = {
 						state.schedules.forEach(function(sec) {
 							uci.remove('sqm-npu', sec.sid);
 						});
-					}, '已清除定时断网计划', mac, errEl);
+					}, _('Scheduled block cleared'), mac, errEl);
 				}
-			}, '清除定时'));
+			}, _('Clear Schedule')));
 		}
 		footBtns.push(E('button', {
 			'type': 'button',
 			'class': 'zsqm-qp-foot-btn primary',
 			'disabled': ro ? 'disabled' : null,
 			'click': saveSchedule
-		}, existing ? '保存修改' : '开启定时断网'));
+		}, existing ? _('Save Changes') : _('Enable Scheduled Block')));
 
-		ui.showModal('定时断网', [
+		ui.showModal(_('Scheduled block'), [
 			E('div', { 'class': 'zsqm-quick-body zsqm-qp-sheet' }, [
 				E('div', { 'class': 'zsqm-qp-sheet-head' }, [
-					E('button', { 'type': 'button', 'class': 'zsqm-qp-back', 'title': '返回', 'click': function() { self.backToQuickPanel(mac); } }, [ iconSvg('back', 19) ]),
+					E('button', { 'type': 'button', 'class': 'zsqm-qp-back', 'title': _('Back'), 'click': function() { self.backToQuickPanel(mac); } }, [ iconSvg('back', 19) ]),
 					E('div', { 'class': 'zsqm-qp-sheet-title-wrap' }, [
-						E('div', { 'class': 'zsqm-qp-sheet-title' }, '定时断网'),
-						E('div', { 'class': 'zsqm-qp-sheet-sub' }, [ name + ' · 按周计划自动阻断整机网络' ])
+						E('div', { 'class': 'zsqm-qp-sheet-title' }, _('Scheduled block')),
+						E('div', { 'class': 'zsqm-qp-sheet-sub' }, [ name + _(' · blocks the whole device on a weekly schedule') ])
 					]),
-					E('button', { 'type': 'button', 'class': 'zsqm-qp-close', 'title': '关闭', 'click': ui.hideModal }, [ iconSvg('close', 17) ])
+					E('button', { 'type': 'button', 'class': 'zsqm-qp-close', 'title': _('Close'), 'click': ui.hideModal }, [ iconSvg('close', 17) ])
 				]),
 				E('div', { 'class': 'zsqm-qp-sheet-body' }, [
-					ro ? E('div', { 'class': 'zsqm-qp-ro-note' }, '当前账号为只读权限，仅可查看定时断网设置。') : '',
+					ro ? E('div', { 'class': 'zsqm-qp-ro-note' }, _('This account is read-only; scheduled block settings are view-only.')) : '',
 					multiNote,
-					E('div', { 'class': 'zsqm-qp-field-label' }, '生效日期'),
+					E('div', { 'class': 'zsqm-qp-field-label' }, _('Active Days')),
 					dayPresets,
 					dayRow,
-					E('div', { 'class': 'zsqm-qp-field-label' }, '生效时间段（支持跨午夜，如 23:00 至 07:00）'),
+					E('div', { 'class': 'zsqm-qp-field-label' }, _('Active Hours (overnight supported, e.g. 23:00 to 07:00)')),
 					E('div', { 'class': 'zsqm-qp-time-row' }, [
-						E('label', { 'class': 'zsqm-qp-field' }, [ E('span', {}, '开始时间'), startIn ]),
-						E('span', { 'class': 'zsqm-qp-time-sep' }, '至'),
-						E('label', { 'class': 'zsqm-qp-field' }, [ E('span', {}, '结束时间'), endIn ])
+						E('label', { 'class': 'zsqm-qp-field' }, [ E('span', {}, _('Start Time')), startIn ]),
+						E('span', { 'class': 'zsqm-qp-time-sep' }, _('to')),
+						E('label', { 'class': 'zsqm-qp-field' }, [ E('span', {}, _('End Time')), endIn ])
 					]),
 					errEl,
-					E('div', { 'class': 'zsqm-qp-tip' }, '保存后按周循环生效：进入时段立即阻断该终端整机网络，超出时段自动恢复。全天阻断请使用「一键断网」。')
+					E('div', { 'class': 'zsqm-qp-tip' }, _('Repeats weekly after saving: blocks the device during the window and restores it afterwards. Use One-Click Block for all-day blocking.'))
 				]),
 				E('div', { 'class': 'zsqm-qp-foot button-row' }, footBtns)
 			])

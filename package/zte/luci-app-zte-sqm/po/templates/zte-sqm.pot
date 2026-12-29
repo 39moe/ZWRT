@@ -3,7 +3,560 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Project-Id-Version: luci-app-zte-sqm 1.3.0\n"
 
+
+msgid " (current "
+msgstr ""
+
+msgid " (download only)"
+msgstr ""
+
+msgid " (kbit/s, 0 = unlimited)"
+msgstr ""
+
+msgid " (total "
+msgstr ""
+
+msgid " (upload only)"
+msgstr ""
+
+msgid " / saved on shutdown (keeping "
+msgstr ""
+
+msgid " / upload "
+msgstr ""
+
+msgid " L7 signatures"
+msgstr ""
+
+msgid " L7 signatures (custom_oaf.cfg takes precedence over oaf.db)."
+msgstr ""
+
+msgid " MB (>3x download)"
+msgstr ""
+
+msgid " OAF rules; smart priority mode schedules traffic by Q0-Q7 weights."
+msgstr ""
+
+msgid " With 0 OAF rules Q0-Q7 stay evenly weighted; only bandwidth shaping and rate limits apply."
+msgstr ""
+
+msgid " active"
+msgstr ""
+
+msgid " active rules"
+msgstr ""
+
+msgid " alerts pending acknowledgement"
+msgstr ""
+
+msgid " and "
+msgstr ""
+
+msgid " and reload the NPU L7 rules?"
+msgstr ""
+
+msgid " application/category rate-limit or quota policies; manage them in the full policy view."
+msgstr ""
+
+msgid " applications"
+msgstr ""
+
+msgid " applications / "
+msgstr ""
+
+msgid " applications/"
+msgstr ""
+
+msgid " apps"
+msgstr ""
+
+msgid " apps · "
+msgstr ""
+
+msgid " apps ›"
+msgstr ""
+
+msgid " buckets"
+msgstr ""
+
+msgid " changes"
+msgstr ""
+
+msgid " client behavior profile"
+msgstr ""
+
+msgid " clients"
+msgstr ""
+
+msgid " clients (flows / active time / bytes / queue); the dialog can apply an NPU hardware rate limit"
+msgstr ""
+
+msgid " clients)"
+msgstr ""
+
+msgid " connections"
+msgstr ""
+
+msgid " days ago"
+msgstr ""
+
+msgid " days of history, freeing "
+msgstr ""
+
+msgid " days · "
+msgstr ""
+
+msgid " days · last "
+msgstr ""
+
+msgid " days, using "
+msgstr ""
+
+msgid " devices"
+msgstr ""
+
+msgid " differences"
+msgstr ""
+
+msgid " domain rules · "
+msgstr ""
+
+msgid " domains + "
+msgstr ""
+
+msgid " domains / "
+msgstr ""
+
+msgid " each value must be between "
+msgstr ""
+
+msgid " entries"
+msgstr ""
+
+msgid " entries)"
+msgstr ""
+
+msgid " entries, pending acknowledgement "
+msgstr ""
+
+msgid " entries."
+msgstr ""
+
+msgid " events"
+msgstr ""
+
+msgid " exercise snapshots"
+msgstr ""
+
+msgid " flows"
+msgstr ""
+
+msgid " hardware limits"
+msgstr ""
+
+msgid " host/application rules"
+msgstr ""
+
+msgid " hours ago"
+msgstr ""
+
+msgid " invalid entries"
+msgstr ""
+
+msgid " is back online"
+msgstr ""
+
+msgid " items"
+msgstr ""
+
+msgid " min ago"
+msgstr ""
+
+msgid " must be an integer."
+msgstr ""
+
+msgid " needs exactly 8 integers (Q0-Q7)."
+msgstr ""
+
+msgid " notifies you when it comes back online · "
+msgstr ""
+
+msgid " online devices"
+msgstr ""
+
+msgid " pending acknowledgement)"
+msgstr ""
+
+msgid " removed"
+msgstr ""
+
+msgid " rows"
+msgstr ""
+
+msgid " rules"
+msgstr ""
+
+msgid " rules · "
+msgstr ""
+
+msgid " rules)"
+msgstr ""
+
+msgid " rules; Q0-Q7 stay evenly weighted at 4096 B, so only total bandwidth shaping and host/application rate limits apply."
+msgstr ""
+
+msgid " s ago"
+msgstr ""
+
+msgid " signatures"
+msgstr ""
+
+msgid " snapshots"
+msgstr ""
+
+msgid " snapshots + current)"
+msgstr ""
+
+msgid " snapshots with the same ID"
+msgstr ""
+
+msgid " times"
+msgstr ""
+
+msgid " to "
+msgstr ""
+
+msgid " to compare; when none are selected, the two most recent are compared"
+msgstr ""
+
+msgid " whole-device scheduled disconnect rules; this edits the most recent one, and clearing removes all of them."
+msgstr ""
+
+msgid " · 1 Gbps hardware loopback"
+msgstr ""
+
+msgid " · NPU hardware MAC token bucket"
+msgstr ""
+
+msgid " · OAF rules "
+msgstr ""
+
+msgid " · always active"
+msgstr ""
+
+msgid " · application "
+msgstr ""
+
+msgid " · application limits "
+msgstr ""
+
+msgid " · archive cleanup starts after NTP sync"
+msgstr ""
+
+msgid " · blocks the whole device on a weekly schedule"
+msgstr ""
+
+msgid " · click a card to create a policy for that device"
+msgstr ""
+
+msgid " · click any category or pie slice to view its applications, usage time and traffic, and apply a rate limit or policy"
+msgstr ""
+
+msgid " · contains "
+msgstr ""
+
+msgid " · cumulative "
+msgstr ""
+
+msgid " · cumulative traffic "
+msgstr ""
+
+msgid " · custom "
+msgstr ""
+
+msgid " · custom .cfg"
+msgstr ""
+
+msgid " · device-wide aggregate (no per-client breakdown)"
+msgstr ""
+
+msgid " · disabled"
+msgstr ""
+
+msgid " · duration "
+msgstr ""
+
+msgid " · entry #"
+msgstr ""
+
+msgid " · hardware elephant/PCDN demotion "
+msgstr ""
+
+msgid " · identified applications "
+msgstr ""
+
+msgid " · includes icon pack"
+msgstr ""
+
+msgid " · last "
+msgstr ""
+
+msgid " · merged "
+msgstr ""
+
+msgid " · not classified"
+msgstr ""
+
+msgid " · online clients "
+msgstr ""
+
+msgid " · over the limit, the oldest "
+msgstr ""
+
+msgid " · ready"
+msgstr ""
+
+msgid " · remaining "
+msgstr ""
+
+msgid " · restore "
+msgstr ""
+
+msgid " · selected for comparison"
+msgstr ""
+
+msgid " · shaping buckets "
+msgstr ""
+
+msgid " · single flow "
+msgstr ""
+
+msgid " · single-flow/port-group PLCR "
+msgstr ""
+
+msgid " · size "
+msgstr ""
+
+msgid " · total active time "
+msgstr ""
+
+msgid " · total traffic "
+msgstr ""
+
+msgid " · unsaved"
+msgstr ""
+
+msgid " · upload "
+msgstr ""
+
+msgid " — active time and traffic breakdown by application in this category"
+msgstr ""
+
+msgid " — application traffic and active-time profile"
+msgstr ""
+
+msgid " — per-client usage breakdown"
+msgstr ""
+
+msgid "\" ("
+msgstr ""
+
+msgid "\" (↑"
+msgstr ""
+
+msgid "\" category: active time, traffic and limits for all apps"
+msgstr ""
+
+msgid "\" global hit details and set an NPU PLCR-4K hardware limit"
+msgstr ""
+
+msgid "\" in "
+msgstr ""
+
+msgid "\" to the current configuration and pushes them to the NPU."
+msgstr ""
+
+msgid "\"%s\" must be higher than \"%s\"; this combination would be silently rewritten by the daemon."
+msgstr ""
+
+msgid "\"%s\" must be lower than \"%s\"; this combination would be silently rewritten by the daemon."
+msgstr ""
+
+msgid "\"."
+msgstr ""
+
+msgid "\"? NPU set rules will be re-synced immediately."
+msgstr ""
+
+msgid "# Zero-built-in-rules architecture: queues are split only when shaping is active, smart priority is selected and at least 1 OAF rule is loaded\n# App IDs 1–49999 are open for custom rules:\n#class Gaming @game\n101 Custom LAN server:[udp;;8211;;;] @game\ndomain bilivideo.com q2 Video & audio·Bilibili fast lane"
+msgstr ""
+
+msgid "#class Gaming @game\n101 Private LAN match:[udp;;27015-27030;;;] @game"
+msgstr ""
+
+msgid "#class P2P traffic @bt\n102 Private PCDN node:[tcp_udp;;58000-58500;;;] @bt"
+msgstr ""
+
+msgid "#class Video & audio @q3\ndomain emby.local q3 Video & audio·Home cinema lane"
+msgstr ""
+
+msgid "%, click to view category app details)"
+msgstr ""
+
+msgid "%s app limits"
+msgstr ""
+
+msgid "%s connections in total; clear the keyword or switch the quick filter."
+msgstr ""
+
+msgid "%s connections with rate"
+msgstr ""
+
+msgid "%s enabled · %s total"
+msgstr ""
+
+msgid "%s events · %s groups"
+msgstr ""
+
+msgid "%s h ago"
+msgstr ""
+
+msgid "%s more unmanaged clients; specify their MAC in \"+ New control policy\"."
+msgstr ""
+
+msgid "%s of %s events · %s groups"
+msgstr ""
+
+msgid "%s of %s match"
+msgstr ""
+
+msgid "%s online · %s managed"
+msgstr ""
+
+msgid "%s pps · %s rate-limited"
+msgstr ""
+
+msgid "%s snapshots are still kept."
+msgstr ""
+
+msgid "%s%% used · %s app limits"
+msgstr ""
+
+msgid "%s%% · ZCAM %s · SE-HASH %s"
+msgstr ""
+
+msgid "(click any category to view per-app time)"
+msgstr ""
+
+msgid "(click to open App Rules)"
+msgstr ""
+
+msgid "(current slot)"
+msgstr ""
+
+msgid "(current state only)"
+msgstr ""
+
+msgid "(empty)"
+msgstr ""
+
+msgid "(first 60 shown)"
+msgstr ""
+
+msgid "(kept on upgrade)."
+msgstr ""
+
+msgid "(loading disabled in Advanced)."
+msgstr ""
+
+msgid "(managed by a control policy). Quick limits write to a separate NPU host token bucket; click the button on the right to adjust the policy limit."
+msgstr ""
+
+msgid "(metrics summary only: queues/limits/rules)"
+msgstr ""
+
+msgid "(orange = current, 30 min/bar, in-memory live stats · low-wear optional daily archive)"
+msgstr ""
+
+msgid "(whole category shares one hardware bucket)"
+msgstr ""
+
+msgid ") and re-apply NPU hardware shaping immediately."
+msgstr ""
+
+msgid ") · L7 signature match "
+msgstr ""
+
+msgid "), but ZOAF header or CRC32 validation failed; upload a valid oaf.db or remove it."
+msgstr ""
+
+msgid "), but hardware shaping is not active. Open the Setup Guide to confirm and apply, or click \"Save & Apply\" on the Settings tab."
+msgstr ""
+
+msgid "); click \"Save & Hot-Reload Rules\" to apply."
+msgstr ""
+
+msgid "+ Add App Hardware Limit"
+msgstr ""
+
+msgid "+ Add Rule"
+msgstr ""
+
+msgid "+ Add app rate limit"
+msgstr ""
+
+msgid "+ Control"
+msgstr ""
+
+msgid "+ Gaming template"
+msgstr ""
+
+msgid "+ New control policy"
+msgstr ""
+
+msgid "+ P2P shaping template"
+msgstr ""
+
+msgid "+ Video & audio template"
+msgstr ""
+
+msgid ", OAF rules "
+msgstr ""
+
+msgid ", and cleared today's memory stats."
+msgstr ""
+
+msgid ", covers "
+msgstr ""
+
+msgid ", diff list truncated"
+msgstr ""
+
+msgid ", priority mode:"
+msgstr ""
+
+msgid "0 = effective immediately in the slot"
+msgstr ""
+
+msgid "0 = unlimited"
+msgstr ""
+
+msgid "0 = unlimited downlink"
+msgstr ""
+
+msgid "0 = unlimited in that direction; applied to the NPU hardware token bucket on save and persistent across reloads/reboots."
+msgstr ""
+
+msgid "0 = unlimited uplink"
+msgstr ""
+
+msgid "0 disables download port shaping on LAN SSCH port(s) (lan1..lan4 or lan-cpu0, keeping CPU/OMCI Port 8 untouched). Required when using downstream shared NPU policers or Autorate."
+msgstr ""
+
 msgid "0 disables download shaping on shared LAN conduit lan-cpu0. Required when using downstream shared NPU policers or Autorate."
+msgstr ""
+
+msgid "0 disables upload port shaping. On optical PON WAN, shapes business T-CONTs 1..15 in USCH while keeping T-CONT 0 (OMCI) open; on Ethernet WAN, shapes WAN SSCH. Max 2500000 kbit/s."
 msgstr ""
 
 msgid "0 disables upload port shaping. Set to ~90–95% of actual WAN uplink bandwidth so NPU queues own the bottleneck. Max 2500000 kbit/s."
@@ -12,25 +565,169 @@ msgstr ""
 msgid "0 means unlimited. Non-zero rates below 64 kbit/s are automatically rounded up to the ZX279133 NPU token minimum (64 kbit/s)."
 msgstr ""
 
+msgid "0 — all Q0–Q7 use DWRR weight scheduling"
+msgstr ""
+
+msgid "0s"
+msgstr ""
+
+msgid "0x01 — Q0 strict priority only"
+msgstr ""
+
+msgid "0x03 — Q0 + Q1 strict priority (recommended)"
+msgstr ""
+
+msgid "0x07 — Q0–Q2 strict priority"
+msgstr ""
+
+msgid "1 (0x01) — Q0 control queue strict priority (SP) only"
+msgstr ""
+
 msgid "1 hour idle"
+msgstr ""
+
+msgid "1 · Flow Overview"
+msgstr ""
+
+msgid "1) Bandwidth & Limits (WAN:"
 msgstr ""
 
 msgid "10 minutes idle"
 msgstr ""
 
+msgid "115 Pan"
+msgstr ""
+
+msgid "123 Pan"
+msgstr ""
+
+msgid "1688.com"
+msgstr ""
+
+msgid "2 · Client Behavior"
+msgstr ""
+
+msgid "2) Traffic Priority Mode"
+msgstr ""
+
+msgid "24 h ago"
+msgstr ""
+
 msgid "24 hours idle"
+msgstr ""
+
+msgid "24h Active-Slot Traffic Distribution (48 half-hour slots)"
+msgstr ""
+
+msgid "3 (0x03) — Q0 control + Q1 gaming/VoIP strict priority (SP)"
+msgstr ""
+
+msgid "3 · Scheduled Policies"
+msgstr ""
+
+msgid "3) Rule Database & Queue State"
+msgstr ""
+
+msgid "3-stage Smart Hardware Shaping (recommended: full-speed BT when idle, throttle Q7/Q6 when priority traffic is active)"
+msgstr ""
+
+msgid "30 days ago"
 msgstr ""
 
 msgid "30 minutes idle"
 msgstr ""
 
+msgid "360 Security Guard"
+msgstr ""
+
+msgid "360 Software Manager"
+msgstr ""
+
+msgid "4 · App Rules"
+msgstr ""
+
+msgid "5 · Live Flows"
+msgstr ""
+
+msgid "5-tuple (source → destination)"
+msgstr ""
+
 msgid "6 hours idle"
+msgstr ""
+
+msgid "6 · Settings"
+msgstr ""
+
+msgid "7 (0x07) — Q0–Q2 real-time/meeting strict priority (SP)"
+msgstr ""
+
+msgid "7 days ago"
+msgstr ""
+
+msgid "7 · Change Audit"
+msgstr ""
+
+msgid "8 space-separated integers (0–127; queues in the SP mask are forced to 0, non-SP queues get at least 1)."
+msgstr ""
+
+msgid "8 space-separated integers (1–262143, pushed to hardware only after OAF rules activate the split; otherwise 4096 even quanta)."
+msgstr ""
+
+msgid "8 · Drill Replay"
+msgstr ""
+
+msgid "8-bit hardware SP queue mask (0 = all DWRR, 1 = Q0 SP only, 3 = Q0+Q1 SP for voice/EF, 7 = Q0–Q2 real-time priority; 0–255)."
+msgstr ""
+
+msgid "8-queue even (4096 B)"
+msgstr ""
+
+msgid "< 1s"
+msgstr ""
+
+msgid "Abnormal PCDN upload"
+msgstr ""
+
+msgid "Accumulated 24h active-slot distribution for selected days (48 half-hour slots)"
+msgstr ""
+
+msgid "Ack All"
+msgstr ""
+
+msgid "Acknowledge Alert"
+msgstr ""
+
+msgid "Acknowledge All"
+msgstr ""
+
+msgid "Acknowledge this alert and record the operator"
+msgstr ""
+
+msgid "Acknowledged"
+msgstr ""
+
+msgid "Action (synced with NPU flow table and PLCR-4K):"
 msgstr ""
 
 msgid "Actions"
 msgstr ""
 
+msgid "Activates only with > 0 external OAF rules and smart priority mode; rule databases/content are not bundled with the firmware."
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Active %s/%s"
+msgstr ""
+
+msgid "Active Days"
+msgstr ""
+
 msgid "Active Flows"
+msgstr ""
+
+msgid "Active Hours (overnight supported, e.g. 23:00 to 07:00)"
 msgstr ""
 
 msgid "Active NPU Hardware Speed Caps"
@@ -39,16 +736,184 @@ msgstr ""
 msgid "Active P2P Swarm"
 msgstr ""
 
+msgid "Active Time"
+msgstr ""
+
+msgid "Active days:"
+msgstr ""
+
+msgid "Active hours (overnight supported, e.g. 23:00 to 07:00):"
+msgstr ""
+
+msgid "Active in hardware (persistent)"
+msgstr ""
+
+msgid "Active policies"
+msgstr ""
+
+msgid "Active time"
+msgstr ""
+
+msgid "Active: %s"
+msgstr ""
+
+msgid "Add Device Limit"
+msgstr ""
+
+msgid "Add Whitelist"
+msgstr ""
+
+msgid "Add Whitelist Entry"
+msgstr ""
+
+msgid "Add to Schedule/Quota Control"
+msgstr ""
+
 msgid "Added %s to SQM learning whitelist."
 msgstr ""
 
 msgid "Added rule \"%s\" and reloaded NPU SQM policy."
 msgstr ""
 
+msgid "Adjust Limit"
+msgstr ""
+
+msgid "Adjust the search keyword, event type or time range, or clear the filters."
+msgstr ""
+
+msgid "Advanced"
+msgstr ""
+
+msgid "After saving, click \"Save & Apply\" at the top of the page to push to NPU hardware."
+msgstr ""
+
+msgid "Agricultural Bank of China"
+msgstr ""
+
+msgid "Alert History & Ack"
+msgstr ""
+
+msgid "Alert ack · config diff · weight/limit rollback"
+msgstr ""
+
+msgid "Alert acknowledged:"
+msgstr ""
+
+msgid "Alipay"
+msgstr ""
+
+msgid "Aliyun Drive"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "All %s saved exercise snapshots will be deleted."
+msgstr ""
+
+msgid "All active clients summary"
+msgstr ""
+
+msgid "All alerts acknowledged."
+msgstr ""
+
+msgid "All available dates"
+msgstr ""
+
+msgid "All clients"
+msgstr ""
+
+msgid "All connections in this snapshot"
+msgstr ""
+
+msgid "All day (00:00–24:00)"
+msgstr ""
+
+msgid "All drill snapshots cleared"
+msgstr ""
+
+msgid "All events"
+msgstr ""
+
+msgid "All time"
+msgstr ""
+
+msgid "Always-On Shared NPU Hardware Policer (PLCR, zero CPU overhead)"
+msgstr ""
+
+msgid "Amap"
+msgstr ""
+
+msgid "Amazon"
+msgstr ""
+
+msgid "Anti-DoH/DoT & proxy evasion (block encrypted DNS :853 and proxy tunnels)"
+msgstr ""
+
+msgid "Anti-DoH/proxy"
+msgstr ""
+
+msgid "Anti-QUIC evasion (block UDP:443 to force TCP TLS SNI identification)"
+msgstr ""
+
 msgid "Any"
 msgstr ""
 
+msgid "App"
+msgstr ""
+
+msgid "App / Hardware Queue"
+msgstr ""
+
+msgid "App Hardware Limits"
+msgstr ""
+
+msgid "App ID"
+msgstr ""
+
+msgid "App Limit"
+msgstr ""
+
+msgid "App Rules"
+msgstr ""
+
+msgid "App Time & Traffic by Category (click a category to view per-app time and limits)"
+msgstr ""
+
+msgid "App blocks, rate limits, quota hits, evasion blocks and high-upload PCDN alerts appear here as soon as the kernel records them."
+msgstr ""
+
+msgid "App hardware limit removed."
+msgstr ""
+
+msgid "App total"
+msgstr ""
+
+msgid "App traffic pie · 24h slot stats"
+msgstr ""
+
+msgid "App#"
+msgstr ""
+
+msgid "App-level control"
+msgstr ""
+
+msgid "App/category control · quotas · evasion guard"
+msgstr ""
+
+msgid "Apple Music"
+msgstr ""
+
+msgid "Application blocking"
+msgstr ""
+
+msgid "Application blocking (TCP RST fast reset + removal of unloaded NPU hardware flows)"
+msgstr ""
+
 msgid "Applied NPU MAC rate limit for %s (↑ %s / ↓ %s)."
+msgstr ""
+
+msgid "Applied NPU PLCR-4K hardware limit to \""
 msgstr ""
 
 msgid "Applied NPU hardware PLCR cap (↑ %s / ↓ %s)."
@@ -57,10 +922,61 @@ msgstr ""
 msgid "Applies /etc/sqm-npu/custom_oaf.cfg to kernel & dnsmasq immediately without resetting WAN shapers."
 msgstr ""
 
+msgid "Applies immediately"
+msgstr ""
+
+msgid "Applies only with GPON/XG-PON/XGS-PON/10G-EPON optical WAN (ignored for Ethernet/USB WAN); enables hardware 0x28340 stage-2 SP+WRR optical scheduling."
+msgstr ""
+
+msgid "Applies the Q0–Q7 queue weights of snapshot \""
+msgstr ""
+
 msgid "Apply Hardware Limit"
 msgstr ""
 
+msgid "Apply NPU Shaping Config"
+msgstr ""
+
+msgid "Apply Now"
+msgstr ""
+
+msgid "Apply Queue Weights"
+msgstr ""
+
+msgid "Apply Weights"
+msgstr ""
+
 msgid "Apply Weights Now"
+msgstr ""
+
+msgid "Apply failed:"
+msgstr ""
+
+msgid "Apply network-wide (all LAN clients share this app's hardware bucket)"
+msgstr ""
+
+msgid "Apply this snapshot's Q0–Q7 weights to the current device (confirms first)"
+msgstr ""
+
+msgid "Applying…"
+msgstr ""
+
+msgid "Archive Behavior History"
+msgstr ""
+
+msgid "Archive write failed:"
+msgstr ""
+
+msgid "Archives client behavior daily in sparse binary format (.zbh, ~2–5 KB/day) surviving reboots; by default flushes every 6 h (increment ≥64 KB), at 23:59 day rollover and on shutdown."
+msgstr ""
+
+msgid "Archives older than the retention period are cleaned automatically; you can also clean any date range manually in Client Behavior."
+msgstr ""
+
+msgid "Ask an administrator for write access before making changes."
+msgstr ""
+
+msgid "Ask an administrator to grant the luci-app-zte-sqm-write access group before making changes."
 msgstr ""
 
 msgid "Assign flow destination to Q6 Bulk"
@@ -69,13 +985,61 @@ msgstr ""
 msgid "Asymmetric download pure-ACK demotion ratio"
 msgstr ""
 
+msgid "At least one IPv4 address is required for the latency probes."
+msgstr ""
+
+msgid "At most 8 queue percentage values (Q0–Q7) are allowed."
+msgstr ""
+
+msgid "Auto Active (BT:%s)"
+msgstr ""
+
+msgid "Auto DWRR Full-Speed"
+msgstr ""
+
+msgid "Auto Idle Full-Speed (Busy:%s)"
+msgstr ""
+
+msgid "Auto refresh"
+msgstr ""
+
 msgid "Auto-Recycle TTL:"
+msgstr ""
+
+msgid "Auto-detect"
+msgstr ""
+
+msgid "Auto-detect active WAN"
+msgstr ""
+
+msgid "Auto-refresh every ~3 s; shows the last successful read time"
+msgstr ""
+
+msgid "Auto-refresh paused; use the button on the right to resume"
+msgstr ""
+
+msgid "Automatically reads device state about every 3 seconds when enabled"
+msgstr ""
+
+msgid "Automatically records NPU unavailable, missing external rule database, shaping buckets ≥80% and more, persisting ack state;"
+msgstr ""
+
+msgid "Autorate"
+msgstr ""
+
+msgid "Autorate [%s] RTT %.1fms (Δ+%.1fms · ↑%d%% ↓%d%%)"
 msgstr ""
 
 msgid "Autorate [%s] RTT %.1fms (Δ+%.1fms)"
 msgstr ""
 
+msgid "Autorate disabled or idle"
+msgstr ""
+
 msgid "Autorate ping reflectors"
+msgstr ""
+
+msgid "Available only while Autorate runs; lower is better, Δ is the delay delta from the baseline."
 msgstr ""
 
 msgid "BT / DHT / uTP"
@@ -93,6 +1057,33 @@ msgstr ""
 msgid "BT: SW Fallback"
 msgstr ""
 
+msgid "Back"
+msgstr ""
+
+msgid "Baidu"
+msgstr ""
+
+msgid "Baidu Baike"
+msgstr ""
+
+msgid "Baidu Live"
+msgstr ""
+
+msgid "Baidu Maps"
+msgstr ""
+
+msgid "Baidu Tieba"
+msgstr ""
+
+msgid "Baidu Video"
+msgstr ""
+
+msgid "Baidu Wenku"
+msgstr ""
+
+msgid "Baidu Zhidao"
+msgstr ""
+
 msgid "Balanced (peer fan-out ≥ 36, elephant ≥ 16 MiB, TTL 180s)"
 msgstr ""
 
@@ -102,10 +1093,91 @@ msgstr ""
 msgid "Balanced Equal"
 msgstr ""
 
+msgid "Balanced Pass-Through (keep rules, force even 8-queue 4096 B)"
+msgstr ""
+
 msgid "Balanced Tuple-Hash Active"
 msgstr ""
 
+msgid "Balanced pass-through"
+msgstr ""
+
+msgid "Balanced pass-through (4096 B)"
+msgstr ""
+
+msgid "Balanced pass-through · 8 queues 4096 B"
+msgstr ""
+
+msgid "Balanced pass-through: rules kept but not used for queue split"
+msgstr ""
+
+msgid "Bandwidth · queue weights · H-QoS · Autorate"
+msgstr ""
+
+msgid "Bank of China"
+msgstr ""
+
+msgid "Bank of Communications"
+msgstr ""
+
+msgid "Based on current filters"
+msgstr ""
+
+msgid "Basic Settings"
+msgstr ""
+
 msgid "Basic Shaping"
+msgstr ""
+
+msgid "Basis: cumulative queue bytes (reset by \"Reset Counters\") · bar length is normalized to the busiest queue for comparison · right column shows DWRR weight or 4096 B cap"
+msgstr ""
+
+msgid "Battle Through the Heavens"
+msgstr ""
+
+msgid "Battle of Balls"
+msgstr ""
+
+msgid "Battle of Golden Spatula"
+msgstr ""
+
+msgid "Behavior"
+msgstr ""
+
+msgid "Behavior history NAND flush interval"
+msgstr ""
+
+msgid "Behavior history retention (days)"
+msgstr ""
+
+msgid "Bidu Assistant"
+msgstr ""
+
+msgid "Bilibili"
+msgstr ""
+
+msgid "Binds matched app or category flows directly to the ZX279133 PLCR-4K dual hardware token buckets, rate-limiting in the ZCAM/DDR fast path with zero CPU cost and no impact on other traffic (0 = unlimited in that direction)."
+msgstr ""
+
+msgid "Bing"
+msgstr ""
+
+msgid "Block"
+msgstr ""
+
+msgid "Block all traffic from this device (all hours)"
+msgstr ""
+
+msgid "Block network on a fixed schedule"
+msgstr ""
+
+msgid "Block the device network on a weekly schedule"
+msgstr ""
+
+msgid "Blocked"
+msgstr ""
+
+msgid "Blocked encrypted DNS / proxy tunnel"
 msgstr ""
 
 msgid "Bulk Auto"
@@ -114,7 +1186,46 @@ msgstr ""
 msgid "Bulk Transfer / CDN"
 msgstr ""
 
+msgid "By Category"
+msgstr ""
+
+msgid "By Category · App"
+msgstr ""
+
+msgid "Bytes / PPS"
+msgstr ""
+
+msgid "Calculate 94% / 92% & Fill"
+msgstr ""
+
+msgid "Calculate 94% of plan downlink and 92% of plan uplink and fill the fields below"
+msgstr ""
+
+msgid "Call of Duty"
+msgstr ""
+
 msgid "Cancel"
+msgstr ""
+
+msgid "Cannot archive behavior history manually."
+msgstr ""
+
+msgid "Cannot capture: device state not read yet"
+msgstr ""
+
+msgid "Cannot clear hardware limit rules."
+msgstr ""
+
+msgid "Cannot read alert history: the read command failed, or this account lacks read permission."
+msgstr ""
+
+msgid "Cannot read the change history: the read command failed, or this account lacks read permission."
+msgstr ""
+
+msgid "Cap ↑"
+msgstr ""
+
+msgid "Cap ↓"
 msgstr ""
 
 msgid "Caps aggregate upload/download of %s by MAC address in NPU hardware and persists across reboots."
@@ -123,13 +1234,148 @@ msgstr ""
 msgid "Caps only this exact connection in ZX279133 ZCAM/DDR (METER_FLOW_BASE)."
 msgstr ""
 
+msgid "Capture Snapshot"
+msgstr ""
+
+msgid "Capture at least 1 snapshot to see metrics compared with the live state here."
+msgstr ""
+
+msgid "Capture at least one drill snapshot first."
+msgstr ""
+
+msgid "Captured"
+msgstr ""
+
+msgid "Captured snapshots ("
+msgstr ""
+
+msgid "Category"
+msgstr ""
+
+msgid "Category #"
+msgstr ""
+
+msgid "Category ID"
+msgstr ""
+
+msgid "Category Schedule/Quota Control"
+msgstr ""
+
+msgid "Category total"
+msgstr ""
+
+msgid "Changba"
+msgstr ""
+
+msgid "Change"
+msgstr ""
+
+msgid "Change column = latest − earliest; colors only indicate better/worse for RTT/state"
+msgstr ""
+
+msgid "Change column = live − snapshot; colors only indicate better/worse for RTT/state"
+msgstr ""
+
+msgid "Chengtong Cloud"
+msgstr ""
+
+msgid "China Construction Bank"
+msgstr ""
+
+msgid "China Merchants Bank"
+msgstr ""
+
+msgid "China Mobile"
+msgstr ""
+
+msgid "China Telecom"
+msgstr ""
+
+msgid "China Unicom"
+msgstr ""
+
+msgid "Choose the scope"
+msgstr ""
+
+msgid "Choose the time window, daily time/traffic quota, and block, rate-limit or VIP action."
+msgstr ""
+
+msgid "Clash Royale"
+msgstr ""
+
 msgid "Classifier"
+msgstr ""
+
+msgid "Clean Before Start Date"
+msgstr ""
+
+msgid "Clean Behavior History"
+msgstr ""
+
+msgid "Clean Selected Range"
+msgstr ""
+
+msgid "Clean by Date"
+msgstr ""
+
+msgid "Clean client behavior history manually by date"
+msgstr ""
+
+msgid "Clear"
+msgstr ""
+
+msgid "Clear All"
+msgstr ""
+
+msgid "Clear All App Limits"
 msgstr ""
 
 msgid "Clear All Caps"
 msgstr ""
 
+msgid "Clear All History"
+msgstr ""
+
+msgid "Clear Behavior Archive"
+msgstr ""
+
+msgid "Clear Client Records"
+msgstr ""
+
+msgid "Clear Client Stats"
+msgstr ""
+
+msgid "Clear Drill Snapshots"
+msgstr ""
+
+msgid "Clear Learn Cache"
+msgstr ""
+
+msgid "Clear OAF Cache"
+msgstr ""
+
+msgid "Clear Per-Flow Limits"
+msgstr ""
+
+msgid "Clear Schedule"
+msgstr ""
+
+msgid "Clear Today"
+msgstr ""
+
+msgid "Clear Today (this client)"
+msgstr ""
+
+msgid "Clear filters"
+msgstr ""
+
+msgid "Cleared OAF endpoint classification cache; new flows will match rules again."
+msgstr ""
+
 msgid "Cleared P2P penalty for %s."
+msgstr ""
+
+msgid "Cleared all L7 app and category hardware limits."
 msgstr ""
 
 msgid "Cleared all learned P2P states."
@@ -144,16 +1390,133 @@ msgstr ""
 msgid "Cleared learned ports for %s."
 msgstr ""
 
+msgid "Cleared today's behavior stats for all clients (history archive unaffected)."
+msgstr ""
+
+msgid "Cleared today's behavior stats for this client."
+msgstr ""
+
+msgid "Clears the upper 6 DSCP bits to CS0 in NPU 12-point 6-bit microcode at zero cost, preserving the lower 2 ECN (ECT/CE) bits losslessly."
+msgstr ""
+
+msgid "Clears the upper 6 DSCP bits to CS0 on downlink in NPU 12-point 6-bit microcode at zero cost, preventing dirty DSCP from disturbing Wi-Fi WMM while preserving L4S ECN CE marks."
+msgstr ""
+
+msgid "Click \"Refresh\" first and retry once state is loaded."
+msgstr ""
+
+msgid "Click to adjust or remove this device's app hardware limit"
+msgstr ""
+
+msgid "Click to sort by this column"
+msgstr ""
+
+msgid "Click to toggle ascending / descending"
+msgstr ""
+
+msgid "Click to view \""
+msgstr ""
+
+msgid "Client (hostname / IP / MAC)"
+msgstr ""
+
 msgid "Client / Endpoint"
+msgstr ""
+
+msgid "Client Behavior History"
+msgstr ""
+
+msgid "Client Devices"
+msgstr ""
+
+msgid "Client MAC address:"
 msgstr ""
 
 msgid "Client P2P swarm penalty TTL (seconds)"
 msgstr ""
 
+msgid "Client Quick Actions"
+msgstr ""
+
+msgid "Client label:"
+msgstr ""
+
+msgid "Client schedule & quota policies"
+msgstr ""
+
+msgid "Client scope:"
+msgstr ""
+
+msgid "Clients"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Close dialog and refresh audit records"
+msgstr ""
+
+msgid "Close guide and open App Rules to view rule databases and custom rules"
+msgstr ""
+
+msgid "Cloud sync"
+msgstr ""
+
+msgid "Command reported success but the rule did not take effect."
+msgstr ""
+
+msgid "Command succeeded, but the change is not yet reflected in device state"
+msgstr ""
+
+msgid "Common presets (uplink / downlink)"
+msgstr ""
+
+msgid "Common presets:"
+msgstr ""
+
+msgid "Compare"
+msgstr ""
+
 msgid "Compile /etc/sqm-npu/custom_oaf.cfg into kernel SNI/URI/port/dictionary tables and dnsmasq nftsets; matched flows immediately offload to ZCAM at 0% steady-state CPU."
 msgstr ""
 
+msgid "Configuration saved, but applying hardware shaping returned an error"
+msgstr ""
+
+msgid "Configuration saved, but applying hardware shaping returned an error:"
+msgstr ""
+
 msgid "Configuration was saved, but applying the SQM policy failed: %s"
+msgstr ""
+
+msgid "Configure app-level control and quota"
+msgstr ""
+
+msgid "Configured upload / download values in UCI (0 = unlimited); the second row is the live shaper rate."
+msgstr ""
+
+msgid "Confirm Config Rollback"
+msgstr ""
+
+msgid "Confirm Delete"
+msgstr ""
+
+msgid "Confirm Delete Control Policy"
+msgstr ""
+
+msgid "Confirm Remove"
+msgstr ""
+
+msgid "Confirm Remove External Rule Database (oaf.db)"
+msgstr ""
+
+msgid "Confirm Rollback"
+msgstr ""
+
+msgid "Confirm software queue"
+msgstr ""
+
+msgid "Congestion Delay Floor (ms)"
 msgstr ""
 
 msgid "Congestion latency delta floor (ms)"
@@ -162,7 +1525,13 @@ msgstr ""
 msgid "Connection (Source → Destination)"
 msgstr ""
 
+msgid "Connections"
+msgstr ""
+
 msgid "Conservative (peer fan-out ≥ 60, elephant ≥ 32 MiB, TTL 120s)"
+msgstr ""
+
+msgid "Constant Hardware Token Bucket (always cap shared Q7 BT / Q6 Bulk traffic proportionally)"
 msgstr ""
 
 msgid "Control / SSH"
@@ -171,13 +1540,73 @@ msgstr ""
 msgid "Control / VoIP / DNS"
 msgstr ""
 
+msgid "Control actions"
+msgstr ""
+
+msgid "Control policy deleted."
+msgstr ""
+
+msgid "Control/Calls"
+msgstr ""
+
+msgid "CoolApk"
+msgstr ""
+
+msgid "Core Shaping & Advanced Parameters"
+msgstr ""
+
+msgid "Crazyracing Kartrider"
+msgstr ""
+
+msgid "Create a policy for %s"
+msgstr ""
+
+msgid "Create your first policy in three steps to enforce schedule control, quotas and anti-evasion on a client's apps or categories."
+msgstr ""
+
+msgid "Cumulative Queue Traffic"
+msgstr ""
+
+msgid "Cumulative basis"
+msgstr ""
+
+msgid "Cumulative upload reading %s MB"
+msgstr ""
+
+msgid "Current"
+msgstr ""
+
+msgid "Current local slot:"
+msgstr ""
+
+msgid "Current range:"
+msgstr ""
+
+msgid "Currently showing device-wide global hit statistics,"
+msgstr ""
+
+msgid "Currently shown as an in-page notice only; enable system notifications for background alerts"
+msgstr ""
+
 msgid "Custom OAF Library"
 msgstr ""
 
 msgid "Custom OpenAppFilter (feature.cfg) Rules"
 msgstr ""
 
+msgid "Custom Scenario"
+msgstr ""
+
+msgid "Custom Text Rules (/etc/sqm-npu/custom_oaf.cfg)"
+msgstr ""
+
 msgid "Custom Traffic Classification Rules"
+msgstr ""
+
+msgid "Custom range"
+msgstr ""
+
+msgid "Custom weights"
 msgstr ""
 
 msgid "DSCP"
@@ -189,7 +1618,64 @@ msgstr ""
 msgid "DWRR Weight & Share"
 msgstr ""
 
+msgid "Daily"
+msgstr ""
+
+msgid "Daily Light Baseline"
+msgstr ""
+
+msgid "Daily quota exceeded"
+msgstr ""
+
+msgid "Daily quota hit"
+msgstr ""
+
+msgid "Daily time quota (minutes, 0 = effective on schedule entry):"
+msgstr ""
+
+msgid "Daily traffic quota (MB, 0 = effective on schedule entry):"
+msgstr ""
+
+msgid "Dangdang"
+msgstr ""
+
+msgid "Date cleanup failed:"
+msgstr ""
+
 msgid "Default"
+msgstr ""
+
+msgid "Deficit Weighted Round Robin shares transmission opportunities across 8 queues by weight; without a queue split, even 4096 B round-robin is used."
+msgstr ""
+
+msgid "Delay Probe Target"
+msgstr ""
+
+msgid "Delay Safe Ceiling (ms)"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Delete Drill Snapshot"
+msgstr ""
+
+msgid "Delete all saved snapshots"
+msgstr ""
+
+msgid "Delete scheduled control policy \""
+msgstr ""
+
+msgid "Delete snapshot"
+msgstr ""
+
+msgid "Delete snapshot \""
+msgstr ""
+
+msgid "Deleted 1 drill snapshot"
+msgstr ""
+
+msgid "Describe the actual drill"
 msgstr ""
 
 msgid "Dest IP / Set"
@@ -198,19 +1684,139 @@ msgstr ""
 msgid "Dest Port(s)"
 msgstr ""
 
+msgid "Details: mac-snap clients[].apps[] merged across clients per app; flows = hits, active time = sum of per-client active time, traffic = sum of bytes, sorted by traffic descending."
+msgstr ""
+
+msgid "Detected:"
+msgstr ""
+
 msgid "Device"
+msgstr ""
+
+msgid "Device Alerts"
+msgstr ""
+
+msgid "Device Hardware Limits"
+msgstr ""
+
+msgid "Device Limit"
+msgstr ""
+
+msgid "Device blocked"
+msgstr ""
+
+msgid "Device blocked at all times; effective immediately"
+msgstr ""
+
+msgid "Device limit applied:"
+msgstr ""
+
+msgid "Device limit removed for this client"
+msgstr ""
+
+msgid "Device rate limit active"
+msgstr ""
+
+msgid "Device state will be read back when done."
+msgstr ""
+
+msgid "Device-side global hits are merged per app (multiple rule hits for the same app are summed)."
+msgstr ""
+
+msgid "Dewu"
+msgstr ""
+
+msgid "Dianping"
+msgstr ""
+
+msgid "DingTalk"
+msgstr ""
+
+msgid "Disable Downlink Shared Shaping (rely on hardware Q0–Q7 DWRR weights only)"
 msgstr ""
 
 msgid "Disabled"
 msgstr ""
 
+msgid "Disabled (hardware line rate)"
+msgstr ""
+
+msgid "Disabled · 8-queue even pass-through (4096 B)"
+msgstr ""
+
 msgid "Discard"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Douban FM"
+msgstr ""
+
+msgid "Douyin"
+msgstr ""
+
+msgid "Douyin Store"
+msgstr ""
+
+msgid "Douyu"
+msgstr ""
+
+msgid "Downlink (kbit/s)"
+msgstr ""
+
+msgid "Downlink BT Mode"
+msgstr ""
+
+msgid "Downlink DSCP Wash"
+msgstr ""
+
+msgid "Downlink Limit"
+msgstr ""
+
+msgid "Downlink Limit (kbit/s)"
+msgstr ""
+
+msgid "Downlink Shaping Pipe"
+msgstr ""
+
+msgid "Downlink cap (kbit/s, 0 = unlimited):"
+msgstr ""
+
+msgid "Downlink is below 1 Mbps; please confirm the value."
+msgstr ""
+
+msgid "Downlink limit (kbit/s):"
+msgstr ""
+
+msgid "Downlink limit (kbit/s, ≥64):"
+msgstr ""
+
+msgid "Downlink shaping: BT soft queue (CPU, not hardware)"
+msgstr ""
+
+msgid "Downlink shaping: DWRR only"
+msgstr ""
+
+msgid "Downlink shaping: constant PLCR"
+msgstr ""
+
+msgid "Downlink traffic above this committed rate (CIR) enters Yellow and triggers hardware zero-loss ECN CE marking; tail drop occurs only above 100% PIR (Red)."
+msgstr ""
+
+msgid "Downlink unlimited"
 msgstr ""
 
 msgid "Download Cap:"
 msgstr ""
 
 msgid "Download limit (kbit/s)"
+msgstr ""
+
+msgid "Downstream BT suppression is set to the software queue: downstream BT traffic leaves the NPU and is shaped by the CPU. Keep this non-hardware setting?"
 msgstr ""
 
 msgid "Downstream BT suppression mode"
@@ -222,25 +1828,88 @@ msgstr ""
 msgid "Downstream Q7 BT shared cap (%)"
 msgstr ""
 
+msgid "Dragon Raja"
+msgstr ""
+
+msgid "Drill #"
+msgstr ""
+
+msgid "Drill Capture & Replay"
+msgstr ""
+
+msgid "Drill Metrics"
+msgstr ""
+
+msgid "Drill Scenario"
+msgstr ""
+
+msgid "Drill snapshot captured:"
+msgstr ""
+
+msgid "Duoshan"
+msgstr ""
+
 msgid "Dynamically adjust NPU hardware port shapers based on RTT latency delta under load; hibernates for 5s when link utilization is below 25%."
+msgstr ""
+
+msgid "Dynamically scales UL/DL hardware shapers from NPU USCH/SSCH RED queue depth and ICMP delay deltas; sleeps at zero cost after 5 s idle."
+msgstr ""
+
+msgid "ECN CIR Threshold (%)"
+msgstr ""
+
+msgid "Each queue cap percentage must be an integer between 0 and 100."
 msgstr ""
 
 msgid "Each queue weight must be between 1 and 262143"
 msgstr ""
 
+msgid "Edit"
+msgstr ""
+
+msgid "Edit Policy Limit"
+msgstr ""
+
+msgid "Edit schedule & quota policy"
+msgstr ""
+
 msgid "Enable"
+msgstr ""
+
+msgid "Enable Custom Rules"
+msgstr ""
+
+msgid "Enable Custom Text Rules (/etc/sqm-npu/custom_oaf.cfg)"
+msgstr ""
+
+msgid "Enable External Compiled Rule Database (/etc/sqm-npu/oaf.db)"
+msgstr ""
+
+msgid "Enable External oaf.db"
+msgstr ""
+
+msgid "Enable Hardware Zero-Loss L4S ECN CE Marking"
 msgstr ""
 
 msgid "Enable Load-Aware NPU Autorate"
 msgstr ""
 
+msgid "Enable NPU hardware shaping below"
+msgstr ""
+
 msgid "Enable OAF TLS SNI & L7 dictionary signatures"
+msgstr ""
+
+msgid "Enable PON Stage-2 T-CONT SECSCH Scheduler"
 msgstr ""
 
 msgid "Enable Q0 Strict Priority (SP) scheduler"
 msgstr ""
 
 msgid "Enable SQM"
+msgstr ""
+
+msgid "Enable Scheduled Block"
 msgstr ""
 
 msgid "Enable custom OAF signature file"
@@ -252,13 +1921,106 @@ msgstr ""
 msgid "Enable hardware Strict Priority on Q0 (protected by Q0 safety cap %)"
 msgstr ""
 
+msgid "Enable low-wear daily behavior history"
+msgstr ""
+
+msgid "Enable/disable this policy"
+msgstr ""
+
+msgid "Enabled but no OAF rules loaded; queues stay even at 4096 B"
+msgstr ""
+
+msgid "Enabled setting saved, not yet applied to NPU hardware"
+msgstr ""
+
+msgid "End Time"
+msgstr ""
+
+msgid "End date:"
+msgstr ""
+
 msgid "Engine & OAF Rules"
+msgstr ""
+
+msgid "Enter a non-negative integer (kbit/s, 0 = unlimited)."
+msgstr ""
+
+msgid "Enter a valid client MAC or LAN IP address."
+msgstr ""
+
+msgid "Enter a valid date range (start must not be after end)."
+msgstr ""
+
+msgid "Enter a valid start date to delete archives strictly older than that date."
+msgstr ""
+
+msgid "Enter a valid unicast client MAC address (e.g. aa:bb:cc:dd:ee:ff)."
+msgstr ""
+
+msgid "Enter at least one plan bandwidth (Mbps, > 0) before calculating."
+msgstr ""
+
+msgid "Enter valid start and end times."
+msgstr ""
+
+msgid "Enter your ISP plan bandwidth (Mbps) and click \"Calculate 94% / 92%\" to fill recommended limits, or enter limits directly (kbit/s)."
+msgstr ""
+
+msgid "Enter your ISP plan bandwidth, pick a priority mode and enable. Current rule database:"
 msgstr ""
 
 msgid "Esports Low-Latency"
 msgstr ""
 
+msgid "Evasion"
+msgstr ""
+
+msgid "Evasion blocked (DoH/proxy)"
+msgstr ""
+
+msgid "Even 4096 B"
+msgstr ""
+
+msgid "Even 8 Queues"
+msgstr ""
+
+msgid "Even 8-queue DWRR · waiting for OAF rules"
+msgstr ""
+
+msgid "Even queues"
+msgstr ""
+
+msgid "Event"
+msgstr ""
+
+msgid "Event type breakdown"
+msgstr ""
+
+msgid "Events"
+msgstr ""
+
+msgid "Events in the last 24 hours"
+msgstr ""
+
+msgid "Every 1 hour (write only if increment ≥64 KB)"
+msgstr ""
+
+msgid "Every 12 hours (write only if increment ≥64 KB)"
+msgstr ""
+
+msgid "Every 24 hours"
+msgstr ""
+
+msgid "Every 3 hours (write only if increment ≥64 KB)"
+msgstr ""
+
+msgid "Every 6 hours (recommended, ~0.15 erase-cycles/year)"
+msgstr ""
+
 msgid "Exempt (Bypass Learning)"
+msgstr ""
+
+msgid "Existing archive on flash:"
 msgstr ""
 
 msgid "Expecting 8 space-separated weights between 1 and 262143"
@@ -270,13 +2032,85 @@ msgstr ""
 msgid "Expecting port, range (1000-2000), list (80,443), or !=80,443"
 msgstr ""
 
+msgid "Export Backup .cfg"
+msgstr ""
+
+msgid "Export CSV"
+msgstr ""
+
+msgid "Export JSON"
+msgstr ""
+
+msgid "Export all snapshots as JSON for archiving or importing elsewhere"
+msgstr ""
+
+msgid "Export failed"
+msgstr ""
+
+msgid "Export failed:"
+msgstr ""
+
+msgid "External Compiled Rule Database (oaf.db)"
+msgstr ""
+
+msgid "External ZOAF rule database (not built in); you can also write custom_oaf.cfg in App Rules."
+msgstr ""
+
+msgid "External oaf.db removed; queue split state recalculated."
+msgstr ""
+
+msgid "External oaf.db · custom .cfg"
+msgstr ""
+
+msgid "External rule database oaf.db is not installed; app identification falls back to port/protocol classification"
+msgstr ""
+
+msgid "Failed"
+msgstr ""
+
 msgid "Failed to create rule: %s"
+msgstr ""
+
+msgid "Failed to delete control policy:"
+msgstr ""
+
+msgid "Failed to read status: the service returned no valid data"
+msgstr ""
+
+msgid "Failed to remove oaf.db:"
+msgstr ""
+
+msgid "Failed to save and apply SQM configuration."
+msgstr ""
+
+msgid "Failed to save control policy:"
+msgstr ""
+
+msgid "Failed to save or apply configuration"
+msgstr ""
+
+msgid "Failed to save or apply configuration:"
+msgstr ""
+
+msgid "Failed to save or hot-reload rules:"
 msgstr ""
 
 msgid "Failed to save or reload custom OAF rules: %s"
 msgstr ""
 
+msgid "Failed to save policy"
+msgstr ""
+
+msgid "Failed to save policy:"
+msgstr ""
+
+msgid "Failed to update policy toggle:"
+msgstr ""
+
 msgid "Failed to update queue weights: %s"
+msgstr ""
+
+msgid "Failed to upload oaf.db:"
 msgstr ""
 
 msgid "Family"
@@ -285,13 +2119,52 @@ msgstr ""
 msgid "Fan-out: %d / BT hits: %d"
 msgstr ""
 
+msgid "Fantasy Westward Journey"
+msgstr ""
+
+msgid "Fast downloads"
+msgstr ""
+
+msgid "Feishu"
+msgstr ""
+
+msgid "File exists ("
+msgstr ""
+
+msgid "File is empty or unsupported."
+msgstr ""
+
+msgid "File name:"
+msgstr ""
+
+msgid "Filter live connections"
+msgstr ""
+
+msgid "Filter: protocol, IP, port, queue or cap"
+msgstr ""
+
 msgid "Filter: udp 192.168 q1 zcam cap ..."
+msgstr ""
+
+msgid "First-Time Setup Guide"
 msgstr ""
 
 msgid "Flow"
 msgstr ""
 
+msgid "Flow Caps:%d · Buckets:%d/%d"
+msgstr ""
+
 msgid "Flow Caps:%d · Host Caps:%d"
+msgstr ""
+
+msgid "Flow hardware limit removed."
+msgstr ""
+
+msgid "Flows"
+msgstr ""
+
+msgid "Flush Now"
 msgstr ""
 
 msgid "Force BT Scavenger + Cap"
@@ -300,13 +2173,49 @@ msgstr ""
 msgid "Force flow into Q7 BT Scavenger"
 msgstr ""
 
+msgid "Forced even"
+msgstr ""
+
+msgid "Fri"
+msgstr ""
+
+msgid "Full Policies & Quotas"
+msgstr ""
+
+msgid "Full speed when idle"
+msgstr ""
+
 msgid "Game Console"
+msgstr ""
+
+msgid "Gaming"
 msgstr ""
 
 msgid "Gaming / Real-time UDP"
 msgstr ""
 
+msgid "Gaming Low Latency"
+msgstr ""
+
+msgid "Gaming Ultra-Low Latency"
+msgstr ""
+
+msgid "Gaming/Meetings"
+msgstr ""
+
+msgid "Genshin Impact"
+msgstr ""
+
+msgid "Glossary & Definitions (DWRR / L4S / H-QoS / CIR / PIR / PLCR / OAF)"
+msgstr ""
+
+msgid "Gome"
+msgstr ""
+
 msgid "Group"
+msgstr ""
+
+msgid "Guaranteed CIR cannot exceed Peak PIR."
 msgstr ""
 
 msgid "HW DSCP Wash: %s%s"
@@ -315,10 +2224,28 @@ msgstr ""
 msgid "HW Offload"
 msgstr ""
 
+msgid "HW limit ↑"
+msgstr ""
+
+msgid "Haokan Video"
+msgstr ""
+
+msgid "Happy Match"
+msgstr ""
+
+msgid "Hardware Bucket Quota"
+msgstr ""
+
 msgid "Hardware Egress DSCP Wash (WAN Upload → CS0)"
 msgstr ""
 
+msgid "Hardware Flow Buckets"
+msgstr ""
+
 msgid "Hardware Ingress DSCP Wash (WAN Download → CS0)"
+msgstr ""
+
+msgid "Hardware Limit Rules"
 msgstr ""
 
 msgid "Hardware PLCR Caps & DSCP Wash"
@@ -327,7 +2254,49 @@ msgstr ""
 msgid "Hardware Policer Scope"
 msgstr ""
 
+msgid "Hardware Queue (%s SSCH)"
+msgstr ""
+
+msgid "Hardware Queue (WAN USCH/SSCH)"
+msgstr ""
+
+msgid "Hardware Queue (pon USCH T-CONT 1..15)"
+msgstr ""
+
 msgid "Hardware Shapers & Autorate"
+msgstr ""
+
+msgid "Hardware Token Buckets & Client Control"
+msgstr ""
+
+msgid "Hardware bucket capacity"
+msgstr ""
+
+msgid "Hardware offload"
+msgstr ""
+
+msgid "Hardware shaping bucket cap is about 1024; ≥80% triggers a status alert and is logged; clear stale temporary limits or plan for expansion."
+msgstr ""
+
+msgid "Hardware shaping bucket cap is about 2028; keep usage below 80%."
+msgstr ""
+
+msgid "Hardware shaping buckets at %s/%s (≥80%); clear temporary limits or plan for expansion"
+msgstr ""
+
+msgid "Hearthstone"
+msgstr ""
+
+msgid "Heavy Load Congestion"
+msgstr ""
+
+msgid "Heavy throttling Q7+Q6"
+msgstr ""
+
+msgid "Hide this hint for now (shown again after refresh)"
+msgstr ""
+
+msgid "Hierarchical QoS: CIR is the committed rate, PIR the peak cap; PLCR 4K/4095 are hardware token buckets."
 msgstr ""
 
 msgid "High (peer fan-out ≥ 20, elephant ≥ 8 MiB, TTL 300s)"
@@ -336,25 +2305,211 @@ msgstr ""
 msgid "High-Port Peer Fan-out"
 msgstr ""
 
+msgid "High-upload PCDN"
+msgstr ""
+
+msgid "High-upload PCDN alert"
+msgstr ""
+
+msgid "History Flush Interval (min)"
+msgstr ""
+
+msgid "History Retention (days)"
+msgstr ""
+
 msgid "Hits: %d"
+msgstr ""
+
+msgid "Honkai Impact 3rd"
+msgstr ""
+
+msgid "Honor of Kings"
+msgstr ""
+
+msgid "Host limits + app limits (PLCR-4K); per-flow limits counted separately."
 msgstr ""
 
 msgid "Hosts or subnets listed here bypass slow-path observation delay, P2P fan-out tracking, and automatic demotion."
 msgstr ""
 
+msgid "Huajun Software Park"
+msgstr ""
+
+msgid "Huawei AppGallery"
+msgstr ""
+
+msgid "Huawei Cloud"
+msgstr ""
+
+msgid "Huoshan Video"
+msgstr ""
+
+msgid "Huya Live"
+msgstr ""
+
+msgid "ICBC"
+msgstr ""
+
+msgid "IKEA"
+msgstr ""
+
+msgid "Identified traffic"
+msgstr ""
+
+msgid "Identity V"
+msgstr ""
+
+msgid "Idle"
+msgstr ""
+
+msgid "If an external ZOAF v2/v3 rule database (/etc/sqm-npu/oaf.db) is uploaded, it loads automatically when enabled (v3 can include an app icon pack)."
+msgstr ""
+
 msgid "Ignore all incoming DSCP markings"
+msgstr ""
+
+msgid "Import .cfg (Append)"
+msgstr ""
+
+msgid "Import .cfg (Replace)"
+msgstr ""
+
+msgid "Import JSON"
+msgstr ""
+
+msgid "Import failed: cannot read file"
+msgstr ""
+
+msgid "Import failed: missing snapshots array"
+msgstr ""
+
+msgid "Import failed: not a valid JSON file"
+msgstr ""
+
+msgid "Imported Snapshots"
+msgstr ""
+
+msgid "Inactive"
 msgstr ""
 
 msgid "Inspect the first payload packet (up to 256B) for TLS ClientHello SNI, HTTP Host, and game/PCDN byte signatures from /etc/sqm-npu/signatures.conf before ZCAM offload."
 msgstr ""
 
+msgid "Install External Rule DB"
+msgstr ""
+
 msgid "Interactive / SSH / RPC"
+msgstr ""
+
+msgid "Invalid limit: enter an integer 0–2500000 (kbit/s), or enter plan bandwidth and auto-calculate."
+msgstr ""
+
+msgid "JD.com"
+msgstr ""
+
+msgid "KK Live"
+msgstr ""
+
+msgid "Keep software queue"
+msgstr ""
+
+msgid "Kernel ring buffer of the latest 64 L7 app blocks, limit attachments, quota hits, DoH/proxy evasions and abnormal PCDN uploads."
+msgstr ""
+
+msgid "Knives Out"
+msgstr ""
+
+msgid "Korean Drama TV"
+msgstr ""
+
+msgid "Kuaishou"
+msgstr ""
+
+msgid "Kugou Music"
+msgstr ""
+
+msgid "Kuwo Music"
+msgstr ""
+
+msgid "L4S & Color-Aware H-QoS"
+msgstr ""
+
+msgid "L4S ECN Marking"
+msgstr ""
+
+msgid "L4S ECN Marking Threshold CIR (% of Download PIR)"
+msgstr ""
+
+msgid "L7 app / category rate-limit buckets"
+msgstr ""
+
+msgid "L7 app HW limit"
+msgstr ""
+
+msgid "L7 app audit & anti-evasion log"
+msgstr ""
+
+msgid "L7 app bucket #"
+msgstr ""
+
+msgid "L7 application blocking"
+msgstr ""
+
+msgid "L7 events (24 h)"
+msgstr ""
+
+msgid "L7 hardware bucket utilization"
+msgstr ""
+
+msgid "L7 hardware buckets"
+msgstr ""
+
+msgid "LAN DSCP Trust Policy"
 msgstr ""
 
 msgid "LAN DSCP trust policy"
 msgstr ""
 
 msgid "LAN Endpoint: %s:%d"
+msgstr ""
+
+msgid "Lanzou Cloud"
+msgstr ""
+
+msgid "Large File Download"
+msgstr ""
+
+msgid "Last 24 hours"
+msgstr ""
+
+msgid "Last 30 days"
+msgstr ""
+
+msgid "Last 7 days"
+msgstr ""
+
+msgid "Last hour"
+msgstr ""
+
+msgid "Last status read failed:"
+msgstr ""
+
+msgid "Latency probe \"%s\" is not a valid IPv4 address."
+msgstr ""
+
+msgid "Later"
+msgstr ""
+
+msgid "Latest snapshot − earliest snapshot"
+msgstr ""
+
+msgid "Lazy Audio"
+msgstr ""
+
+msgid "League of Legends"
+msgstr ""
+
+msgid "League of Legends Mobile"
 msgstr ""
 
 msgid "Learned BT Port"
@@ -369,10 +2524,49 @@ msgstr ""
 msgid "Learning Whitelist"
 msgstr ""
 
+msgid "Leave blank for automatic WAN detection, or select a physical WAN port, PON VLAN subinterface (e.g. pon.77), or PPPoE device. On optical PON WAN, USCH shapes and schedules business T-CONTs 1..15 while keeping T-CONT 0 (OMCI) unrestricted."
+msgstr ""
+
+msgid "Leave empty to auto-detect the active WAN (supports USB NIC / phone tether usb0, eth1, PON pon.<VLAN>, pppoe-wan or @wan alias; USB WAN shapes through NPU 1 Gbps hardware loopback, optical WAN protects GPON T-CONT 0 OMCI and syncs EPON LLID 0)."
+msgstr ""
+
+msgid "Legacy LAN-port SSCH Shaper (compatibility fallback)"
+msgstr ""
+
+msgid "Light throttling Q7"
+msgstr ""
+
 msgid "Limit"
 msgstr ""
 
 msgid "Limit & Quick Pin"
+msgstr ""
+
+msgid "Limit Whole Category"
+msgstr ""
+
+msgid "Limit by 12 categories"
+msgstr ""
+
+msgid "Limit must be an integer 0–2500000 (kbit/s); 0 = unlimited."
+msgstr ""
+
+msgid "Limit target (app or category):"
+msgstr ""
+
+msgid "Limit too large (max 10000000 kbit/s)."
+msgstr ""
+
+msgid "Limited"
+msgstr ""
+
+msgid "Limited ↓"
+msgstr ""
+
+msgid "Live"
+msgstr ""
+
+msgid "Live & Media First"
 msgstr ""
 
 msgid "Live Hardware Connections"
@@ -381,22 +2575,124 @@ msgstr ""
 msgid "Live NPU & Conntrack Connections"
 msgstr ""
 
+msgid "Live OAF Rule Hit Ranking (category · app name)"
+msgstr ""
+
 msgid "Live Rate / Cap"
+msgstr ""
+
+msgid "Live Weight Tuning"
+msgstr ""
+
+msgid "Live connections & hardware flows"
+msgstr ""
+
+msgid "Live rate"
+msgstr ""
+
+msgid "Live streaming"
+msgstr ""
+
+msgid "Live − snapshot"
+msgstr ""
+
+msgid "Live/Web"
+msgstr ""
+
+msgid "Loaded rules from file \""
+msgstr ""
+
+msgid "Loads custom rules from App Rules (app IDs 1–49999)."
+msgstr ""
+
+msgid "Low-latency, low-loss queuing; in the PLCR Yellow range, ECN-capable packets get hardware CE marking to reduce queueing delay and retransmits."
+msgstr ""
+
+msgid "MAC bucket #"
 msgstr ""
 
 msgid "Mainline DHT"
 msgstr ""
 
+msgid "Managed"
+msgstr ""
+
+msgid "Mango TV"
+msgstr ""
+
+msgid "Manual refresh"
+msgstr ""
+
+msgid "Master Lu"
+msgstr ""
+
+msgid "Match (MAC / 5-tuple)"
+msgstr ""
+
 msgid "Matched Rule & Application Signature Hits"
+msgstr ""
+
+msgid "Max Rate Ratio (%)"
 msgstr ""
 
 msgid "Maximum shaper bound (% of base rate)"
 msgstr ""
 
+msgid "Maximum shaper bound (%)"
+msgstr ""
+
+msgid "Meizu App Store"
+msgstr ""
+
+msgid "Merge snapshots from JSON (same ID overwritten)"
+msgstr ""
+
 msgid "Metrics"
 msgstr ""
 
+msgid "Migu Video"
+msgstr ""
+
+msgid "Min Rate Ratio (%)"
+msgstr ""
+
+msgid "Minecraft"
+msgstr ""
+
+msgid "Mini World"
+msgstr ""
+
 msgid "Minimum shaper bound (% of base rate)"
+msgstr ""
+
+msgid "Minimum shaper bound (%)"
+msgstr ""
+
+msgid "Mobile Cloud"
+msgstr ""
+
+msgid "Mode Change"
+msgstr ""
+
+msgid "Mogu Street"
+msgstr ""
+
+msgid "Momo"
+msgstr ""
+
+msgid "Mon"
+msgstr ""
+
+msgid "Multi-Queue Strict Priority Bitmap (strict_mask)"
+msgstr ""
+
+msgid "Multi-Run Comparison"
+msgstr ""
+
+msgid "Multi-queue"
+msgstr ""
+
+msgid "Multi-run compare · scenario replay · import/export"
 msgstr ""
 
 msgid "NPU Hardware Queue & Smart DPI Telemetry"
@@ -405,16 +2701,235 @@ msgstr ""
 msgid "NPU Hardware Rate Limit (Zero CPU Steady-State)"
 msgstr ""
 
+msgid "NPU L7 App / Category Hardware Limit (PLCR-4K)"
+msgstr ""
+
+msgid "NPU PLCR token-bucket limit applied."
+msgstr ""
+
+msgid "NPU QoS control is unavailable"
+msgstr ""
+
+msgid "NPU QoS control unavailable; SQM configuration will not take effect"
+msgstr ""
+
+msgid "NPU Unavailable"
+msgstr ""
+
+msgid "NPU hardware limit (bind selected app/category or whole device to a PLCR-4K token bucket)"
+msgstr ""
+
+msgid "NPU hardware shaping configuration saved and applied"
+msgstr ""
+
+msgid "NPU hardware shaping configuration saved and applied."
+msgstr ""
+
+msgid "NPU hardware token bucket · UL/DL limit"
+msgstr ""
+
+msgid "NPU shaping active · "
+msgstr ""
+
 msgid "NPU-first line-rate traffic shaping, custom OpenAppFilter (OAF) signature engine, Q0–Q7 hot weight tuning, and per-flow/group/MAC hardware rate limiting for SR1010."
+msgstr ""
+
+msgid "NPU-first line-rate traffic shaping, custom OpenAppFilter (OAF) signature engine, Q0–Q7 hot weight tuning, and per-flow/group/MAC hardware rate limiting for ZX279133."
 msgstr ""
 
 msgid "Name"
 msgstr ""
 
+msgid "Near link capacity; observe queueing, loss and Autorate"
+msgstr ""
+
+msgid "NetEase"
+msgstr ""
+
+msgid "NetEase CC"
+msgstr ""
+
+msgid "NetEase Cloud Music"
+msgstr ""
+
+msgid "NetEase Dash"
+msgstr ""
+
+msgid "NetEase News Video"
+msgstr ""
+
+msgid "Network"
+msgstr ""
+
+msgid "Network apps"
+msgstr ""
+
+msgid "New connections through the device will appear here; click Refresh Now above to read manually."
+msgstr ""
+
+msgid "New schedule & quota policy"
+msgstr ""
+
+msgid "No IP"
+msgstr ""
+
+msgid "No L7 application rate limits configured"
+msgstr ""
+
+msgid "No L7 audit events yet"
+msgstr ""
+
+msgid "No OAF rules loaded or shaping inactive (zero-built-in mode: all traffic is hashed by 5-tuple across Q0–Q7)."
+msgstr ""
+
+msgid "No OAF rules loaded: even 8-queue pass-through, only aggregate/host limits apply"
+msgstr ""
+
+msgid "No UL/DL limit set"
+msgstr ""
+
 msgid "No active BitTorrent / P2P endpoints currently flagged."
 msgstr ""
 
+msgid "No active connections"
+msgstr ""
+
 msgid "No active connections match the current filter."
+msgstr ""
+
+msgid "No alert records."
+msgstr ""
+
+msgid "No app hits yet. Traffic matching OAF rules will appear here live."
+msgstr ""
+
+msgid "No audit events match the current filters"
+msgstr ""
+
+msgid "No audit events to export under the current filters."
+msgstr ""
+
+msgid "No change records"
+msgstr ""
+
+msgid "No classified app traffic in this range. Gaming, video, social or download traffic will populate categories and time profiles automatically."
+msgstr ""
+
+msgid "No client control policies yet"
+msgstr ""
+
+msgid "No configuration differences"
+msgstr ""
+
+msgid "No connections match the filters"
+msgstr ""
+
+msgid "No cumulative traffic"
+msgstr ""
+
+msgid "No days selected"
+msgstr ""
+
+msgid "No drill snapshots yet."
+msgstr ""
+
+msgid "No events"
+msgstr ""
+
+msgid "No events in the last 24 hours"
+msgstr ""
+
+msgid "No external rule database at /etc/sqm-npu/oaf.db; click \"Upload oaf.db\" to import a ZOAF v2/v3 package (v3 can include an icon pack), or write custom_oaf.cfg below."
+msgstr ""
+
+msgid "No history archive files on flash; selecting a range that includes today clears today's live memory stats."
+msgstr ""
+
+msgid "No identified app traffic in the current range under \""
+msgstr ""
+
+msgid "No live rate"
+msgstr ""
+
+msgid "No new unsaved traffic or history archive disabled; write skipped to protect flash."
+msgstr ""
+
+msgid "No per-client details available for this app (mac-snap returned no client app stats); refresh and try again later."
+msgstr ""
+
+msgid "No queue data"
+msgstr ""
+
+msgid "No records"
+msgstr ""
+
+msgid "No restore needed."
+msgstr ""
+
+msgid "No rules available: Q0–Q7 stay even, only aggregate shaping and host/app limits apply. To respect software copyright, this plugin ships no rule database or rule content;"
+msgstr ""
+
+msgid "No slot traffic data yet"
+msgstr ""
+
+msgid "No snapshots imported"
+msgstr ""
+
+msgid "No snapshots to clear"
+msgstr ""
+
+msgid "No snapshots to export"
+msgstr ""
+
+msgid "No specific app records yet. Select one of the 12 categories above, or import from the Client Behavior category dialog once traffic appears."
+msgstr ""
+
+msgid "No traffic yet"
+msgstr ""
+
+msgid "Normal web/office traffic as a reference baseline"
+msgstr ""
+
+msgid "Not active: SQM is off"
+msgstr ""
+
+msgid "Not applied: choose a hardware downstream BT mode first."
+msgstr ""
+
+msgid "Not applied: select a hardware downlink BT mode first"
+msgstr ""
+
+msgid "Not installed"
+msgstr ""
+
+msgid "Not rollback-able"
+msgstr ""
+
+msgid "Not running"
+msgstr ""
+
+msgid "Not selected"
+msgstr ""
+
+msgid "Not set"
+msgstr ""
+
+msgid "Not yet flushed"
+msgstr ""
+
+msgid "Note (optional)"
+msgstr ""
+
+msgid "Note: only daily archive files for the selected start/end dates (inclusive) are deleted; if the range covers today, today's memory stats are cleared too. History outside the range is unaffected."
+msgstr ""
+
+msgid "Notify when the device comes back online"
+msgstr ""
+
+msgid "Now"
+msgstr ""
+
+msgid "Nutstore"
 msgstr ""
 
 msgid "OAF & Anti-BT Learning"
@@ -426,7 +2941,25 @@ msgstr ""
 msgid "OAF L7 Dict"
 msgstr ""
 
+msgid "OAF Rules & Database"
+msgstr ""
+
 msgid "OAF SNI / Signature"
+msgstr ""
+
+msgid "OAF queue split active"
+msgstr ""
+
+msgid "OAF queue split active · "
+msgstr ""
+
+msgid "OAF rules active; Q0–Q7 scheduled by weight"
+msgstr ""
+
+msgid "OAF-rule driven only (zero built-in heuristics): acts only when queue split is active on OAF-matched @bt/Q7 and @bulk/Q6 downlink traffic; hardware rate-limit mode requires \"Downlink limit > 0\" above."
+msgstr ""
+
+msgid "OPPO App Store"
 msgstr ""
 
 msgid "Observed"
@@ -438,10 +2971,124 @@ msgstr ""
 msgid "Off"
 msgstr ""
 
+msgid "Off (default: OAF rules only)"
+msgstr ""
+
+msgid "Off (pure WAN+LAN hardware DWRR only)"
+msgstr ""
+
 msgid "Off (upstream Q7 demotion only)"
 msgstr ""
 
+msgid "Off by default for strict zero-built-in rules; when on, LAN client DSCP is consulted only when the split is active and no OAF rule matched (EF/CS6→Q0, CS5/AF4→Q1, CS4/AF3→Q2, AF1→Q6, CS1/LE→Q7)."
+msgstr ""
+
+msgid "Office & collaboration"
+msgstr ""
+
+msgid "Offline / standby"
+msgstr ""
+
+msgid "Offload"
+msgstr ""
+
+msgid "One-Click Block"
+msgstr ""
+
+msgid "One-click block enabled: all traffic from this device is blocked immediately"
+msgstr ""
+
+msgid "One-click block removed; device connectivity restored"
+msgstr ""
+
+msgid "Online"
+msgstr ""
+
+msgid "Online / active"
+msgstr ""
+
+msgid "Online Alert"
+msgstr ""
+
+msgid "Online alert"
+msgstr ""
+
+msgid "Online alert disabled"
+msgstr ""
+
+msgid "Online alert enabled"
+msgstr ""
+
+msgid "Online alert enabled:"
+msgstr ""
+
+msgid "Online unmanaged clients"
+msgstr ""
+
+msgid "Only at 23:59 rollover and shutdown (lowest flash wear)"
+msgstr ""
+
+msgid "Only at day rollover / shutdown"
+msgstr ""
+
+msgid "Only saved snapshots are removed; the device configuration is unchanged."
+msgstr ""
+
+msgid "Only selected clients:"
+msgstr ""
+
+msgid "Onmyoji"
+msgstr ""
+
+msgid "Open App Rules"
+msgstr ""
+
+msgid "Open App Rules to view rule database status and help"
+msgstr ""
+
+msgid "Open Client Behavior and click any category or app to create a PLCR hardware bucket for that app or category."
+msgstr ""
+
+msgid "Open Setup Guide"
+msgstr ""
+
+msgid "Open client behavior"
+msgstr ""
+
+msgid "Open device quick actions"
+msgstr ""
+
+msgid "Operation Audit & Config History"
+msgstr ""
+
+msgid "Operation failed:"
+msgstr ""
+
 msgid "Operation failed: %s"
+msgstr ""
+
+msgid "Operator:"
+msgstr ""
+
+msgid "Optical stage-2 SP queue bitmap (e.g. 0x03 = Q0+Q1 strict priority in the T-CONT, the rest fall into orthogonal WRR groups)."
+msgstr ""
+
+msgid "Optional: 8 space-separated percentages (0–100, e.g. \"25 40 0 0 0 0 80 50\") capping each WAN uplink queue Q0–Q7 (0 = unlimited; leave empty to use only the Q0 cap in Advanced)."
+msgstr ""
+
+msgid "Other"
+msgstr ""
+
+msgid "Other policy event"
+msgstr ""
+
+msgid "Other traffic"
+msgstr ""
+
+msgid "Other traffic · Unclassified"
+msgstr ""
+
+msgid "Outside schedule"
 msgstr ""
 
 msgid "P2P / BT learning sensitivity"
@@ -450,13 +3097,142 @@ msgstr ""
 msgid "P2P / BitTorrent Scavenger"
 msgstr ""
 
+msgid "P2P active"
+msgstr ""
+
+msgid "P2P background"
+msgstr ""
+
+msgid "P2P traffic"
+msgstr ""
+
+msgid "PC Manager"
+msgstr ""
+
+msgid "PCDN"
+msgstr ""
+
+msgid "PLCR 4095 Dedicated WAN Downlink Pipe (recommended: full 2.5G LAN speed + L4S ECN)"
+msgstr ""
+
+msgid "PLCR buckets"
+msgstr ""
+
+msgid "PLCR buckets "
+msgstr ""
+
+msgid "PLCR limit attached ↓"
+msgstr ""
+
+msgid "PLCR-4K flow buckets used / max."
+msgstr ""
+
+msgid "PON SECSCH SP Queue Mask"
+msgstr ""
+
+msgid "PON SECSCH SP queue mask must be a hexadecimal value (for example 0x03)."
+msgstr ""
+
+msgid "PON SECSCH SP queue mask must be between 0x00 and 0xFF."
+msgstr ""
+
+msgid "PON SECSCH WRR Weights (Q0–Q7)"
+msgstr ""
+
+msgid "PON SP Queue Mask"
+msgstr ""
+
+msgid "PON Stage-2 Scheduling"
+msgstr ""
+
+msgid "PON WRR Weights"
+msgstr ""
+
 msgid "PPS-Cut:%d · ACK-Demote:%d · Elephant:%d"
 msgstr ""
 
 msgid "Packets"
 msgstr ""
 
+msgid "Parameters:"
+msgstr ""
+
 msgid "Pause"
+msgstr ""
+
+msgid "Pause auto-refresh and keep the current view"
+msgstr ""
+
+msgid "Peacekeeper Elite"
+msgstr ""
+
+msgid "Peak PIR must be greater than 0 (cannot be 0 when CIR is configured)."
+msgstr ""
+
+msgid "Peak slot:"
+msgstr ""
+
+msgid "Pending Apply / Rolled Back"
+msgstr ""
+
+msgid "Pending sync"
+msgstr ""
+
+msgid "Per-Client Downlink CIR"
+msgstr ""
+
+msgid "Per-Client Downlink PIR"
+msgstr ""
+
+msgid "Per-Client H-QoS Downlink Guaranteed CIR (kbit/s)"
+msgstr ""
+
+msgid "Per-Client H-QoS Downlink Peak PIR (kbit/s)"
+msgstr ""
+
+msgid "Per-Client H-QoS Uplink Guaranteed CIR (kbit/s)"
+msgstr ""
+
+msgid "Per-Client H-QoS Uplink Peak PIR (kbit/s)"
+msgstr ""
+
+msgid "Per-Client Uplink CIR"
+msgstr ""
+
+msgid "Per-Client Uplink PIR"
+msgstr ""
+
+msgid "Per-Queue Uplink Caps (%)"
+msgstr ""
+
+msgid "Per-Queue Uplink Shaper Caps Q0–Q7 (% CSV)"
+msgstr ""
+
+msgid "Per-client idle-borrow peak downlink PIR (0 disables dynamic per-client downlink limiting; when CIR is set it must be ≥ CIR and > 0)."
+msgstr ""
+
+msgid "Per-client peak uplink PIR (0 disables dynamic per-client uplink limiting; when CIR is set it must be ≥ CIR and > 0)."
+msgstr ""
+
+msgid "Per-client stage-1 color-aware bucket (0x53540000) downlink CIR; must be ≤ PIR (0 = rate-limit by PIR only; the dynamic per-client bucket is disabled only when PIR=0)."
+msgstr ""
+
+msgid "Per-client stage-1 color-aware uplink CIR (≤ PIR; 0 = equal to uplink PIR)."
+msgstr ""
+
+msgid "Per-flow PLCR #"
+msgstr ""
+
+msgid "Piai"
+msgstr ""
+
+msgid "Pick an unmanaged client above in one click, or specify its MAC / hostname."
+msgstr ""
+
+msgid "Pick apps in Client Behavior"
+msgstr ""
+
+msgid "Pick one of the 12 categories or a specific app, with optional QUIC fallback and anti-evasion."
 msgstr ""
 
 msgid "Pin Q1"
@@ -465,7 +3241,52 @@ msgstr ""
 msgid "Pin destination port to Q1 Gaming"
 msgstr ""
 
+msgid "Pin queue Q"
+msgstr ""
+
+msgid "Pin to hardware queue Q0 (top-priority control / VoIP)"
+msgstr ""
+
+msgid "Pin to hardware queue Q1 (gaming / video calls)"
+msgstr ""
+
+msgid "Pin to hardware queue Q2 (social / live streaming)"
+msgstr ""
+
+msgid "Pin to hardware queue Q3 (live video / priority web)"
+msgstr ""
+
+msgid "Pin to hardware queue Q4 (video & audio / general)"
+msgstr ""
+
+msgid "Pin to hardware queue Q5 (video buffer flows)"
+msgstr ""
+
+msgid "Pin to hardware queue Q6 (background downloads)"
+msgstr ""
+
+msgid "Pin to hardware queue Q7 (lowest-priority background)"
+msgstr ""
+
+msgid "Pinduoduo"
+msgstr ""
+
+msgid "Pinduoduo Video"
+msgstr ""
+
 msgid "Pinned Rule"
+msgstr ""
+
+msgid "Plan Downlink (Mbps)"
+msgstr ""
+
+msgid "Plan Downlink Bandwidth (Mbps)"
+msgstr ""
+
+msgid "Plan Uplink (Mbps)"
+msgstr ""
+
+msgid "Plan Uplink Bandwidth (Mbps)"
 msgstr ""
 
 msgid "Please enter a valid LAN device IP or IPv6 suffix."
@@ -474,7 +3295,16 @@ msgstr ""
 msgid "Please enter valid rates between 0 and 2500 Mbit/s (2500000 kbit/s)."
 msgstr ""
 
+msgid "Policy toggle updated and synced to kernel and firewall."
+msgstr ""
+
 msgid "Populate @zte_q0..q5, @zte_game, @zte_bulk, and @zte_bt nftables sets automatically when dnsmasq-full is installed for 1st-packet classification."
+msgstr ""
+
+msgid "Port group #"
+msgstr ""
+
+msgid "Prevents abnormal Q0 traffic from starving Q1–Q7 when the split is active. Daemon accepts 0–100 (0 = no cap);"
 msgstr ""
 
 msgid "Prioritize Cloud Gaming (Moonlight / Parsec / GeForce NOW → Q1)"
@@ -486,6 +3316,12 @@ msgstr ""
 msgid "Prioritize WiFi Calling (IPSec UDP 500/4500 → Q0)"
 msgstr ""
 
+msgid "Priority Mode"
+msgstr ""
+
+msgid "Probes:%d/%d · SNI:%d · Sigs:%d · Custom:%d"
+msgstr ""
+
 msgid "Probes:%d/128 · SNI:%d · Sigs:%d · Custom:%d"
 msgstr ""
 
@@ -495,7 +3331,13 @@ msgstr ""
 msgid "Protocol"
 msgstr ""
 
+msgid "Proxy tunnels"
+msgstr ""
+
 msgid "Q0 - Control / VoIP (Pinned)"
+msgstr ""
+
+msgid "Q0 Safety Cap (%)"
 msgstr ""
 
 msgid "Q0 Strict Priority (SP)"
@@ -510,19 +3352,67 @@ msgstr ""
 msgid "Q0 control queue safety cap (%)"
 msgstr ""
 
+msgid "Q0 · Control & Real-time"
+msgstr ""
+
+msgid "Q0-Q7 cumulative queue bytes (total "
+msgstr ""
+
+msgid "Q0–Q7 DWRR Weights"
+msgstr ""
+
+msgid "Q0–Q7 DWRR weights (configured); saved but unused until the split is active. Hover for all 8 weights."
+msgstr ""
+
+msgid "Q0–Q7 Hardware Queue Traffic & Live Weight Tuning"
+msgstr ""
+
+msgid "Q0–Q7 Hardware Queue Traffic (currently even 4096 B queues)"
+msgstr ""
+
+msgid "Q0–Q7 Queue Split"
+msgstr ""
+
+msgid "Q0–Q7 cumulative byte share (by queue, not instantaneous depth); hover for all 8 queues."
+msgstr ""
+
+msgid "Q0–Q7 queue weights saved; currently even queues, they take effect once OAF rules are loaded and the queue split activates."
+msgstr ""
+
+msgid "Q0–Q7 traffic composition:"
+msgstr ""
+
+msgid "Q0–Q7 weights:"
+msgstr ""
+
 msgid "Q1 - Gaming / Realtime (Pinned)"
+msgstr ""
+
+msgid "Q1 · Gaming & Meetings"
 msgstr ""
 
 msgid "Q2 - Interactive (Pinned)"
 msgstr ""
 
+msgid "Q2 · Social & Messaging"
+msgstr ""
+
 msgid "Q3 - Web Priority (Pinned)"
+msgstr ""
+
+msgid "Q3 · Live Video & Priority Web"
 msgstr ""
 
 msgid "Q4 - Normal Default (Pinned)"
 msgstr ""
 
+msgid "Q4 · Video & Audio / General"
+msgstr ""
+
 msgid "Q5 - Streaming (Pinned)"
+msgstr ""
+
+msgid "Q5 · Long Video Buffering"
 msgstr ""
 
 msgid "Q6 - Bulk Download (Auto)"
@@ -531,16 +3421,76 @@ msgstr ""
 msgid "Q6 - Bulk Download (Pinned + Cap)"
 msgstr ""
 
+msgid "Q6 Bulk Shared Cap (%)"
+msgstr ""
+
+msgid "Q6 · Cloud & Fast Downloads"
+msgstr ""
+
 msgid "Q7 - Lowest Priority (Pinned)"
 msgstr ""
 
+msgid "Q7 BT Shared Cap (%)"
+msgstr ""
+
+msgid "Q7 · Background BT/P2P"
+msgstr ""
+
+msgid "QQ Music"
+msgstr ""
+
+msgid "QQ Short Video"
+msgstr ""
+
+msgid "QQ Speed"
+msgstr ""
+
+msgid "QUIC fallback"
+msgstr ""
+
+msgid "Qianqian Music"
+msgstr ""
+
 msgid "QoSmate-style hardware PPS circuit breaker: auto-promoted Q1 UDP flows exceeding this packet rate in NPU SDT29 counters are demoted to Q5/Q6 (0 disables)."
+msgstr ""
+
+msgid "Query"
+msgstr ""
+
+msgid "Query date:"
 msgstr ""
 
 msgid "Queue"
 msgstr ""
 
 msgid "Queue & Learning Dashboard"
+msgstr ""
+
+msgid "Queue Scheduling"
+msgstr ""
+
+msgid "Queue Traffic Composition"
+msgstr ""
+
+msgid "Queue Weights"
+msgstr ""
+
+msgid "Queue pinned"
+msgstr ""
+
+msgid "Queue split"
+msgstr ""
+
+msgid "Queue split off"
+msgstr ""
+
+msgid "Queue split requires OAF rules > 0; without a rule database, app identification falls back to port/protocol."
+msgstr ""
+
+msgid "Queue split requires: enabled, smart priority, OAF rules loaded."
+msgstr ""
+
+msgid "Queues scheduled by weight"
 msgstr ""
 
 msgid "Quick Download Presets:"
@@ -552,13 +3502,142 @@ msgstr ""
 msgid "Quick Hot-Reload"
 msgstr ""
 
+msgid "Quick fill:"
+msgstr ""
+
+msgid "Quick filters"
+msgstr ""
+
+msgid "Quick select client from behavior profile:"
+msgstr ""
+
+msgid "Quick select online device:"
+msgstr ""
+
+msgid "Quick-insert rule templates (IDs 1–49999 available):"
+msgstr ""
+
+msgid "Quota"
+msgstr ""
+
+msgid "Quota exceeded → block"
+msgstr ""
+
+msgid "Quota exceeded → rate limit"
+msgstr ""
+
+msgid "Quota exceeded, control active"
+msgstr ""
+
+msgid "Quota hit"
+msgstr ""
+
+msgid "Quota tracking"
+msgstr ""
+
+msgid "Rate limit by identified sub-application"
+msgstr ""
+
+msgid "Rate limited"
+msgstr ""
+
+msgid "Rate-limited"
+msgstr ""
+
+msgid "Re-read alert records"
+msgstr ""
+
+msgid "Re-read change history"
+msgstr ""
+
+msgid "Re-read device state (this tab does not poll to avoid interrupting edits)"
+msgstr ""
+
+msgid "Re-sort"
+msgstr ""
+
+msgid "Re-sort list by current cumulative traffic"
+msgstr ""
+
+msgid "Re-sync Now"
+msgstr ""
+
+msgid "Re-synced all client L7 schedules, quotas and evasion policies."
+msgstr ""
+
+msgid "Read failed"
+msgstr ""
+
+msgid "Read-only"
+msgstr ""
+
+msgid "Read-only (cannot apply)"
+msgstr ""
+
+msgid "Read-only, cannot roll back"
+msgstr ""
+
+msgid "Real-time calls"
+msgstr ""
+
+msgid "Received"
+msgstr ""
+
+msgid "Recommend limits from your ISP plan and enable shaping in one step (no built-in rule database)"
+msgstr ""
+
+msgid "Records metric summaries only and never changes the device configuration · up to %s entries"
+msgstr ""
+
+msgid "Records save/apply, weight tuning, hardware rate limits and rule base operations, keeping the most recent %s entries; entries with a snapshot can be restored to the full configuration before that operation (including weights and up/down/host/application rate limits)."
+msgstr ""
+
+msgid "Red Alert Online"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Refresh Alerts"
+msgstr ""
+
+msgid "Refresh Records"
+msgstr ""
+
+msgid "Refresh error"
+msgstr ""
+
+msgid "Refresh events"
+msgstr ""
+
+msgid "Refresh paused"
+msgstr ""
+
+msgid "Reload Rule DB"
+msgstr ""
+
 msgid "Remaining TTL"
 msgstr ""
 
 msgid "Remote Peer: %s:%d (%s)"
 msgstr ""
 
+msgid "Remove"
+msgstr ""
+
+msgid "Remove App Limit"
+msgstr ""
+
 msgid "Remove Current Flow Cap"
+msgstr ""
+
+msgid "Remove Device Limit"
+msgstr ""
+
+msgid "Remove Limit"
+msgstr ""
+
+msgid "Remove Whitelist Entry"
 msgstr ""
 
 msgid "Remove cap"
@@ -567,10 +3646,52 @@ msgstr ""
 msgid "Remove device limit"
 msgstr ""
 
+msgid "Remove oaf.db"
+msgstr ""
+
+msgid "Removed L7 hardware limit bucket #"
+msgstr ""
+
 msgid "Removed NPU flow rate cap #%d."
 msgstr ""
 
+msgid "Removed hardware PLCR rule #"
+msgstr ""
+
+msgid "Removed limit on \""
+msgstr ""
+
+msgid "Removed the NPU hardware limit for this app/category."
+msgstr ""
+
+msgid "Renren Video"
+msgstr ""
+
+msgid "Repeated drill flow: capture → adjust policy/load → capture again → compare here"
+msgstr ""
+
+msgid "Repeats weekly after saving: blocks the device during the window and restores it afterwards. Use One-Click Block for all-day blocking."
+msgstr ""
+
+msgid "Replace oaf.db"
+msgstr ""
+
 msgid "Reset Counters"
+msgstr ""
+
+msgid "Resolved"
+msgstr ""
+
+msgid "Restore Drill Weights"
+msgstr ""
+
+msgid "Restore Weights"
+msgstr ""
+
+msgid "Restore the full configuration before this operation and re-apply NPU hardware shaping"
+msgstr ""
+
+msgid "Restores only queue weights (writes sqm-npu.wan.wan_weights); enable state, rate limits, OAF rules and schedules are untouched."
 msgstr ""
 
 msgid "Restrict group cap to this remote IP (%s)"
@@ -579,7 +3700,67 @@ msgstr ""
 msgid "Resume"
 msgstr ""
 
+msgid "Resume automatic status polling (~3 s)"
+msgstr ""
+
+msgid "Retry"
+msgstr ""
+
+msgid "Retry Now"
+msgstr ""
+
 msgid "Rewrite outgoing WAN packet ToS/DSCP to CS0 directly in ZX279133 NPU fast[22] after queue selection (automatically skips ECN flows)."
+msgstr ""
+
+msgid "Roll Back to Previous Config"
+msgstr ""
+
+msgid "Rollback Config"
+msgstr ""
+
+msgid "Rollback failed:"
+msgstr ""
+
+msgid "Rolled back to the configuration before this operation and re-applied NPU hardware shaping."
+msgstr ""
+
+msgid "Rolling back…"
+msgstr ""
+
+msgid "Rule DB installed"
+msgstr ""
+
+msgid "Rule DB not installed"
+msgstr ""
+
+msgid "Rules / Queue"
+msgstr ""
+
+msgid "Rules persisted in UCI such as host/app limits are restored with the snapshot; hardware-only temporary limits are not part of the UCI snapshot."
+msgstr ""
+
+msgid "Run Status"
+msgstr ""
+
+msgid "Running"
+msgstr ""
+
+msgid "Running · balanced pass-through"
+msgstr ""
+
+msgid "Running · even queues"
+msgstr ""
+
+msgid "Running · queue split active"
+msgstr ""
+
+msgid "Runs 24/7 regardless of schedules, rate-limiting matched apps or categories with NPU dual hardware buckets; restored after reboot."
+msgstr ""
+
+msgid "Runtime operation, no UCI config difference"
+msgstr ""
+
+msgid "SMZDM"
 msgstr ""
 
 msgid "SNI:%d Sig:%d BT/DHT/uTP:%d"
@@ -588,7 +3769,34 @@ msgstr ""
 msgid "SP (Strict)"
 msgstr ""
 
+msgid "SP Strict-Priority Mask"
+msgstr ""
+
+msgid "SP strict priority"
+msgstr ""
+
+msgid "SQM Setup Guide"
+msgstr ""
+
 msgid "SQM configuration applied."
+msgstr ""
+
+msgid "SQM disabled: even 8-queue 4096 B pass-through"
+msgstr ""
+
+msgid "SQM does not shape when both limits are 0. Enter at least one value > 0; to schedule by rules only, close the guide and enable it manually in Settings."
+msgstr ""
+
+msgid "SQM is enabled, but Q0–Q7 queues are not split yet"
+msgstr ""
+
+msgid "SQM is off. Without SQM only a rule that blocks a whole device works; rate limits, queues, quotas and rules for single applications or categories start to work when SQM is enabled."
+msgstr ""
+
+msgid "SQM not enabled · 3 steps to get started"
+msgstr ""
+
+msgid "SQM tabs"
 msgstr ""
 
 msgid "SQM telemetry counters reset."
@@ -600,28 +3808,220 @@ msgstr ""
 msgid "Same-Port Service Group (Multi-Thread Shared PLCR Bucket)"
 msgstr ""
 
+msgid "Sat"
+msgstr ""
+
+msgid "Sausage Party"
+msgstr ""
+
+msgid "Save & Apply"
+msgstr ""
+
+msgid "Save & Apply Hardware Limit"
+msgstr ""
+
+msgid "Save & Apply in Settings, tune weights in Flow Overview, or apply host/app/flow limits;"
+msgstr ""
+
 msgid "Save & Hot-Reload OAF Rules"
+msgstr ""
+
+msgid "Save Changes"
+msgstr ""
+
+msgid "Save Limit"
+msgstr ""
+
+msgid "Save the current device state as a snapshot without changing configuration"
+msgstr ""
+
+msgid "Saved and applied whole-device hardware MAC limit."
+msgstr ""
+
+msgid "Saved and synced to NPU L7 policy and firewall sets."
 msgstr ""
 
 msgid "Saved custom_oaf.cfg and hot-reloaded OAF signatures (SNI domains: %d, L7 signatures: %d)."
 msgstr ""
 
+msgid "Saving and applying NPU configuration…"
+msgstr ""
+
+msgid "Scales UL/DL limits from RTT deltas and queue depth; sleeps when idle."
+msgstr ""
+
+msgid "Scenario"
+msgstr ""
+
+msgid "Scenario:"
+msgstr ""
+
+msgid "Scheduled block"
+msgstr ""
+
+msgid "Scheduled block cleared"
+msgstr ""
+
+msgid "Scheduled block set:"
+msgstr ""
+
+msgid "Scheduled block updated:"
+msgstr ""
+
+msgid "Scheduled block:"
+msgstr ""
+
+msgid "Scheduled flush triggers only when new traffic reaches 64 KB; idle routers write no flash."
+msgstr ""
+
+msgid "Schedules Q0 strictly ahead of Q1–Q7 in NPU USCH/SSCH hardware; keep Q0 safety cap enabled to prevent lower queues from starving."
+msgstr ""
+
+msgid "Scope (all empty = control the whole device; checked categories/apps = limit only the selected traffic, leaving other usage untouched)"
+msgstr ""
+
+msgid "Search audit events"
+msgstr ""
+
+msgid "Search client, MAC, app or event"
+msgstr ""
+
+msgid "Search device name, IP or MAC"
+msgstr ""
+
+msgid "Seer"
+msgstr ""
+
+msgid "Select"
+msgstr ""
+
+msgid "Select 2–"
+msgstr ""
+
+msgid "Select a client"
+msgstr ""
+
+msgid "Select a valid date range (start must not be after end)."
+msgstr ""
+
+msgid "Select an app or category to limit first."
+msgstr ""
+
+msgid "Select at least one active day."
+msgstr ""
+
+msgid "Select by 12 categories:"
+msgstr ""
+
+msgid "Select snapshots above to compare multiple runs with the live state"
+msgstr ""
+
+msgid "Select snapshots to compare:"
+msgstr ""
+
+msgid "Select specific identified apps (up to 8):"
+msgstr ""
+
+msgid "Selected"
+msgstr ""
+
+msgid "Selected clients only:"
+msgstr ""
+
+msgid "Sent"
+msgstr ""
+
+msgid "Separate hardware PLCR cap for Q6 Bulk downloads (Steam, OS updates, cloud drives). Set to 100 or 0 to leave Q6 uncapped (in Auto mode, also only enforced during Q0–Q5 contention)."
+msgstr ""
+
 msgid "Separate hardware PLCR cap for Q6 Bulk downloads (Steam, OS updates, cloud drives). Set to 100 or 0 to leave Q6 uncapped."
+msgstr ""
+
+msgid "Set 90%–95% of measured ISP uplink bandwidth (e.g. 95000 for 100 Mbps; 0 = no aggregate uplink limit)."
+msgstr ""
+
+msgid "Set 92%–96% of measured ISP downlink bandwidth (e.g. 940000 for 1000 Mbps; 0 = no aggregate downlink limit)."
+msgstr ""
+
+msgid "Set NPU hardware limit for this app"
 msgstr ""
 
 msgid "Set NPU hardware speed cap for this flow, port group, or LAN device"
 msgstr ""
 
+msgid "Set an uplink or downlink limit first (0 = unlimited in that direction)."
+msgstr ""
+
+msgid "Set by a control policy"
+msgstr ""
+
+msgid "Set schedule and quotas"
+msgstr ""
+
+msgid "Settings are in the \"Core Shaping & Advanced Parameters\" form below, in 4 groups: Basic Settings, L4S & Color-Aware H-QoS, Autorate, Advanced."
+msgstr ""
+
+msgid "Setup Guide"
+msgstr ""
+
+msgid "Shaping Bucket Capacity"
+msgstr ""
+
+msgid "Shaping Hardware Limits"
+msgstr ""
+
+msgid "Shaping disabled: 5-tuple hashing spreads flows evenly over Q0–Q7"
+msgstr ""
+
+msgid "Share"
+msgstr ""
+
+msgid "Share / Hits"
+msgstr ""
+
+msgid "Share of downlink bandwidth for the Q6 (@bulk/@q6) bulk-download bucket (20–98%; in 3-stage smart mode only under heavy priority load)."
+msgstr ""
+
+msgid "Share of downlink bandwidth for the Q7 (@bt/@q7) shared hardware bucket (10–95%, requires \"Downlink limit > 0\")."
+msgstr ""
+
 msgid "Shared NPU Hardware Policer (PLCR, zero CPU overhead)"
+msgstr ""
+
+msgid "Shared by all"
+msgstr ""
+
+msgid "Shared by all LAN clients"
 msgstr ""
 
 msgid "Shares one hardware token bucket across all %s connections from %s to port %d (ideal for multi-connection downloads)."
 msgstr ""
 
+msgid "Showing the first 80 connections; adjust filters or sorting to see more."
+msgstr ""
+
+msgid "Sina"
+msgstr ""
+
+msgid "Sina Video"
+msgstr ""
+
 msgid "Single Flow (5-Tuple Dedicated PLCR Bucket)"
 msgstr ""
 
+msgid "Sky: Children of the Light"
+msgstr ""
+
+msgid "Slow-path inspect"
+msgstr ""
+
 msgid "Slow-path observation window (packets)"
+msgstr ""
+
+msgid "Small real-time packets; watch RTT and Q0/Q1 weights"
+msgstr ""
+
+msgid "Smart Balanced"
 msgstr ""
 
 msgid "Smart Default"
@@ -633,7 +4033,52 @@ msgstr ""
 msgid "Smart OAF + QoSmate + Anti-BT Mode (Recommended)"
 msgstr ""
 
+msgid "Smart Queue Priority"
+msgstr ""
+
+msgid "Smart Queue Priority (recommended: schedule Q0–Q7 after OAF rules load)"
+msgstr ""
+
+msgid "Smart Queue Priority (recommended: split Q0–Q7 after OAF rules load)"
+msgstr ""
+
+msgid "Smart priority"
+msgstr ""
+
+msgid "Smart priority activates the Q0–Q7 split once external OAF rules (>0) are loaded; balanced pass-through keeps the rule database intact and forces even 8-queue 4096 B pass-through."
+msgstr ""
+
+msgid "Smart priority: schedule Q0–Q7 by weight after OAF rules load (even queues without rules); balanced pass-through: keep rules but force even 4096 B."
+msgstr ""
+
+msgid "Smart priority: split Q0–Q7 once OAF rules load; balanced pass-through: keep rules but force even 4096 B."
+msgstr ""
+
+msgid "Snapshot captured (this session only)"
+msgstr ""
+
+msgid "Snapshots cannot be saved automatically and will be lost after a reload; use \"Export JSON\" to keep them."
+msgstr ""
+
+msgid "Snapshots cannot be saved automatically and will not survive a reload"
+msgstr ""
+
+msgid "Snapshots record queue composition, rate limits, weights, RTT and rule/flow state; the device configuration is never changed. Export to JSON to keep a copy."
+msgstr ""
+
+msgid "Social & messaging"
+msgstr ""
+
 msgid "Software Path Fallback (strip downstream HW offload for BT)"
+msgstr ""
+
+msgid "Software fast path"
+msgstr ""
+
+msgid "Sohu Video"
+msgstr ""
+
+msgid "Sorted by total bytes"
 msgstr ""
 
 msgid "Source IP / Set / Suffix"
@@ -642,7 +4087,46 @@ msgstr ""
 msgid "Source Port(s)"
 msgstr ""
 
+msgid "Space-separated hardware scheduler weights (1–262143) for Q0 through Q7 on %s USCH/SSCH and LAN SSCH. Can also be hot-tuned directly in the dashboard above."
+msgstr ""
+
+msgid "Space-separated hardware scheduler weights (1–262143) for Q0 through Q7 on %s USCH/SSCH. Can also be hot-tuned directly in the dashboard above."
+msgstr ""
+
 msgid "Specify a non-zero upload or download rate to create a hardware PLCR cap."
+msgstr ""
+
+msgid "Stacked by hour · events older than 24 h are listed below only"
+msgstr ""
+
+msgid "Start NPU Shaping"
+msgstr ""
+
+msgid "Start Time"
+msgstr ""
+
+msgid "Start and end times cannot be equal; use One-Click Block for all-day blocking."
+msgstr ""
+
+msgid "Start date:"
+msgstr ""
+
+msgid "State / TTL"
+msgstr ""
+
+msgid "State Change"
+msgstr ""
+
+msgid "State of Survival"
+msgstr ""
+
+msgid "Status refresh failed; showing the last successfully read data"
+msgstr ""
+
+msgid "Steps: 1) pick a drill scenario above and run the matching traffic → 2) click \"Capture Snapshot\" for a baseline → 3) change weights/limits or load and capture again → 4) compare runs below and use \"Restore Weights\" if needed."
+msgstr ""
+
+msgid "Stop NPU Shaping"
 msgstr ""
 
 msgid "Streaming Priority"
@@ -651,37 +4135,241 @@ msgstr ""
 msgid "Strip ISP DSCP markings in NPU hardware before packets enter LAN Wi-Fi WMM queues (automatically skips ECN flows)."
 msgstr ""
 
+msgid "Success"
+msgstr ""
+
+msgid "Summary"
+msgstr ""
+
+msgid "Sun"
+msgstr ""
+
+msgid "Suning"
+msgstr ""
+
+msgid "Sunlogin"
+msgstr ""
+
 msgid "Supports IP/CIDR, @zte_game4 / @zte_bulk4 sets, IPv6 dynamic suffix (::1234/::ffff:ffff:ffff:ffff), and negated ports (!=80,443)."
 msgstr ""
 
 msgid "Supports native OAF syntax: \"#class <name> @q0..@q7|@game|@bulk|@bt\" and \"<id> <name>:[<proto>;<sport>;<dport>;<host>;<request_uri>;<dict>][...] [@target]\"."
 msgstr ""
 
+msgid "Supports per-MAC blocking, hardware rate limiting or queue pinning to a given application out of the 12 categories"
+msgstr ""
+
+msgid "Supports per-app / per-category hardware limits and quotas"
+msgstr ""
+
 msgid "Sustained Elephant Flow"
+msgstr ""
+
+msgid "Sustained bulk flow; check whether Q6/Q7 are throttled"
+msgstr ""
+
+msgid "Switched manually to balanced pass-through (rules stay on disk; switch back to smart priority to restore the split)"
+msgstr ""
+
+msgid "Sync Client Policies"
+msgstr ""
+
+msgid "System control"
+msgstr ""
+
+msgid "System notifications are enabled"
+msgstr ""
+
+msgid "TCP RST block + hardware flow removed"
 msgstr ""
 
 msgid "TLS SNI / Host"
 msgstr ""
 
+msgid "Tantan"
+msgstr ""
+
+msgid "Taobao"
+msgstr ""
+
+msgid "Tap Battle"
+msgstr ""
+
 msgid "Target Class"
+msgstr ""
+
+msgid "Target MAC or LAN IP:"
+msgstr ""
+
+msgid "Target entry #"
+msgstr ""
+
+msgid "Tencent Accelerator"
+msgstr ""
+
+msgid "Tencent Cloud Gaming"
+msgstr ""
+
+msgid "Tencent Docs"
+msgstr ""
+
+msgid "Tencent Meeting"
+msgstr ""
+
+msgid "Tencent MyApp"
+msgstr ""
+
+msgid "Tencent Video"
+msgstr ""
+
+msgid "Tencent Weiyun"
+msgstr ""
+
+msgid "The PLCR 4095 dedicated downlink root pipe shapes and L4S-marks WAN ingress only, freeing 2.5G LAN ↔ Wi-Fi / NAS line-rate traffic."
+msgstr ""
+
+msgid "The accepted range is widened to 0-100 so existing values such as 100 are not treated as invalid."
+msgstr ""
+
+msgid "The command succeeded but the rule is not present in the hardware list, so it did not take effect."
+msgstr ""
+
+msgid "The current configuration is saved as a new history entry; you can undo the rollback again from Change Audit."
+msgstr ""
+
+msgid "The queue split is active; weights will take effect immediately."
+msgstr ""
+
+msgid "The queue split is inactive; weights are saved and applied automatically once it activates."
+msgstr ""
+
+msgid "This account is read-only"
+msgstr ""
+
+msgid "This account is read-only and cannot change device policies."
+msgstr ""
+
+msgid "This account is read-only and cannot roll back."
+msgstr ""
+
+msgid "This account is read-only and cannot save configuration"
+msgstr ""
+
+msgid "This account is read-only: device state and policies are visible but cannot be changed."
+msgstr ""
+
+msgid "This account is read-only: monitoring, audit and alerts are available; changes require a write-permitted admin group"
+msgstr ""
+
+msgid "This account is read-only; limits are view-only."
+msgstr ""
+
+msgid "This account is read-only; scheduled block settings are view-only."
+msgstr ""
+
+msgid "This cannot be undone; click \"Export JSON\" first to keep them. Device configuration is untouched."
+msgstr ""
+
+msgid "This snapshot's queue weights match the current configuration"
+msgstr ""
+
+msgid "This tab does not auto-refresh to avoid interrupting edits or selection; click \"Refresh now\" to read the latest status"
+msgstr ""
+
+msgid "Three Kingdoms Strategy"
+msgstr ""
+
+msgid "Thu"
+msgstr ""
+
+msgid "Tianyi Cloud"
 msgstr ""
 
 msgid "Tickrate / PPS"
 msgstr ""
 
+msgid "Time quota"
+msgstr ""
+
+msgid "Time range"
+msgstr ""
+
+msgid "To split queues, prepare and load your own rules (this plugin ships no rule database or rule content)."
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+msgid "Today %s"
+msgstr ""
+
+msgid "Today only"
+msgstr ""
+
+msgid "Today total"
+msgstr ""
+
+msgid "Today's quota progress"
+msgstr ""
+
+msgid "Toggle selection for comparison"
+msgstr ""
+
+msgid "Top 5 connections by traffic"
+msgstr ""
+
+msgid "Total %s · ZCAM %s · SE-HASH %s · PLCR buckets %s/%s"
+msgstr ""
+
+msgid "Total ("
+msgstr ""
+
+msgid "Total Q0–Q7 cumulative bytes, growing with uptime; reset to zero by Reset Counters."
+msgstr ""
+
 msgid "Total TCP/UDP: %d · NPU ZCAM: %d · DDR: %d · Flow PLCR Buckets: %d/%d · Host MAC Caps: %d/32"
+msgstr ""
+
+msgid "Total active time"
+msgstr ""
+
+msgid "Total hits"
+msgstr ""
+
+msgid "Total traffic"
+msgstr ""
+
+msgid "Toutiao Video"
 msgstr ""
 
 msgid "Traffic"
 msgstr ""
 
+msgid "Traffic / PPS"
+msgstr ""
+
+msgid "Traffic Priority Mode"
+msgstr ""
+
 msgid "Traffic Share"
+msgstr ""
+
+msgid "Traffic by queue"
 msgstr ""
 
 msgid "Traffic priority mode"
 msgstr ""
 
+msgid "Traffic quota"
+msgstr ""
+
 msgid "Trigger"
+msgstr ""
+
+msgid "Trust DSCP from all LAN devices (OAF rules always take priority)"
+msgstr ""
+
+msgid "Trust DSCP from whitelisted devices only (add IP/CIDR below)"
 msgstr ""
 
 msgid "Trust LAN DSCP (EF/CS5 → Q0/Q1, CS1/LE → Q7)"
@@ -690,7 +4378,22 @@ msgstr ""
 msgid "Trusted DSCP"
 msgstr ""
 
+msgid "Tue"
+msgstr ""
+
 msgid "Type"
+msgstr ""
+
+msgid "UBIFS history archive disabled (only current-boot memory records; enable under \"Advanced\" below)"
+msgstr ""
+
+msgid "UBIFS low-wear archive: stored "
+msgstr ""
+
+msgid "UC Video"
+msgstr ""
+
+msgid "UCI currently has enabled=1 (download "
 msgstr ""
 
 msgid "UDP Game / STUN"
@@ -699,7 +4402,31 @@ msgstr ""
 msgid "UDP gaming PPS ceiling (packets/s)"
 msgstr ""
 
+msgid "UL/DL Hardware Shaping & L4S"
+msgstr ""
+
+msgid "UL/DL Limits (Configured)"
+msgstr ""
+
+msgid "UU Accelerator"
+msgstr ""
+
+msgid "Unacknowledged"
+msgstr ""
+
+msgid "Unattributed"
+msgstr ""
+
 msgid "Unclassified elephant threshold (MiB)"
+msgstr ""
+
+msgid "Unicom Cloud"
+msgstr ""
+
+msgid "Unknown client"
+msgstr ""
+
+msgid "Unknown error"
 msgstr ""
 
 msgid "Unlearn"
@@ -711,10 +4438,58 @@ msgstr ""
 msgid "Unlimited"
 msgstr ""
 
+msgid "Unlimited / 10M"
+msgstr ""
+
+msgid "Unlimited / 20M"
+msgstr ""
+
+msgid "Unsaved behavior stats safely written to NAND (UBIFS sparse compression)."
+msgstr ""
+
 msgid "Unsaved weight changes"
 msgstr ""
 
+msgid "Unspecified"
+msgstr ""
+
+msgid "Update App Limit"
+msgstr ""
+
+msgid "Update Device Limit"
+msgstr ""
+
+msgid "Update Per-Flow Limit"
+msgstr ""
+
 msgid "Updated NPU Q0–Q7 scheduler weights without flushing hardware flows."
+msgstr ""
+
+msgid "Uplink (kbit/s)"
+msgstr ""
+
+msgid "Uplink DSCP Wash"
+msgstr ""
+
+msgid "Uplink Limit"
+msgstr ""
+
+msgid "Uplink Limit (kbit/s)"
+msgstr ""
+
+msgid "Uplink cap (kbit/s, 0 = unlimited):"
+msgstr ""
+
+msgid "Uplink is below 0.5 Mbps; please confirm the value."
+msgstr ""
+
+msgid "Uplink limit (kbit/s):"
+msgstr ""
+
+msgid "Uplink limit (kbit/s, ≥64):"
+msgstr ""
+
+msgid "Uplink unlimited"
 msgstr ""
 
 msgid "Upload Cap:"
@@ -723,7 +4498,46 @@ msgstr ""
 msgid "Upload limit (kbit/s)"
 msgstr ""
 
+msgid "Upload oaf.db"
+msgstr ""
+
 msgid "Upstream Q6/Q7 Only"
+msgstr ""
+
+msgid "Use the format generated by \"Export JSON\" on this page."
+msgstr ""
+
+msgid "VIP priority"
+msgstr ""
+
+msgid "VIP priority (Q1 low-latency high-weight queue + P2P penalty exemption)"
+msgstr ""
+
+msgid "Validating, writing UCI, pushing to hardware, then reading state back."
+msgstr ""
+
+msgid "Validation failed"
+msgstr ""
+
+msgid "Video & audio"
+msgstr ""
+
+msgid "Video buffer"
+msgstr ""
+
+msgid "View alert history & acknowledge"
+msgstr ""
+
+msgid "View all clients summary"
+msgstr ""
+
+msgid "Vipshop"
+msgstr ""
+
+msgid "WAN Downstream Shaping Pipeline"
+msgstr ""
+
+msgid "WAN Interface"
 msgstr ""
 
 msgid "WAN Q0–Q7 DWRR weights"
@@ -735,7 +4549,25 @@ msgstr ""
 msgid "WAN interface"
 msgstr ""
 
+msgid "WPS / Kingsoft"
+msgstr ""
+
+msgid "Waiting for OAF rules"
+msgstr ""
+
 msgid "Wash: off"
+msgstr ""
+
+msgid "WeChat"
+msgstr ""
+
+msgid "WeChat Channels"
+msgstr ""
+
+msgid "WeChat Pay"
+msgstr ""
+
+msgid "Web & news"
 msgstr ""
 
 msgid "Web / Streaming #1"
@@ -750,13 +4582,52 @@ msgstr ""
 msgid "Web Hash"
 msgstr ""
 
+msgid "Wed"
+msgstr ""
+
+msgid "Weekdays"
+msgstr ""
+
+msgid "Weekdays (Mon–Fri)"
+msgstr ""
+
+msgid "Weekends"
+msgstr ""
+
+msgid "Weekends (Sat–Sun)"
+msgstr ""
+
+msgid "Weibo"
+msgstr ""
+
+msgid "Weidian"
+msgstr ""
+
 msgid "Weight Presets:"
+msgstr ""
+
+msgid "Weights changed"
+msgstr ""
+
+msgid "Weishi"
+msgstr ""
+
+msgid "When disabled, hardware passes traffic evenly over 8 queues at 4096 B; when enabled, aggregate shaping and host limits apply, and Q0–Q7 queue split activates only when OAF rules (>0) are loaded."
 msgstr ""
 
 msgid "When downstream bytes exceed upstream bytes by this ratio and upstream packets average < 96B, move upstream ACKs to Q6 in NPU hardware without dropping packets (0 disables)."
 msgstr ""
 
+msgid "When rate is between CIR and PIR (PLCR Yellow), NPU microcode rewrites ECN-capable (ECT0/ECT1) IPv4/IPv6 packets to CE (0b11) in place and updates checksums incrementally for zero-loss congestion signaling."
+msgstr ""
+
+msgid "When the queue split is active, domain OAF rules are synced to dnsmasq nftset for first-packet classification."
+msgstr ""
+
 msgid "Whitelist"
+msgstr ""
+
+msgid "Whitelist IP/CIDR"
 msgstr ""
 
 msgid "Whitelist Only (prevent unprivileged LAN apps from spoofing EF)"
@@ -768,65 +4639,410 @@ msgstr ""
 msgid "Whole LAN Device (Hardware MAC Policer 0x414/0x814)"
 msgstr ""
 
+msgid "Whole-device Hardware MAC Token Bucket (0x414/0x814)"
+msgstr ""
+
+msgid "Whole-device hardware MAC limit applied."
+msgstr ""
+
+msgid "Whole-device hardware MAC limit removed."
+msgstr ""
+
+msgid "Whole-device traffic"
+msgstr ""
+
+msgid "Will write and enable:"
+msgstr ""
+
+msgid "Windows Update"
+msgstr ""
+
+msgid "With rate"
+msgstr ""
+
+msgid "Without rules, SQM still shapes aggregate bandwidth and host/app limits, but Q0–Q7 stay even."
+msgstr ""
+
+msgid "Work-Conserving Auto (100% full speed when idle, PLCR only under Q0–Q5 contention)"
+msgstr ""
+
+msgid "Work-Conserving HW DWRR"
+msgstr ""
+
+msgid "Xiami Music"
+msgstr ""
+
+msgid "Xianyu"
+msgstr ""
+
+msgid "Xianyu Video"
+msgstr ""
+
+msgid "Xiaohongshu"
+msgstr ""
+
+msgid "Xiaomi App Store"
+msgstr ""
+
+msgid "Xigua Video"
+msgstr ""
+
+msgid "Ximalaya"
+msgstr ""
+
+msgid "Xunlei"
+msgstr ""
+
+msgid "Yang Video"
+msgstr ""
+
+msgid "Yanxuan"
+msgstr ""
+
+msgid "Yidui"
+msgstr ""
+
+msgid "Yizhibo"
+msgstr ""
+
+msgid "Youdao Dictionary"
+msgstr ""
+
+msgid "Youku & Kumiao"
+msgstr ""
+
+msgid "Youpin"
+msgstr ""
+
+msgid "ZCAM/DDR flows · per-flow/MAC limits"
+msgstr ""
+
+msgid "ZTE NPU Smart Traffic Shaping Engine"
+msgstr ""
+
 msgid "ZTE SQM"
 msgstr ""
 
 msgid "ZTE Smart Hardware SQM"
 msgstr ""
 
+msgid "Zero built-in rules · external OAF engine"
+msgstr ""
+
+msgid "Zero-builtin mode: the firmware ships no default application/port/protocol signatures. Currently loaded into the kernel: "
+msgstr ""
+
+msgid "Zhihu"
+msgstr ""
+
+msgid "Zhuanzhuan"
+msgstr ""
+
+msgid "[Not hardware] Downstream BT in a CPU software queue (legacy setting, not recommended)"
+msgstr ""
+
+msgid "aa:bb:cc:dd:ee:ff or 192.168.x.x"
+msgstr ""
+
+msgid "acknowledged at "
+msgstr ""
+
+msgid "active hardware rate-limit rules (whole-device MAC buckets "
+msgstr ""
+
+msgid "ago"
+msgstr ""
+
+msgid "another "
+msgstr ""
+
+msgid "append"
+msgstr ""
+
+msgid "application · "
+msgstr ""
+
+msgid "audit entries with config diffs and timestamps will appear here and can be rolled back in one click."
+msgstr ""
+
+msgid "category · "
+msgstr ""
+
+msgid "cleared "
+msgstr ""
+
+msgid "click to view individually "
+msgstr ""
+
+msgid "client "
+msgstr ""
+
+msgid "clients"
+msgstr ""
+
+msgid "compare up to "
+msgstr ""
+
+msgid "confirm removal of the external application signature database "
+msgstr ""
+
+msgid "covers "
+msgstr ""
+
+msgid "cumulative total "
+msgstr ""
+
+msgid "cumulative upload "
+msgstr ""
+
+msgid "current OAF rules: "
+msgstr ""
+
+msgid "currently active "
+msgstr ""
+
+msgid "custom_oaf.cfg saved (SQM is disabled; enable it in Flow Overview → Basic Settings and save to activate the queue split)."
+msgstr ""
+
+msgid "custom_oaf.cfg saved (currently balanced pass-through; switch back to Smart Queue Priority to activate the Q0–Q7 split)."
+msgstr ""
+
+msgid "custom_oaf.cfg saved; hardware queue split and rule table synced."
+msgstr ""
+
+msgid "detected "
+msgstr ""
+
+msgid "detected whole-device policy limit "
+msgstr ""
+
+msgid "devices"
+msgstr ""
+
+msgid "dnsmasq nftset Acceleration"
+msgstr ""
+
+msgid "domain match "
+msgstr ""
+
+msgid "download "
+msgstr ""
+
+msgid "download suppression: three-stage smart · "
+msgstr ""
+
+msgid "e.g. 100"
+msgstr ""
+
+msgid "e.g. 1000"
+msgstr ""
+
+msgid "e.g. Kids tablet / Living room TV / Office PC"
+msgstr ""
+
+msgid "e.g. after limiting gaming to 20 Mbps"
+msgstr ""
+
+msgid "entries"
+msgstr ""
+
+msgid "events"
+msgstr ""
+
+msgid "every "
+msgstr ""
+
+msgid "exercise snapshots imported: added "
+msgstr ""
+
+msgid "exported "
+msgstr ""
+
+msgid "first "
+msgstr ""
+
+msgid "flows)"
+msgstr ""
+
+msgid "h"
+msgstr ""
+
+msgid "host "
+msgstr ""
+
+msgid "host limit "
+msgstr ""
+
+msgid "iQIYI"
+msgstr ""
+
+msgid "idle · last active "
+msgstr ""
+
+msgid "interface "
+msgstr ""
+
+msgid "linked "
+msgstr ""
+
+msgid "live · "
+msgstr ""
+
+msgid "loaded "
+msgstr ""
+
+msgid "min"
+msgstr ""
+
+msgid "no auto-refresh on this view · last "
+msgstr ""
+
+msgid "oaf.db disabled · "
+msgstr ""
+
+msgid "oaf.db not installed"
+msgstr ""
+
+msgid "oaf.db passed ZOAF validation and was atomically installed; hardware rules and the Q0–Q7 split are hot-synced."
+msgstr ""
+
+msgid "oaf.db passed ZOAF validation and was installed to /etc/sqm-npu/oaf.db (SQM is disabled; enable it in Flow Overview → Basic Settings and save to activate the queue split)."
+msgstr ""
+
+msgid "oaf.db passed ZOAF validation and was installed to /etc/sqm-npu/oaf.db (currently balanced pass-through; switch back to Smart Queue Priority to activate the Q0–Q7 split)."
+msgstr ""
+
+msgid "oaf.db validation failed ("
+msgstr ""
+
+msgid "oaf.db · disabled ("
+msgstr ""
+
+msgid "oaf.db · invalid format"
+msgstr ""
+
+msgid "oaf.db · not installed"
+msgstr ""
+
+msgid "other "
+msgstr ""
+
+msgid "over the limit; removing the oldest "
+msgstr ""
+
+msgid "per-device limit · "
+msgstr ""
+
+msgid "policy limit "
+msgstr ""
+
+msgid "pon (Optical PON WAN)"
+msgstr ""
+
+msgid "primary queue "
+msgstr ""
+
+msgid "quantum "
+msgstr ""
+
+msgid "quick setup applied: SQM enabled, download "
+msgstr ""
+
+msgid "range "
+msgstr ""
+
+msgid "replace"
+msgstr ""
+
+msgid "restores the full sqm-npu configuration before this operation (including "
+msgstr ""
+
+msgid "rules"
+msgstr ""
+
+msgid "run "
+msgstr ""
+
+msgid "running ↑ "
+msgstr ""
+
+msgid "s"
+msgstr ""
+
+msgid "skipped "
+msgstr ""
+
+msgid "snapshots can be compared; uncheck one first."
+msgstr ""
+
+msgid "to"
+msgstr ""
+
+msgid "to schedule by app/category, prepare your own rules and import them in App Rules."
+msgstr ""
+
+msgid "total "
+msgstr ""
+
 msgid "uTP (BEP-29)"
 msgstr ""
 
-msgid "0 disables download port shaping on LAN SSCH port(s) (lan1..lan4 or lan-cpu0, keeping CPU/OMCI Port 8 untouched). Required when using downstream shared NPU policers or Autorate."
+msgid "upload "
 msgstr ""
 
-msgid "0 disables upload port shaping. On optical PON WAN, shapes business T-CONTs 1..15 in USCH while keeping T-CONT 0 (OMCI) open; on Ethernet WAN, shapes WAN SSCH. Max 2500000 kbit/s."
+msgid "vivo Store"
 msgstr ""
 
-msgid "Auto-detect active WAN"
+msgid "which lacks per-client dimensions; per-client details will be used automatically once mac-snap client app stats are available."
 msgstr ""
 
-msgid "Autorate [%s] RTT %.1fms (Δ+%.1fms · ↑%d%% ↓%d%%)"
+msgid "— Quick select from online clients —"
 msgstr ""
 
-msgid "Flow Caps:%d · Buckets:%d/%d"
+msgid "— Select an identified app or category to limit —"
 msgstr ""
 
-msgid "Hardware Queue (%s SSCH)"
+msgid "↑"
 msgstr ""
 
-msgid "Hardware Queue (WAN USCH/SSCH)"
+msgid "↓"
 msgstr ""
 
-msgid "Hardware Queue (pon USCH T-CONT 1..15)"
+msgid "、"
 msgstr ""
 
-msgid "Leave blank for automatic WAN detection, or select a physical WAN port, PON VLAN subinterface (e.g. pon.77), or PPPoE device. On optical PON WAN, USCH shapes and schedules business T-CONTs 1..15 while keeping T-CONT 0 (OMCI) unrestricted."
+msgid "。"
 msgstr ""
 
-msgid "NPU-first line-rate traffic shaping, custom OpenAppFilter (OAF) signature engine, Q0–Q7 hot weight tuning, and per-flow/group/MAC hardware rate limiting for ZX279133."
+msgid "」（"
 msgstr ""
 
-msgid "Probes:%d/%d · SNI:%d · Sigs:%d · Custom:%d"
+msgid "仅记录指标摘要，不修改设备配置 · 上限 %s 条"
 msgstr ""
 
-msgid "Schedules Q0 strictly ahead of Q1–Q7 in NPU USCH/SSCH hardware; keep Q0 safety cap enabled to prevent lower queues from starving."
+msgid "其余 %s 条快照仍保留。"
 msgstr ""
 
-msgid "Space-separated hardware scheduler weights (1–262143) for Q0 through Q7 on %s USCH/SSCH. Can also be hot-tuned directly in the dashboard above."
+msgid "将删除已保存的全部 %s 条演习快照。"
 msgstr ""
 
-msgid "Enable low-wear daily behavior history"
+msgid "记录保存/应用、热调权重、硬件限速与规则库操作，保留最近 %s 条；带快照的记录可恢复到该操作之前的完整配置（含权重与上下行/主机/应用限速）。"
 msgstr ""
 
-msgid "Behavior history NAND flush interval"
+msgid "（"
 msgstr ""
 
-msgid "Behavior history retention (days)"
+msgid "）"
 msgstr ""
 
-msgid "SQM is off. Without SQM only a rule that blocks a whole device works; rate limits, queues, quotas and rules for single applications or categories start to work when SQM is enabled."
+msgid "）。"
 msgstr ""
 
-msgid "Not active: SQM is off"
+msgid "）："
+msgstr ""
+
+msgid "）？"
+msgstr ""
+
+msgid "："
 msgstr ""
