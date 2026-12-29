@@ -2,7 +2,7 @@
 
 **简体中文** | [English](build-guide.en.md) · [返回项目首页](../../README.md) · [文档目录](../README.md)
 
-ZWRT 严格遵循标准 ImmortalWrt 目录与构建规范，**无需任何外部构建包装脚本或私有 `*.defconfig`**，直接通过 `make menuconfig` 或 3 行最小 `.config` 即可编译全部 30 款机型。
+ZWRT 严格遵循标准 ImmortalWrt 目录与构建规范，**无需任何外部构建包装脚本或私有 `*.defconfig`**，直接通过 `make menuconfig` 或 3 行最小 `.config` 即可编译全部支持机型（当前 `nnp` 分支仍处于测试状态，日常稳定使用请克隆 `next` 分支）。
 
 ---
 
@@ -27,7 +27,8 @@ sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bis
 ## 二、克隆仓库并安装 Feeds
 
 ```bash
-git clone -b next https://github.com/fxfall/ZWRT.git
+# 克隆当前 NNP 测试分支（如需日常稳定主线，请将 -b nnp 改为 -b next）
+git clone -b nnp https://github.com/fxfall/ZWRT.git
 cd ZWRT
 
 ./scripts/feeds update -a
@@ -38,11 +39,11 @@ cd ZWRT
 
 ## 三、选择机型并编译
 
-### 1. 两大 Target 架构说明
+### 1. 三大 Target 架构说明
 
 | Target System | Subtarget | 对应 `.config` 前缀 | 适用 SoC 与机型范围 |
 | :--- | :--- | :--- | :--- |
-| **`ZTE SoCs`** | **`ZX279133 based boards`** | `CONFIG_TARGET_zte_zx279133_DEVICE_<slug>=y` | **`ZX279133`（双核 A53）** 与 **`ZX279132`（四核 A53）** 全部 **29 款** NPU 硬件加速路由与光猫 |
+| **`ZTE SoCs`** | **`ZX279133 based boards`** | `CONFIG_TARGET_zte_zx279133_DEVICE_<slug>=y` | **`ZX279133`（双核 A53）** 与 **`ZX279132`（四核 A53）** 全部 NPU 硬件加速路由与光猫（33 款实体硬件 / 57 个 `.mk` Profile，含 `-nowifi` 变体） |
 | **`ZTE ZX279131`** | **`Generic ZX279131 boards`** | `CONFIG_TARGET_zx279131_generic_DEVICE_<slug>=y` | **`ZX279131`** 独立 PP/SW + TC flower 硬件流卸载光猫（如 `ruijie_t60g`） |
 | **`ZTE ZX279128`** | **`Generic ZX279128 boards`** | `CONFIG_TARGET_zx279128_generic_DEVICE_<slug>=y` | **`ZX279128S`**（ARMv7 双核 A9）独立 PPE + TC flower 硬件流卸载路由器（如 `zte_zxhn-z500`） |
 
@@ -72,7 +73,7 @@ make download -j$(nproc)
 make -j$(nproc)
 ```
 
-> 可将 `star_sg350h` 替换为任一已入库 Profile（完整 29 个标识符见主 [`README.md`](../../README.md) 机型总表）；构建产物输出至 `bin/targets/zte/zx279133/`。
+> 可将 `star_sg350h` 替换为任一已入库 Profile（完整列表见主 [`README.md`](../../README.md) 机型总表）；构建产物输出至 `bin/targets/zte/zx279133/`。
 
 **示例 2：`ZX279131` 架构机型（`ruijie_t60g`）**
 

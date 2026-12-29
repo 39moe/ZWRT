@@ -132,6 +132,7 @@ cat /sys/kernel/debug/nnp/ext_hooks
 # 2. Verify 8-core ME idle mask and BMU buffer conservation
 cat /sys/kernel/debug/nnp/me_stats
 
-# 3. Run full 9-domain NNP hardware self-test (including 8.v2-ext-hooks-tun)
+# 3. Run full 10-domain NNP hardware self-test (including 8.v2-ext-hooks-tun & 10.flowtable-hw-share) and direct-FT gate
 zwrt-ppu-selftest --all --json
+/usr/sbin/nnp_direct_ft_selftest.sh 2>/dev/null
 ```

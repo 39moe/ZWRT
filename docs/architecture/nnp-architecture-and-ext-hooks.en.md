@@ -21,9 +21,9 @@
 | :--- | :--- | :--- | :--- |
 | **Microcode Format** | Closed-source binaries split across incompatible wireless variants (`mcode_intel` / `mcode_mtk`) | 12 open-source IR modules compiled into unified `nnp.bin` / `nnp-eth.bin` with self-describing Manifest | Auditable single source of truth across boards |
 | **Platform Unification** | Split `ZX279133` / `ZX279132` drivers with hardcoded registers and legacy kernel patches | Single `nnp.ko` supporting both `ZX279133` & `ZX279132` with Manifest-driven hardware adaptation | Dramatically lower maintenance and clean module boundaries |
-| **IPv4 Flow Capacity** | `FAST_IKEY (0x2c)` limited to **4,096** slots; vendor `SE-DDR Type 2` hits lookup timeouts on silicon | **DDR 4-way 262,144 buckets** (`65,536 × 4`, `64B` each) + `SDT 2` ZCAM `1,408` slots | **64×** flow capacity, zero table thrashing under heavy concurrency |
-| **IPv6 & Dual-Stack PPPoE** | `mcode_intel` lacks symmetric dual-stack PPPoE; `mcode_mtk` omits `4in6` and 13 tables | Native **IPv6 Exact40 (`SDT 3`) + NAT66 (`SDT 9`) + XLATE46 (`SDT 10`) + VLAN/QinQ + PPPoE (`SDT 5`)** | One firmware handles ISP dual-stack PPPoE / DS-Lite / MAP-E |
-| **Wi-Fi 6/7 WOE Offload** | Relies on `0x533` (`ZX279132`-incompatible) and hardcoded microcode slots; unsafe hot-unload | **0-ERAM MLO `ext32` + dynamic `SDT 17/18` (4,096 slots) + `SPA_PROG` bidirectional 0-CPU offload** + V2 CPU-First fallback | **97–99%** bidirectional 0-CPU offload on GPON+PPPoE+5 GHz with 90%+ idle CPU |
+| **3-Tier Flow & Shared DDR Pool** | `FAST_IKEY (0x2c)` limited to **4,096** slots; vendor `SE-DDR Type 2` hits lookup timeouts on silicon | **`L1 NPU (0-pkt direct) → L2 SW → L3 CPU`** (`direct-FT v5`, 512 MiB floor); shared `SDT 2/3/9/10` 4-way SE-DDR pool (`229,376` / 56 chunks on 512M; `253,952` / 62 chunks on 1G) + ZCAM victim (`133`: `2,432` / `132`: `1,408`) + 1:1 `HW_AGE` on 133 | On-demand chunk growth, zero-leak aging, and `Soft-Park` (12k/6k cps) burst protection |
+| **IPv6 & Dual-Stack PPPoE** | `mcode_intel` lacks symmetric dual-stack PPPoE; `mcode_mtk` omits `4in6` and 13 tables | Native **IPv6 Exact40 (`SDT 3`) + NAPT66 (`SDT 9`) + XLATE46 (`SDT 10`) + VLAN/QinQ + PPPoE (`SDT 5`) + L2 FDB (`SDT 1=1024`) + FTTR `UNI 56 (0x0702)` (`SDT 13`)** | One firmware covers ISP dual-stack PPPoE, DS-Lite, and FTTR 0-CPU offload |
+| **Wi-Fi 6/7 WOE Offload** | Relies on `0x533` (`ZX279132`-incompatible) and hardcoded microcode slots; unsafe hot-unload | **0-ERAM MLO `ext32` + dynamic `SDT 17/18` (4,096 slots) + `SPA_PROG` bidirectional 0-CPU offload** (20 `mt76` boards) + L2 SW / CPU control fallback | Bench-verified ~884 Mbps bidirectional on `G7615AV5` (~97.8% UL / 99.96% DL 0-CPU, `EQ2/EQ3` conserved) |
 | **Table Complexity** | **71** tightly coupled legacy tables with opaque boundaries | Streamlined to **20** well-defined logical SDTs (`SDT 0..18, 26` + DDR 4-way) | Deterministic lookup latency and statically verifiable WCET |
 | **QoS / SQM & Real-Time Stats** | Coupled to vendor `FFE` and proprietary tables | `SDT 11` (DSCP) + `SDT 26` (**4,096** `SE_PLCR` policers) + `SE_STAT 0x1d` (`base_blk=0x9081`, 1,024 per-flow/shared counter groups) | Zero overhead when disabled; exact per-flow real-time rates with zero double-counting |
 | **External Instruction Slots** | No dynamic pool; patching fixed addresses is risky and lacks verification/cleanup | Open **`PC [4096..8176)` 4,080-slot** dynamic pool (3 hook anchors + 4 `SPA_PROG`) with built-in ISA validator | Safe runtime hot-attach, hot-replace, and zero-residue unload |
@@ -40,19 +40,19 @@ Inspect live hardware bindings at `/sys/kernel/debug/nnp/tables`:
 | SDT ID | Logical Name | Backing Store | Key / Row | Depth | Key Params / Base Block | Purpose |
 | :---: | :--- | :---: | :---: | :---: | :--- | :--- |
 | **`0`** | `port_cfg` | ERAM | `4B / 16B` | `64` | `blk 20480` (6-bit mask) | Ingress port config (12-bit feature gate, PVID, NAT66 mode, MTU) |
-| **`1`** | `l2_fdb` | ZCAM | `8B / 16B` | `256` | `tid5=0x01` | Pure L2 hardware bridge MAC FDB |
-| **`2`** | `ipv4_flow` | ZCAM | `16B / 32B` | `cap 1536` (`1408` usable) | `tid5=0x02` | IPv4 5-tuple + `eff_vid12` ZCAM flow table (also Way 0 when DDR enabled) |
-| **`3`** | `ipv6_exact` | ZCAM | `40B / 16B` | `512` | `tid5=0x03` | Lossless 128-bit SIP+DIP + port + `eff_vid12` IPv6 flow table |
+| **`1`** | `l2_fdb` | ZCAM | `8B / 16B` | `1024` (ABI `256`) | `tid5=0x01` | Pure L2 hardware bridge MAC FDB (paired with `l2_fdb_shadow[1024]`) |
+| **`2`** | `ipv4_flow` | ZCAM + SE-DDR | `16B / 32B` | ZCAM `1536` (`1408` usable) + shared DDR | `tid5=0x02` | IPv4 5-tuple + `eff_vid12` flow table (shares 4-way SE-DDR pool with `SDT 3/9/10`) |
+| **`3`** | `ipv6_exact` | ZCAM + SE-DDR | `40B / 16B` | ZCAM `512` + shared DDR | `tid5=0x03` | Lossless 128-bit SIP+DIP + port + `eff_vid12` IPv6 flow table (shared SE-DDR pool) |
 | **`4`** | `nh_encap` | ZCAM | `4B / 32B` | `511` | `tid5=0x04` (`1..511`) | Shared NextHop encapsulation (MAC rewrite, VLAN/QinQ, PPPoE Push, PON GEM/QID, WOE `wcid12`/`ba_mask8`) |
 | **`5`** | `pppoe_sess` | ZCAM | `8B / 16B` | `64` | `tid5=0x05` | Ingress PPPoE session match & strip (Peer MAC + SID + outer VLAN) |
 | **`6`** | `vxlan_tep` | ZCAM | `16B / 32B` | `128` | `tid5=0x06` | VXLAN VTEP tunnel encap/decap table |
 | **`7`** | `ddos_reason` | ERAM | `4B / 16B` | `256` | `blk 20736` | DDoS protection & exception punt reason table |
 | **`8`** | `wiretap` | ZCAM | `16B / 16B` | `64` | `tid5=0x08` | Hardware mirroring / Wiretap match table |
-| **`9`** | `ipv6_napt66` | ZCAM | `28B / 32B` | `256` | `tid5=0x09` | IPv6 NAT66 / NPTv6 translation table (mutually exclusive with `SDT 3`) |
-| **`10`** | `xlate46` | ZCAM | `16B / 32B` | `133: 512` / `132: 256` | `tid5=0x0a` | IPv4 ↔ IPv6 translation (DS-Lite / 4in6 / XLATE46) |
+| **`9`** | `ipv6_napt66` | ZCAM + SE-DDR | `28B / 32B` | ZCAM `256` + shared DDR | `tid5=0x09` | IPv6 NAT66 / NPTv6 translation table (mutually exclusive with `SDT 3`, shared SE-DDR pool) |
+| **`10`** | `xlate46` | ZCAM + SE-DDR | `16B / 32B` | ZCAM `133: 512` / `132: 256` + shared DDR | `tid5=0x0a` | IPv4 ↔ IPv6 translation (DS-Lite / 4in6 / XLATE46, shared SE-DDR pool) |
 | **`11`** | `sqm_dscp` | ERAM | `4B / 16B` | `64` | `blk 21248` | DSCP → hardware queue / SQM policy map |
 | **`12`** | `woe_sta` | ZCAM | `8B / 16B` | `512` | `tid5=0x0c` | Wi-Fi WOE STA session & forwarding table |
-| **`13`** | `fttr_node` | ZCAM | `8B / 16B` | `128` | `tid5=0x0d` | FTTR slave ONU node (`0x0703` companion tag) map |
+| **`13`** | `fttr_node` | ZCAM | `8B / 16B` | `128` | `tid5=0x0d` | FTTR slave ONU node (`0x0703` companion tag & `UNI 56` `0x0702` 0-CPU offload) map |
 | **`14`** | `acl_rule` | ZCAM | `16B / 16B` | `256` | `tid5=0x0e` | Hardware L3/L4 ACL filter & policy match table |
 | **`15`** | `fakeip_rss` | ERAM | `4B / 16B` | `64` | `blk 21504` | FakeIP / transparent proxy steering & multi-core RSS map |
 | **`16`** | `tun_dport` | ERAM | `4B / 16B` | `2048` | `blk 21568` | TUN / proxy destination port fast lookup bitmap |
@@ -60,11 +60,15 @@ Inspect live hardware bindings at `/sys/kernel/debug/nnp/tables`:
 | **`18`** | `woe_rx_ba` | ERAM | `4B / 16B` | `4096` | `blk 27712` (dynamic bind) | Wi-Fi WOE RX BA / NPPT Reorder window & control table |
 | **`26`** | `se_plcr` | SE_PLCR | `4B / 16B` | `4096` | `133: 40960` / `132: 45056` | Dual-bucket hardware policers (SQM / per-client limits / Wi-Fi AQL) |
 
-> Base `v2-xlate-mc` firmware binds the 16 core tables (`SDT 0..15, 26`); loading `kmod-zte-nnp-wed` idempotently binds `SDT 17` and `SDT 18` in ERAM and automatically rebinds them after firmware reloads.
+> Runtime `nnp.bin` exposes **21 base SDT entries** (`SDT 0..20`) plus `SDT 26` (`SE_PLCR`) and DDR way tables; loading `kmod-zte-nnp-wed` idempotently binds `SDT 17` and `SDT 18` in ERAM and automatically rebinds them after firmware reloads.
 
-### 3.2 DDR 4-Way IPv4 Flow Table & `SE_STAT 0x1d` Counters
+### 3.2 3-Tier Direct Offload (`direct-FT v5`), Shared 4-Way SE-DDR Pool & `SE_STAT 0x1d`
 
-- **DDR 4-Way Flow Table**: Way 0 reuses `SDT 2` (`TID5=2`), Ways 1..3 use `SDT 20/21/22` (`TID5={16, 20, 24}`), giving `65,536 × 4 = 262,144` buckets (`64B` per entry).
+- **Unidirectional 3-Tier Pipeline (`direct-FT v5`)**: `L1 NPU (0-pkt direct admission) → L2 SW Flowtable (fallback) → L3 CPU` with a **512 MiB minimum RAM baseline** (no 256 MiB / `Tier-S` profile).
+- **Shared 4-Way SE-DDR Hash Pool**: `SDT 2` (IPv4), `SDT 3` (IPv6), `SDT 9` (NAPT66), and `SDT 10` (4in6/XLATE46) share an on-demand chunked 4-way SE-DDR hash pool (`4,096` buckets / `128 KiB` per chunk, up to `64` chunks):
+  - **512 MiB (`ddr_tier=1`)**: `229,376` buckets (`56` chunks / `114,688` bidirectional flows); `zte-conntrack-tune` defaults to `114,688` (`98,304` on high-CMA 512 MiB).
+  - **1 GiB (`ddr_tier=2`)**: `253,952` buckets (`62` chunks / `126,976` bidirectional flows); `zte-conntrack-tune` defaults to `131,072`.
+- **ZCAM Victim Cache, `HW_AGE` & `Soft-Park`**: On-chip ZCAM quota is `5,119` (`4,863` max on `ZX279132`) with victim overflow capacity `2,432` (`ZX279133`) / `1,408` (`ZX279132`); `HW_AGE` is **1:1** (`262,144` deep) on `ZX279133` and **2:1** (`131,072` deep) on `ZX279132`. `Soft-Park` burst protection engages at `soft_park_enter_cps=12000` and exits at `soft_park_exit_cps=6000`.
 - **`SE_STAT 0x1d` Hardware Flow Stats**: `base_blk=0x9081`, `1,024` groups (`128` shared fallback + `896` dedicated per-flow slots) feeding `/proc/net/nf_flowtable_clients` and `sqm-npu-ctl connections` with exact real-time packet/byte rates and zero double-counting.
 
 ### 3.3 12 Port Feature Gate Bits (`SDT 0` Bits `0..11`)

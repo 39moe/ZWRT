@@ -2,7 +2,7 @@
 
 [简体中文](build-guide.md) | **English** · [Back to Project Root](../../README.en.md) · [Documentation](../README.en.md)
 
-ZWRT follows the standard ImmortalWrt build layout with **zero custom wrapper scripts and zero non-standard `*.defconfig` files**. All 30 board profiles build directly via `make menuconfig` or a minimal 3-line `.config`.
+ZWRT follows the standard ImmortalWrt build layout with **zero custom wrapper scripts and zero non-standard `*.defconfig` files**. All supported board profiles build directly via `make menuconfig` or a minimal 3-line `.config` (note that the `nnp` branch remains in testing status; clone `next` for daily production use).
 
 ---
 
@@ -27,7 +27,8 @@ sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bis
 ## 2. Clone Repository & Install Feeds
 
 ```bash
-git clone -b next https://github.com/fxfall/ZWRT.git
+# Clone the active NNP testing branch (use -b next for the stable mainline)
+git clone -b nnp https://github.com/fxfall/ZWRT.git
 cd ZWRT
 
 ./scripts/feeds update -a
@@ -38,11 +39,11 @@ cd ZWRT
 
 ## 3. Select Target Board & Build
 
-### 3.1 Two Target Families
+### 3.1 Three Target Families
 
 | Target System | Subtarget | `.config` Symbol Pattern | Covered SoCs & Boards |
 | :--- | :--- | :--- | :--- |
-| **`ZTE SoCs`** | **`ZX279133 based boards`** | `CONFIG_TARGET_zte_zx279133_DEVICE_<slug>=y` | All **29** NPU-accelerated **`ZX279133` (dual-core A53)** and **`ZX279132` (quad-core A53)** routers & PON ONUs |
+| **`ZTE SoCs`** | **`ZX279133 based boards`** | `CONFIG_TARGET_zte_zx279133_DEVICE_<slug>=y` | All NPU-accelerated **`ZX279133` (dual-core A53)** and **`ZX279132` (quad-core A53)** routers & PON ONUs (33 physical boards / 57 `.mk` profiles including `-nowifi` variants) |
 | **`ZTE ZX279131`** | **`Generic ZX279131 boards`** | `CONFIG_TARGET_zx279131_generic_DEVICE_<slug>=y` | Standalone **`ZX279131`** PP/SW + TC flower hardware-offloaded PON ONUs (`ruijie_t60g`) |
 | **`ZTE ZX279128`** | **`Generic ZX279128 boards`** | `CONFIG_TARGET_zx279128_generic_DEVICE_<slug>=y` | Standalone **`ZX279128S`** (ARMv7 dual-core A9) PPE + TC flower hardware-offloaded gateways (`zte_zxhn-z500`) |
 
@@ -72,7 +73,7 @@ make download -j$(nproc)
 make -j$(nproc)
 ```
 
-> Replace `star_sg350h` with any of the 29 profile slugs listed in the root [`README.en.md`](../../README.en.md). Firmware images are emitted under `bin/targets/zte/zx279133/`.
+> Replace `star_sg350h` with any profile slug listed in the root [`README.en.md`](../../README.en.md). Firmware images are emitted under `bin/targets/zte/zx279133/`.
 
 **Example 2: `ZX279131` Board (`ruijie_t60g`)**
 

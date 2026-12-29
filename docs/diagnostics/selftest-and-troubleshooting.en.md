@@ -8,7 +8,7 @@ Every `ZX279133` / `ZX279132` ZWRT `nnp` image ships with the onboard **NNP hard
 
 ## 1. Primary One-Command Verifier: `zwrt-ppu-selftest`
 
-`zwrt-ppu-selftest` automatically fingerprints the active board (`ZX279133 / ZX279132`, `DSA / direct ONU / ZX279201 companion`, `0-WOE / mt76 / ath12k`, `PON`, `USB`, `BTTL SEC`) and evaluates 9 NNP hardware acceleration domains (`PASS / FAIL / SKIP`):
+`zwrt-ppu-selftest` automatically fingerprints the active board (`ZX279133 / ZX279132`, `DSA / direct ONU / ZX279201 companion`, `0-WOE / mt76 / ath12k`, `PON`, `USB`, `BTTL SEC`) and evaluates 10 NNP hardware acceleration domains (`PASS / FAIL / SKIP`):
 
 ```bash
 # 1. Full hardware verification suite (recommended first step for bug reports)
@@ -17,14 +17,17 @@ zwrt-ppu-selftest --all
 # 2. Single-line machine-readable JSON summary (required in GitHub Issue form!)
 zwrt-ppu-selftest --all --json
 
-# 3. Specialized modes:
+# 3. 3-tier direct-FT gate (6 checks: L1.1/L1.2/L2.1/L2.2/L3.1/L4.1; expects PASS=6 FAIL=0 with WED, or PASS=5 SKIP=1 without WED)
+/usr/sbin/nnp_direct_ft_selftest.sh
+
+# 4. Specialized modes:
 zwrt-ppu-selftest --quick         # Non-intrusive read-only check (no probe packets, no SQM reload)
 zwrt-ppu-selftest --json          # Read-only quick check formatted as JSON
 zwrt-ppu-selftest --live-traffic  # Active gateway probe & BMU free-pool (steady-state delta == 0) zero-leak audit
 zwrt-ppu-selftest --toggle-test   # Exercise SQM policy reload when sqm-npu is enabled
 ```
 
-### Understanding the 9 `zwrt-ppu-selftest` Domains
+### Understanding the 10 `zwrt-ppu-selftest` Domains
 
 | Domain | Verification Scope & Expected Outcome |
 | :--- | :--- |
@@ -37,6 +40,7 @@ zwrt-ppu-selftest --toggle-test   # Exercise SQM policy reload when sqm-npu is e
 | **`7.v2-sqm-qos-userland`** | Verifies `/sys/kernel/debug/nnp/{qos,sqm}`, `SDT 26` PLCR/DSCP state, and 6 standalone userspace ELFs (including standalone `/usr/sbin/zte-client-limits`) |
 | **`8.v2-ext-hooks-tun`** | Verifies `/sys/kernel/debug/nnp/ext_hooks` (`ready=1`, `pool=[4096..8176)`, `free_slots/4080`, `active`) plus `wiretap`, `vxlan`, and `fakeip` offload state |
 | **`9.v2-usb-sec-periph`** | Verifies `/sys/kernel/debug/nnp/usb`, `/dev/zx279133-sec`, `/proc/crypto` BTTL SEC engine, and `/dev/peripheral` |
+| **`10.flowtable-hw-share`** | Cross-checks `/sys/kernel/debug/nnp/ft_stats` and `/proc/net/nf_flowtable_summary` for hardware offload share and zero quarantined entries (`quarantined > 0` fails; idle/no active HW flows auto-`SKIP`) |
 
 ---
 

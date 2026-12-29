@@ -11,20 +11,23 @@ ZWRT `nnp` 分支在所有 `ZX279133` / `ZX279132` 固件中内置了一站式 *
 `zwrt-ppu-selftest` 会自动识别当前设备硬件画像（`ZX279133 / ZX279132`、`DSA / 直连光猫 / ZX279201 伴随桥`、`0-WOE / mt76 / ath12k`、`PON`、`USB`、`BTTL SEC`），并逐域输出 `PASS / FAIL / SKIP` 判定：
 
 ```bash
-# 1. 全量自检（提 Issue 必跑：覆盖 9 大 NNP 加速域 + 网关流量探测 + SQM 策略重载自检）
+# 1. 全量自检（提 Issue 必跑：覆盖 10 大 NNP 加速域 + 网关流量探测 + SQM 策略重载自检）
 zwrt-ppu-selftest --all
 
 # 2. 结构化单行 JSON 汇总（提 Issue 必贴！与 --all 组合输出完整探测报告）
 zwrt-ppu-selftest --all --json
 
-# 3. 其他专项参数：
+# 3. 三层直通流表门禁脚本（6 项检查：L1.1/L1.2/L2.1/L2.2/L3.1/L4.1；含 WED 预期 PASS=6 FAIL=0，无 WED 预期 PASS=5 SKIP=1）
+/usr/sbin/nnp_direct_ft_selftest.sh
+
+# 4. 其他专项参数：
 zwrt-ppu-selftest --quick         # 纯只读毫秒级巡检（不发探测包、不触发 SQM 重载，适合业务高峰期采样）
 zwrt-ppu-selftest --json          # 单独执行等同 --quick --json（纯只读 JSON 输出）
 zwrt-ppu-selftest --live-traffic  # 单独执行网关探测流与 BMU 页池（bmu_free 稳态漂移 == 0）零泄漏审计
 zwrt-ppu-selftest --toggle-test   # 单独执行 NPU-SQM 运行期策略重载验证（若已启用 sqm-npu）
 ```
 
-### `zwrt-ppu-selftest` 9 大测试域判定基准
+### `zwrt-ppu-selftest` 10 大测试域判定基准
 
 | 测试域编号与名称 | 核验内容与预期通过条件 |
 | :--- | :--- |
@@ -37,6 +40,7 @@ zwrt-ppu-selftest --toggle-test   # 单独执行 NPU-SQM 运行期策略重载�
 | **`7.v2-sqm-qos-userland`** | 校验 `/sys/kernel/debug/nnp/{qos,sqm}`、`SDT 26` PLCR/DSCP 状态与 6 个核心独立用户态 ELF 完整性（含独立 `/usr/sbin/zte-client-limits`） |
 | **`8.v2-ext-hooks-tun`** | 校验 `/sys/kernel/debug/nnp/ext_hooks`（`ready=1`, `pool=[4096..8176)`, `free_slots/4080`, `active`）以及 `wiretap`、`vxlan`、`fakeip` 硬件分流状态 |
 | **`9.v2-usb-sec-periph`** | 校验 `/sys/kernel/debug/nnp/usb`、`/dev/zx279133-sec`、`/proc/crypto` BTTL SEC 硬件加解密引擎与 `/dev/peripheral` 状态 |
+| **`10.flowtable-hw-share`** | 联合 `/sys/kernel/debug/nnp/ft_stats` 与 `/proc/net/nf_flowtable_summary` 审计硬件流表卸载占比与异常隔离计数（`quarantined > 0` 判 `FAIL`；系统空闲或无活跃硬件流时自动标 `SKIP`） |
 
 ---
 

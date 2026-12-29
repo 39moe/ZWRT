@@ -23,9 +23,9 @@
 | :--- | :--- | :--- | :--- |
 | **微码形态与源码** | 闭源二进制，且不同无线平台分裂为 `mcode_intel` / `mcode_mtk` 等多套不兼容微码 | 12 个开源业务 IR 模块统一编译为 `nnp.bin` / `nnp-eth.bin`，自携带 Manifest | 零黑盒、可审计、跨机型单一真源 |
 | **驱动与平台统一** | `ZX279133` 与 `ZX279132` 驱动与寄存器硬编码分裂，严重耦合老旧内核补丁 | 单体 `nnp.ko` 统一支撑 `ZX279133` & `ZX279132`，按 Manifest 自动适配硬件差异 | 维护成本骤降，核心驱动与二级模块完全解耦 |
-| **IPv4 流表容量** | `FAST_IKEY (0x2c)` 仅 **4,096** 槽；原厂 `SE-DDR Type 2` 在实硅上存在查表超时 | **DDR 4-way 262,144 桶**（`65,536 × 4`，每项 `64B`）+ `SDT 2` ZCAM `1,408` 槽（禁用超时 Type 2） | 流表容量提升 **64×**，大并发/BT 场景零表项抖动 |
-| **IPv6 与双栈 PPPoE** | `mcode_intel` 缺对称双栈 PPPoE，`mcode_mtk` 缺 `4in6` 及 13 张表项 | 原生支持 **IPv6 Exact40（`SDT 3`）+ NAT66（`SDT 9`）+ XLATE46（`SDT 10`）+ VLAN/QinQ + PPPoE（`SDT 5`）** | 运营商双栈 PPPoE / DS-Lite / MAP-E 一套固件全通 |
-| **Wi-Fi 6/7 WOE 卸载** | 依赖 `0x533` 指令（`ZX279132` 不兼容）与硬编码微码槽，易触发卡死/不可热卸载 | **0-ERAM MLO `ext32` + 动态 `SDT 17/18`（4,096 槽）+ `SPA_PROG` 双向 0-CPU 卸载** + V2 CPU-First 兜底 | 实机 GPON+PPPoE+5GHz 达 **99% 下行 / 97% 上行** 0-CPU 卸载，CPU 90%+ 空闲 |
+| **三层流表与共享 DDR 池** | `FAST_IKEY (0x2c)` 仅 **4,096** 槽；原厂 `SE-DDR Type 2` 在实硅上存在查表超时 | **`L1 NPU (0-pkt 直通) → L2 SW → L3 CPU`**（`direct-FT v5`，512 MiB 底线）；`SDT 2/3/9/10` 共享 4-Way SE-DDR 池（512M **229,376 桶 / 56 chunks**，1G **253,952 桶 / 62 chunks**）+ ZCAM Victim（`133` `2,432` / `132` `1,408`）+ `133` 1:1 `HW_AGE` | 大并发按需扩容、精准老化零泄漏，内置 `Soft-Park`（12k/6k cps）抗建流风暴 |
+| **IPv6 与双栈 PPPoE** | `mcode_intel` 缺对称双栈 PPPoE，`mcode_mtk` 缺 `4in6` 及 13 张表项 | 原生支持 **IPv6 Exact40（`SDT 3`）+ NAPT66（`SDT 9`）+ XLATE46（`SDT 10`）+ VLAN/QinQ + PPPoE（`SDT 5`）+ L2 FDB（`SDT 1=1024`）+ FTTR `UNI 56 (0x0702)`（`SDT 13`）** | 运营商双栈 PPPoE / DS-Lite / FTTR 一套固件全通 |
+| **Wi-Fi 6/7 WOE 卸载** | 依赖 `0x533` 指令（`ZX279132` 不兼容）与硬编码微码槽，易触发卡死/不可热卸载 | **0-ERAM MLO `ext32` + 动态 `SDT 17/18`（4,096 槽）+ `SPA_PROG` 双向 0-CPU 卸载**（覆盖 20 款 `mt76` 机型）+ L2 SW / CPU 控制面兜底 | `G7615AV5` 实测双向 ~884 Mbps（UL ~97.8% / DL 99.96% 0-CPU，`EQ2/EQ3` 100% 守恒） |
 | **表项组织复杂度** | **71 张**历史遗留表项高度耦合，边界不透明 | 精简重构为 **20 张职责清晰的逻辑 SDT**（`SDT 0..18, 26` + DDR 4-way） | 查找确定性高，单包流水线预算可静态验证 |
 | **QoS / SQM 硬件限速** | 与原厂 `FFE` / 多层私有表绑定，难与 OpenWrt 流表/SQM 协同 | `SDT 11`（DSCP 映射）+ `SDT 26`（**4,096 组** `SE_PLCR` 硬件限速器），按端口特性位门控 | 关闭时零额外开销，开启时支持精细每终端/队列硬件限速 |
 | **扩展指令槽能力** | 无标准动态槽池，修改或追加逻辑需冒险覆写固定地址，缺乏校验器与清理闭环 | 开放 **`PC [4096..8176)` 4,080 槽**动态池（3 锚点 Hook + 4 `SPA_PROG`），内建硬件指令校验器 | 支持外挂驱动运行时热挂载、热替换与零残留卸载 |
@@ -42,19 +42,19 @@
 | SDT 编号 | 逻辑名称 | 存储介质 | Key / Row 字节 | 容量 / 深度 | 关键参数 / 起始块 | 功能说明 |
 | :---: | :--- | :---: | :---: | :---: | :--- | :--- |
 | **`0`** | `port_cfg` | ERAM | `4B / 16B` | `64` | `blk 20480`（6-bit 掩码） | 入向物理/虚拟端口配置（12-bit 特性门控、PVID、NAT66 模式、MTU） |
-| **`1`** | `l2_fdb` | ZCAM | `8B / 16B` | `256` | `tid5=0x01` | 纯二层硬件桥接 MAC FDB 转发表 |
-| **`2`** | `ipv4_flow` | ZCAM | `16B / 32B` | `cap 1536`（实 `1408`） | `tid5=0x02` | IPv4 五元组 + `eff_vid12` ZCAM 精确流表（启用 DDR 时兼作 Way 0） |
-| **`3`** | `ipv6_exact` | ZCAM | `40B / 16B` | `512` | `tid5=0x03` | IPv6 无损 128-bit SIP+DIP + 端口 + `eff_vid12` 精确转发流表 |
+| **`1`** | `l2_fdb` | ZCAM | `8B / 16B` | `1024`（ABI 256） | `tid5=0x01` | 纯二层硬件桥接 MAC FDB 转发表（配 `l2_fdb_shadow[1024]`） |
+| **`2`** | `ipv4_flow` | ZCAM + SE-DDR | `16B / 32B` | ZCAM `1536`（实 `1408`）+ 共享 DDR | `tid5=0x02` | IPv4 五元组 + `eff_vid12` 流表（与 `SDT 3/9/10` 共享 4-Way SE-DDR 池） |
+| **`3`** | `ipv6_exact` | ZCAM + SE-DDR | `40B / 16B` | ZCAM `512` + 共享 DDR | `tid5=0x03` | IPv6 无损 128-bit SIP+DIP + 端口 + `eff_vid12` 精确转发流表（共享 SE-DDR 池） |
 | **`4`** | `nh_encap` | ZCAM | `4B / 32B` | `511` | `tid5=0x04`（索引 `1..511`） | 共享 NextHop 封装表（MAC 改写、VLAN/QinQ、PPPoE Push、PON GEM/QID 或 WOE `wcid12`/`ba_mask8`） |
 | **`5`** | `pppoe_sess` | ZCAM | `8B / 16B` | `64` | `tid5=0x05` | 入向 PPPoE Session 识别与剥离会话表（Peer MAC + SID + 外层 VLAN） |
 | **`6`** | `vxlan_tep` | ZCAM | `16B / 32B` | `128` | `tid5=0x06` | VXLAN VTEP 隧道端点与封装/解封装表 |
 | **`7`** | `ddos_reason` | ERAM | `4B / 16B` | `256` | `blk 20736` | DDoS 防护与异常上送原因码表 |
 | **`8`** | `wiretap` | ZCAM | `16B / 16B` | `64` | `tid5=0x08` | 硬件镜像 / Wiretap 抓包匹配表 |
-| **`9`** | `ipv6_napt66` | ZCAM | `28B / 32B` | `256` | `tid5=0x09` | IPv6 NAT66 / NPTv6 地址转换流表（与 `SDT 3` 水平互斥） |
-| **`10`** | `xlate46` | ZCAM | `16B / 32B` | `133: 512` / `132: 256` | `tid5=0x0a` | IPv4 ↔ IPv6 翻译（DS-Lite / 4in6 / XLATE46）流表 |
+| **`9`** | `ipv6_napt66` | ZCAM + SE-DDR | `28B / 32B` | ZCAM `256` + 共享 DDR | `tid5=0x09` | IPv6 NAT66 / NPTv6 地址转换流表（与 `SDT 3` 水平互斥，共享 SE-DDR 池） |
+| **`10`** | `xlate46` | ZCAM + SE-DDR | `16B / 32B` | ZCAM `133: 512` / `132: 256` + 共享 DDR | `tid5=0x0a` | IPv4 ↔ IPv6 翻译（DS-Lite / 4in6 / XLATE46）流表（共享 SE-DDR 池） |
 | **`11`** | `sqm_dscp` | ERAM | `4B / 16B` | `64` | `blk 21248` | DSCP → 硬件队列 / SQM 策略映射表 |
 | **`12`** | `woe_sta` | ZCAM | `8B / 16B` | `512` | `tid5=0x0c` | Wi-Fi WOE 终端会话与无线转发关联表 |
-| **`13`** | `fttr_node` | ZCAM | `8B / 16B` | `128` | `tid5=0x0d` | FTTR 从光猫节点（`0x0703` 伴生标签）映射表 |
+| **`13`** | `fttr_node` | ZCAM | `8B / 16B` | `128` | `tid5=0x0d` | FTTR 从光猫节点（`0x0703` 伴生标签与 `UNI 56` `0x0702` 0-CPU 转发）映射表 |
 | **`14`** | `acl_rule` | ZCAM | `16B / 16B` | `256` | `tid5=0x0e` | 硬件 L3/L4 ACL 过滤与策略匹配表 |
 | **`15`** | `fakeip_rss` | ERAM | `4B / 16B` | `64` | `blk 21504` | FakeIP / 透明代理分流与多核 RSS 映射表 |
 | **`16`** | `tun_dport` | ERAM | `4B / 16B` | `2048` | `blk 21568` | TUN / 代理目标端口快速识别表 |
@@ -62,14 +62,16 @@
 | **`18`** | `woe_rx_ba` | ERAM | `4B / 16B` | `4096` | `blk 27712`（动态按需绑定） | Wi-Fi WOE RX BA / NPPT Reorder 窗口与控制表 |
 | **`26`** | `se_plcr` | SE_PLCR | `4B / 16B` | `4096` | `blk 133: 40960` / `132: 45056` | 硬件双桶限速计量器（SQM / 每终端限速 / Wi-Fi AQL 控速） |
 
-> 注：`v2-xlate-mc` 基础固件默认内置 16 张核心表（`SDT 0..15, 26`）；当加载 `kmod-zte-nnp-wed` 等无线卸载模块时，`nnp` 会自动且幂等地动态绑定 `SDT 17` / `SDT 18` ERAM 区域，并在固件重载后自动重绑。
+> 注：运行时 `nnp.bin` 固件共暴露 **21 张基础 SDT**（`SDT 0..20`）以及 `SDT 26`（`SE_PLCR`）与 DDR Way 扩展表；当加载 `kmod-zte-nnp-wed` 等无线卸载模块时，`nnp` 会幂等地动态绑定 `SDT 17` / `SDT 18` ERAM 区域，并在固件重载后自动重绑。
 
-### 3.2 DDR v4 4-Way 超大流表
+### 3.2 三层直通架构（`direct-FT v5`）与共享 4-Way SE-DDR 流表池
 
-除片上 ZCAM 外，NNP 在外部 DDR 中启用了 **4-way 哈希 IPv4 流表**：
-- **组成**：Way 0 复用 `SDT 2`（`TID5=2`），Way 1..3 对应 `SDT 20 / 21 / 22`（`TID5 = {16, 20, 24}`）。
-- **容量**：每 Way `65,536` 桶 × 4 Way = **`262,144` 桶**。
-- **条目布局**：每项 `64B`（`16B` Key + `32B` Response + 对齐/元信息），可通过 `/sys/kernel/debug/nnp/ft_stats` 观测 `ddr_v4`、`ddr_ways`、`ddr_cuckoo` 与 `smmu_err`。
+NNP `nnp` 测试分支已演进为单向三层流表架构 **`L1 NPU (0-pkt 直通准入) → L2 SW Flowtable (兜底) → L3 CPU`**，并确立 **512 MiB 为最低内存底线**（不再维护 256 MiB / `Tier-S` 裁剪档位）：
+- **共享 4-Way SE-DDR 池**：`SDT 2` (IPv4)、`SDT 3` (IPv6)、`SDT 9` (NAPT66) 与 `SDT 10` (4in6/XLATE46) 统一共享按需扩容的 4-Way SE-DDR 哈希池（每个 Chunk `4,096` 桶 / `128 KiB`，物理上限 `64 chunks`）：
+  - **512 MiB (`ddr_tier=1`)**：上限 **`229,376` 桶**（`56 chunks`，约 `114,688` 双向流）；`zte-conntrack-tune` 默认 `114,688`（高 CMA 512M 为 `98,304`）。
+  - **1 GiB (`ddr_tier=2`)**：上限 **`253,952` 桶**（`62 chunks`，约 `126,976` 双向流）；`zte-conntrack-tune` 默认 `131,072`。
+- **片上 ZCAM Victim 缓冲与 `HW_AGE`**：ZCAM 配额 `5,119`（`ZX279132` 上限 `4,863`），Victim 溢出缓冲 `ZX279133` **`2,432`** 槽 / `ZX279132` **`1,408`** 槽；硬件老化表在 `ZX279133` 上为 **1:1 `HW_AGE`**（`262,144` 深，零兄弟流滞留），在 `ZX279132` 上为 **2:1 `HW_AGE`**（`131,072` 深）。
+- **突刺保护与观测**：内置 `Soft-Park` 建流突刺保护（`soft_park_enter_cps=12000` / `soft_park_exit_cps=6000`），避免瞬时建流风暴阻塞控制面；可通过 `/sys/kernel/debug/nnp/{tables,ft_stats}` 实时查看 `ddr_chunks`、`ddr_active`、`ddr_sdt2/3/9/10`、`zcam_victim`、`smmu_err` 与 `stat_err`。
 
 ### 3.3 12 个端口特性门控位（`SDT 0` Feature Bits `0..11`）
 

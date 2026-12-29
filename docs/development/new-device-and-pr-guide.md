@@ -308,11 +308,14 @@ git status
 将编译产出的 `*-initramfs.itb`（通过 U-Boot TFTP 内存引导）或 `*-squashfs-sysupgrade.bin` 在真机启动后，SSH 登录执行内置的一站式硬件加速自检工具：
 
 ```bash
-# 完整执行 9 大 NNP 硬件加速域自检（含 ext_hooks 池、流表/BMU 零泄漏与 SQM 重载自检）
+# 完整执行 10 大 NNP 硬件加速域自检（含 ext_hooks 池、流表/BMU 零泄漏、SQM 重载与 flowtable-hw-share）
 zwrt-ppu-selftest --all
 
 # 导出结构化单行 JSON 汇总（贴入 PR 描述；与 --all 组合获取全量探测结果）
 zwrt-ppu-selftest --all --json
+
+# 三层直通流表门禁（含 WED 预期 PASS=6 FAIL=0，无 WED 预期 PASS=5 SKIP=1）
+/usr/sbin/nnp_direct_ft_selftest.sh
 ```
 
 确认输出中 **`FAIL=0`**（本机不存在的硬件如非 PON 机型的 `5.v2-pon-omci-serdes`、无 Wi-Fi 机型的 `2.v2-wifi-woe` 会自动校验 `0-WOE` 干净态或标记 `SKIP`）。

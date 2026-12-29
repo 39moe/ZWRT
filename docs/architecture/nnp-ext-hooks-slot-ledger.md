@@ -132,6 +132,7 @@ cat /sys/kernel/debug/nnp/ext_hooks
 # 2. 查看 8 核 ME 忙闲掩码与 BMU 缓冲守恒
 cat /sys/kernel/debug/nnp/me_stats
 
-# 3. 跑全量 NNP 9 域硬件自检（含 8.v2-ext-hooks-tun）
+# 3. 跑全量 NNP 10 域硬件自检（含 8.v2-ext-hooks-tun 与 10.flowtable-hw-share）及直通流表门禁
 zwrt-ppu-selftest --all --json
+/usr/sbin/nnp_direct_ft_selftest.sh 2>/dev/null
 ```

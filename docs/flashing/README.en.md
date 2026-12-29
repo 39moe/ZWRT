@@ -1,8 +1,8 @@
-# Flashing Safety Rules, Partition Schemes & 34-Board Index
+# Flashing Safety Rules, Partition Schemes & Board Index
 
 [简体中文](README.md) | **English** · [Back to Project Root](../../README.en.md) · [Documentation](../README.en.md)
 
-This directory covers **UART-TTL safety precautions, the five bootloader/partition schemes, and per-board flashing guides** for all **34 supported boards**.
+This directory covers **UART-TTL safety precautions, the five bootloader/partition schemes, and per-board flashing guides** for supported boards (the **`nnp`** branch remains in testing status; partition layouts match `next`, and live NNP bench progress is tracked in [`README.en.md`](../../README.en.md#current-hardware-test-progress-testing)).
 
 > [!WARNING]
 > **Five Mandatory Safety Rules Before Flashing**
@@ -26,7 +26,7 @@ This directory covers **UART-TTL safety precautions, the five bootloader/partiti
 
 ---
 
-## 2. 34-Board Flashing Index
+## 2. Board Flashing Index
 
 > Status badges: <kbd>🟢 Verified</kbd> (15) · <kbd>🟡 Partial</kbd> (6) · <kbd>🔵 Testing</kbd> (8) · <kbd>🧪 RAM-only</kbd> (5)
 

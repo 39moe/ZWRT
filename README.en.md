@@ -4,34 +4,53 @@
 
 [简体中文](README.md) | **English**
 
-> **Branch Notice**:
-> The **`nnp`** branch is the **testing & active development branch for ZWRT's clean-room open-source NNP (Native NPU Programmable Microcode Offload) stack**.
+> **Branch Notice (Testing Status)**:
+> The **`nnp`** branch is the **public testing & active development branch for ZWRT's clean-room open-source NNP (Native NPU Programmable Microcode Offload) stack** and **remains in testing status**. While the primary `ZX279133` bench platform (`G7615AV5`, 512 MiB) has completed its first end-to-end hardware validation pass, `ZX279132` regression testing, broader community board coverage, and edge-case paths are still actively being validated.
 > For long-term daily production stability, please use the mainline **[`next`](../../tree/next)** branch.
 
 Open-source [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) (`openwrt-25.12`, Linux `7.3.10`) firmware for ZTE **ZX279133 / ZX279132 / ZX279131** routers and 10G PON optical gateways.
 
 This branch replaces closed-source vendor `zte_fe` / `ppe` drivers and split proprietary microcode blobs with a clean-room open-source bare-metal NPU microcode (`nnp.bin`) and unified kernel driver (`kmod-nnp`), bridging standard Linux `nf_flow_table` directly to chip-level PPU/ZCAM/DDR/WOE/PON hardware pipelines.
 
-Contents: [Features](#features) · [Supported Devices](#supported-devices) · [Quick Build](#quick-build) · [Documentation](#documentation) · [Reporting Bugs & Contributing](#reporting-bugs--contributing) · [Acknowledgements & License](#acknowledgements--license)
+Contents: [Features](#features) · [Current Hardware Test Progress](#current-hardware-test-progress-testing) · [Supported Devices](#supported-devices) · [Quick Build](#quick-build) · [Documentation](#documentation) · [Reporting Bugs & Contributing](#reporting-bugs--contributing) · [Acknowledgements & License](#acknowledgements--license)
 
 ---
 
 ## Features
 
-- **NNP Full-Stack Hardware Packet Offload**: Hooks directly into OpenWrt's native `firewall4` / `nf_flow_table` offload (`FLOW_DISSECTOR_KEY_PPPOE`), accelerating IPv4/IPv6 (DDR 4-way 262,144 buckets + ZCAM Exact40 & NAT66), PPPoE, VLAN/QinQ, XLATE46 / DS-Lite, VXLAN, and pure L2 bridging at multi-gigabit / 10G line rates with 90%+ CPU idle (`ZX279133` and `ZX279132` share unified `kmod-nnp` + `nnp.bin`; `ZX279131` uses Ethernet TC flower offload).
-- **Native 10G PON & FTTR Support**: Supports direct XG-PON, XGS-PON, GPON, and 10G-EPON fiber connections (including dual-BoB hardware), automatic read-only factory optical calibration loading, and LuCI optical power/temperature & LOID / SN / MAC registration UI. Selected `ZX279201 + UX3326` FTTR gateways also include downlink mini-OLT management.
-- **100% Open-Source Wi-Fi 6 & Wi-Fi 7**: Replaces legacy closed-source `mtwifi` drivers with upstream open-source `mt76` (MT7916 / MT7993) and `ath12k` (QCN6224 / QCN9224), paired with `kmod-zte-nnp-wed` bidirectional 0-CPU WOE hardware offload (`SDT 17/18` + `SPA_PROG`), strict EQ2/EQ3 buffer conservation, automatic factory EEPROM extraction, and standard LuCI wireless management (802.11k/v/r and Wi-Fi 7 MLO).
+- **NNP 3-Tier Hardware Packet Offload**: Hooks directly into OpenWrt's native `firewall4` / `nf_flow_table` offload (`direct-FT v5`, including `FLOW_DISSECTOR_KEY_PPPOE`) with a unidirectional **`L1 NPU (0-pkt direct) → L2 SW Flowtable (fallback) → L3 CPU`** pipeline and a 512 MiB minimum RAM baseline. `SDT 2/3/9/10` (IPv4 / IPv6 / NAPT66 / 4in6·XLATE46) share a 4-way SE-DDR hash pool (`229,376` buckets / 56 chunks on 512 MiB; `253,952` buckets / 62 chunks on 1 GiB) with on-demand chunk growth, `Soft-Park` burst protection (`12,000 / 6,000 cps`), `SDT 1` L2 FDB expanded to `1,024` slots, ZCAM victim caches (`2,432` on 133 / `1,408` on 132), and 1:1 `HW_AGE` on `ZX279133`.
+- **Native 10G PON & FTTR Support**: Supports direct XG-PON, XGS-PON, GPON, and 10G-EPON fiber connections (including dual-BoB hardware), AXI-safe laser shutdown, same-mode `zte-pond` hot-restart protection, automatic read-only factory optical calibration loading, and LuCI optical power/temperature & LOID / SN / MAC registration UI. Selected `ZX279201 + UX3326` FTTR gateways support downlink mini-OLT management with end-to-end `UNI 56 (0x0702)` 0-CPU offload (`SDT 13`) and automatically hide internal conduit netdevs (`eth0`, `mini-olt`) in LuCI.
+- **100% Open-Source Wi-Fi 6 & Wi-Fi 7 (0-CPU WED)**: Replaces legacy closed-source `mtwifi` drivers with upstream open-source `mt76` (MT7916 / MT7993) and `ath12k` (QCN6224 / QCN9224), paired with `kmod-zte-nnp-wed` bidirectional 0-CPU WOE hardware offload (`SDT 17/18` + `SPA_PROG`, enabled across 20 `mt76` boards), strict EQ2/EQ3 buffer conservation, automatic factory EEPROM extraction, and standard LuCI wireless management (802.11k/v/r and Wi-Fi 7 MLO).
 - **Faster Proxies, VPNs & Hardware Crypto**: Includes `kmod-npu-tun` (batched XDP TUN path paired with NNP `SDT 15/16` Fake-IP/TUN hardware steering) for Mihomo, Sing-box, Tailscale, and WireGuard, plus the on-SoC BTTL SEC crypto engine for AES-GCM, SM4, SHA, IPsec, and TLS.
-- **Hardware SQM & Dynamic External Instruction Slots**: Ships with flat wire-speed forwarding by default and optional NPU hardware SQM (`SDT 26` 4,096 `SE_PLCR` policers + `SE_STAT 0x1d` real-time per-flow stats). External kernel modules can dynamically allocate PPU microcode slots inside `PC [4096..8176)` via `<zte/nnp_ext_api.h>` with static validation and 100% `IDLE` unload scrubbing.
+- **Hardware SQM & Dynamic External Instruction Slots**: Ships with flat wire-speed forwarding by default and optional NPU hardware SQM (`SDT 26` 4,096 `SE_PLCR` policers + DSCP classification/mapping + `SE_STAT 0x1d` real-time per-flow stats). External kernel modules can dynamically allocate PPU microcode slots inside `PC [4096..8176)` via `<zte/nnp_ext_api.h>` with static validation and 100% `IDLE` unload scrubbing.
 - **Standard ImmortalWrt Build System**: No custom build wrapper scripts. Select your device in `make menuconfig` and build. Adding a new community board typically requires only two standalone files (`.dts` + `.mk`).
 
 > Architecture references: [`docs/architecture/nnp-architecture-and-ext-hooks.en.md`](docs/architecture/nnp-architecture-and-ext-hooks.en.md) (NNP vs. OEM, SDT tables & ext-hook guide) · [`docs/architecture/nnp-ext-hooks-slot-ledger.en.md`](docs/architecture/nnp-ext-hooks-slot-ledger.en.md) (external instruction slot ledger & PR application form) · [`docs/build-and-packages/packages-matrix.en.md`](docs/build-and-packages/packages-matrix.en.md) (packages matrix).
 
 ---
 
+## Current Hardware Test Progress (Testing)
+
+> This branch **remains in testing status**. The summary below reflects real-hardware lab validation on our primary **`ZX279133` (`ZTE ZXHN G7615AV5`, 512 MiB DDR)** test bench across wired Ethernet (`lan1` WAN), dual-ONU GPON LOID + PPPoE, Wi-Fi 6 WED, and FTTR slave (`G1612-C`) topologies:
+
+| Test Suite | Status | Measured Bench Results (`G7615AV5` · `ZX279133` · 512 MiB) |
+| :--- | :--- | :--- |
+| **T0 Boot & Selftest Gates** | <kbd>🟢 Pass</kbd> | `nnp_direct_ft_selftest.sh` **PASS=6 / FAIL=0**; `zwrt-ppu-selftest --all --json` 10 domains **fail=0** (including `5.v2-pon-omci-serdes` PASS in live GPON `O5`, idle `10.flowtable-hw-share` auto-SKIP); LuCI hides `eth0`/`mini-olt` and reports accurate `hw/sw` offload counts |
+| **T1 IPv4/IPv6 & Shared DDR Scaling** | <kbd>🟢 Pass</kbd> | IPv4 UL/DL **941.3 / 941.0 Mbps** (`sirq 0.2%/0.3%`), IPv6 UL/DL **928.0 / 927.7 Mbps** (`sirq 0.0%/0.1%`), 0-pkt admission with zero loss; 10,400 single-stack / 12,800 dual-stack concurrent flows scale on demand to `4/56 chunks`, 1:1 `HW_AGE` drains cleanly to 0 with zero leaks |
+| **T2 NAPT66 / 4in6 / GPON+PPPoE** | <kbd>🟡 Core Pass</kbd> | **NAPT66 (`SDT 9`)** TCP/UDP 0 loss & clean teardown; **GPON `O5` + LOID + PPPoE (`SDT 5`)** UL **709** / DL **723 Mbps** (peer software `pppoe-server` bound), DUT `sirq 0.2%–0.9%`, same-mode `zte-pond` hot-restart stays online without deadlock; **4in6 (`SDT 10`)** `encap` hardware offloaded with 0 loss, `decap` via companion port falls back to L2 SW (`rej=1`, 0 loss; standalone NAT64 pending) |
+| **T3 L2 Bridging & FTTR (`UNI 56`)** | <kbd>🟢 Pass</kbd> | `SDT 1` L2 FDB `cap=1024` stable with 0 LRU evictions; FTTR slave `UNI 56 (0x0702)` end-to-end 0-CPU offload verified (`eth0 RX=0`, 80/80 1B–1452B frames, 0 loss) |
+| **T4 Wi-Fi WED / HW SQM / Burst Flush** | <kbd>🟢 Pass</kbd> | MT7916 WED bidirectional **~883.8 Mbps** (`sirq 2.98%`, UL ~97.8% / DL 99.96% 0-CPU, `EQ2=4096/4096` & `EQ3=4032/4032` conserved); `zte-client-limits` 200M hardware shaping UL 182.3 / DL 181.3 Mbps, unshaped 941.2 Mbps; `~23.8k flows/s` burst reaches 50,002 HW flows and `ifdown/ifup wan` flushes cleanly to 0 in <2s (`bmu_free` conserved) |
+
+**Pending Validation & Known Testing-Stage Items**:
+- **`ZX279132` full regression**: Architecture and capacity limits (2:1 `HW_AGE`, 512M/1G shared SE-DDR, 1,408 ZCAM victim) are in place, while full hardware stress regression on `direct-FT v5` is still pending.
+- **Edge-case paths**: `4in6 decap` over companion ports currently falls back cleanly to L2 SW; standalone NAT64, OAF + proxy high-concurrency stress, and stale `SDT 5` PPPoE session pruning across redials are still under iteration. OF `mediatek,eeprom-file` nodes for 3 `MT7916` boards are merged and `dtc`-verified, awaiting next image rebuild to confirm clean `dmesg` without `eeprom load fail`.
+- **Broader board matrix**: Community boards beyond the primary bench hardware are still being verified progressively.
+
+---
+
 ## Supported Devices
 
-The `nnp` branch currently supports **35 board profiles**. Check the **Status** and **Flashing Method** columns before building or flashing:
+The table below inherits **35 physical board entries** from `next` (`target/linux/zte/` contains 57 `.mk` profiles across 33 `ZX279133`/`ZX279132` boards including `-nowifi` variants, plus separate `ZX279131`/`ZX279128` targets). On the **`nnp` testing branch**, primary bench validation currently covers `ZX279133` (`G7615AV5`), with `ZX279132` and remaining boards undergoing ongoing NNP verification. Check the **Status** and **Flashing Method** columns before building or flashing:
 
 - <kbd>🟢 Verified</kbd> **(15 boards)**: Ready for daily persistent flash use. Configuration survives power cycles, and core Ethernet, PON (or DSA switch), and Wi-Fi paths are tested on real hardware.
 - <kbd>🟡 Partial</kbd> **(6 boards)**: Persistent boot or primary functions work on hardware, with specific peripherals still under repair or extra build requirements noted inline.
@@ -131,9 +150,9 @@ Detailed guides and technical references are organized by topic under [`docs/`](
 
 | Directory | English Docs | 中文文档 | Contents |
 | :--- | :--- | :--- | :--- |
-| **`docs/flashing/`** | [Flashing Safety & 33-Board Index](docs/flashing/README.en.md) | [刷机安全须知与 33 款机型刷机总表](docs/flashing/README.md) | 3.3V UART-TTL safety rules, comparison of the 5 partition schemes, and 22 per-board flashing guides |
+| **`docs/flashing/`** | [Flashing Safety & Board Index](docs/flashing/README.en.md) | [刷机安全须知与机型刷机总表](docs/flashing/README.md) | 3.3V UART-TTL safety rules, comparison of the 5 partition schemes, and 22 per-board flashing guides |
 | **`docs/build-and-packages/`** | [Build Guide](docs/build-and-packages/build-guide.en.md) · [Packages Matrix](docs/build-and-packages/packages-matrix.en.md) | [编译指南](docs/build-and-packages/build-guide.md) · [内置软件包与插件说明](docs/build-and-packages/packages-matrix.md) | Build dependencies, board-specific flags, default kernel/userspace drivers, and optional LuCI apps |
-| **`docs/diagnostics/`** | [Self-Test & Troubleshooting](docs/diagnostics/selftest-and-troubleshooting.en.md) | [硬件自检、常见排障与提单指南](docs/diagnostics/selftest-and-troubleshooting.md) | `zwrt-ppu-selftest` 9-domain guide, PON/Wi-Fi/SQM diagnostic CLI tools, and log redaction checklist |
+| **`docs/diagnostics/`** | [Self-Test & Troubleshooting](docs/diagnostics/selftest-and-troubleshooting.en.md) | [硬件自检、常见排障与提单指南](docs/diagnostics/selftest-and-troubleshooting.md) | `zwrt-ppu-selftest` 10-domain & `nnp_direct_ft_selftest.sh` guide, PON/Wi-Fi/SQM diagnostic CLI tools, and log redaction checklist |
 | **`docs/architecture/`** | **[NNP Architecture & Ext-Hooks Guide](docs/architecture/nnp-architecture-and-ext-hooks.en.md)** · **[External Slot Ledger & Application Form](docs/architecture/nnp-ext-hooks-slot-ledger.en.md)** | **[NNP 架构对比、SDT 表清单与外挂指令槽开发](docs/architecture/nnp-architecture-and-ext-hooks.md)** · **[外挂指令槽使用总表与申请表](docs/architecture/nnp-ext-hooks-slot-ledger.md)** | NNP vs. OEM comparison, logical SDT/DDR tables, `nnp_ext_api.h` development, active slot ledger & PR template |
 | **`docs/development/`** | [Board Porting & PR Standards](docs/development/new-device-and-pr-guide.en.md) | [新机型适配与 PR 提交规范](docs/development/new-device-and-pr-guide.md) | 10 OEM facts to collect before porting, `.dts + .mk` templates, patch hygiene, and microcode rules |
 
@@ -149,7 +168,8 @@ When reporting routing, PON registration, Wi-Fi, or stability issues, **log into
 cat /etc/os-release && uname -a
 zwrt-ppu-selftest --all
 zwrt-ppu-selftest --all --json
-cat /sys/kernel/debug/nnp/status /sys/kernel/debug/nnp/ft_stats /sys/kernel/debug/nnp/ext_hooks 2>/dev/null
+/usr/sbin/nnp_direct_ft_selftest.sh 2>/dev/null
+cat /sys/kernel/debug/nnp/status /sys/kernel/debug/nnp/tables /sys/kernel/debug/nnp/ft_stats /sys/kernel/debug/nnp/ext_hooks 2>/dev/null
 dmesg | grep -Ei 'zx27913|nnp|npu|ppu|pon|woe|wed|warn|bug|oops|panic' | tail -n 80
 ```
 
