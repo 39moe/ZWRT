@@ -1,0 +1,17 @@
+{
+	"luci-app-sfp": {
+		"description": "Grant access to SFP/SFP+ optical port diagnostics and speed control",
+		"read": {
+			"ubus": {
+				"luci.sfp": [ "status" ]
+			},
+			"uci": [ "sfp" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.sfp": [ "set_speed" ]
+			},
+			"uci": [ "sfp" ]
+		}
+	}
+}

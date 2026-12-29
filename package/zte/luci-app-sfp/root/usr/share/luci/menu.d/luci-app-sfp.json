@@ -1,0 +1,13 @@
+{
+	"admin/status/sfp": {
+		"title": "SFP Optical Port",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "status/sfp"
+		},
+		"depends": {
+			"acl": [ "luci-app-sfp" ]
+		}
+	}
+}

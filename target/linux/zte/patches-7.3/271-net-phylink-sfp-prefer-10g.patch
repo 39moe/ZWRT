@@ -1,0 +1,103 @@
+From: ZWRT <zwrt@fxfall.dev>
+Subject: [PATCH] net: phylink & sfp: prefer 10GBASE-R on multi-rate SFP+ and re-arm 10G on LOS-low
+
+1. In phylink_ethtool_ksettings_set() under AUTONEG_DISABLE, userspace
+   daemons such as OpenWrt netifd read ETHTOOL_GLINKSETTINGS while a
+   non-AN 10GBASE-R SFP+ link is down (receiving speed=SPEED_UNKNOWN,
+   duplex=DUPLEX_UNKNOWN, autoneg=0) and echo it back via
+   ETHTOOL_SLINKSETTINGS. Passing SPEED_UNKNOWN (-1) to
+   phy_caps_lookup() causes it to fall back to the lowest supported
+   speed (1000baseX on multi-rate 10G DAC/AOC modules). Preserve
+   pl->link_config.speed when known or pick the highest supported speed
+   (INT_MAX / DUPLEX_FULL) so multi-rate 10G SFP+ stays at 10GBASE-R.
+2. In sfp_module_parse_support(), extend the empty-compliance nominal
+   bit-rate fallback to also advertise 10000baseSR_Full / 10GBASE-R when
+   br_max >= 10300 MBd (e.g. non-standard 10G BiDi optical modules).
+3. In phylink_sfp_link_up(), re-run phylink_mac_initial_config() once
+   when a started, down optical 10GBASE-R port transitions from RX_LOS
+   asserted to cleared so SerDes lanes can re-arm CDR without requiring
+   a physical SFP module replug.
+
+Signed-off-by: ZWRT <zwrt@fxfall.dev>
+---
+--- a/drivers/net/phy/phylink.c
++++ b/drivers/net/phy/phylink.c
+@@ -3034,11 +3034,36 @@
+ 
+ 	/* FIXME: should we reject autoneg if phy/mac does not support it? */
+ 	switch (kset->base.autoneg) {
+-	case AUTONEG_DISABLE:
++	case AUTONEG_DISABLE: {
++		int req_speed;
++		unsigned int req_duplex;
++
++		/*
++		 * Userspace tools such as netifd may echo back SPEED_UNKNOWN
++		 * from ETHTOOL_GLINKSETTINGS when a non-AN interface (e.g.
++		 * 10GBASE-R SFP+) is down. Passing SPEED_UNKNOWN (-1) to
++		 * phy_caps_lookup() would fall back to the lowest supported
++		 * speed (e.g. 1000baseX on a 10G DAC); preserve the configured
++		 * speed or prefer the highest supported speed instead.
++		 */
++		if (kset->base.speed == (u32)SPEED_UNKNOWN) {
++			if (pl->link_config.speed != SPEED_UNKNOWN)
++				req_speed = pl->link_config.speed;
++			else
++				req_speed = INT_MAX;
++		} else {
++			req_speed = kset->base.speed;
++		}
++		if (kset->base.duplex == DUPLEX_UNKNOWN)
++			req_duplex = pl->link_config.duplex != DUPLEX_UNKNOWN ?
++				     pl->link_config.duplex : DUPLEX_FULL;
++		else
++			req_duplex = kset->base.duplex;
++
+ 		/* Autonegotiation disabled, select a suitable speed and
+ 		 * duplex.
+ 		 */
+-		c = phy_caps_lookup(kset->base.speed, kset->base.duplex,
++		c = phy_caps_lookup(req_speed, req_duplex,
+ 				    pl->supported, false);
+ 		if (!c)
+ 			return -EINVAL;
+@@ -3056,6 +3081,7 @@
+ 		config.speed = c->speed;
+ 		config.duplex = c->duplex;
+ 		break;
++	}
+ 
+ 	case AUTONEG_ENABLE:
+ 		/* If we have a fixed link, allow autonegotiation (since that
+@@ -3927,6 +3953,18 @@
+ 
+ 	ASSERT_RTNL();
+ 
++	/*
++	 * Optical 10GBASE-R SerDes lanes may fail CDR lock if initially
++	 * brought up with RX_LOS asserted (no fiber plugged in). Re-run
++	 * major_config once on LOS-low transition so MAC/SerDes finish hooks
++	 * can re-arm CDR without requiring a physical module replug.
++	 */
++	if (!pl->phydev &&
++	    !test_bit(PHYLINK_DISABLE_STOPPED, &pl->phylink_disable_state) &&
++	    !pl->old_link_state &&
++	    pl->link_config.interface == PHY_INTERFACE_MODE_10GBASER)
++		phylink_mac_initial_config(pl, false);
++
+ 	phylink_enable_and_run_resolve(pl, PHYLINK_DISABLE_LINK);
+ }
+ 
+--- a/drivers/net/phy/sfp-bus.c
++++ b/drivers/net/phy/sfp-bus.c
+@@ -300,6 +300,10 @@
+ 	 * 2500BASE-X, so we allow some slack here.
+ 	 */
+ 	if (linkmode_empty(modes) && br_nom) {
++		if (br_min <= 12000 && br_max >= 10300) {
++			phylink_set(modes, 10000baseSR_Full);
++			__set_bit(PHY_INTERFACE_MODE_10GBASER, interfaces);
++		}
+ 		if (br_min <= 1300 && br_max >= 1200) {
+ 			phylink_set(modes, 1000baseX_Full);
+ 			__set_bit(PHY_INTERFACE_MODE_1000BASEX, interfaces);

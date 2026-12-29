@@ -31,7 +31,7 @@
  *                * lan1..lan4: 4x 1GbE internal GE PHYs 0xa..0xd on &mdio0
  *                  (LAN1 = SMAC2/port@2, LAN2 = SMAC3/port@3,
  *                   LAN3 = SMAC0/port@0, LAN4 = SMAC1/port@1)
- *                * lan5:       1x 2.5GbE Realtek RTL8221B (C45 @ MDIO0 PHY 1 ->
+ *                * eth0:       1x 2.5GbE Realtek RTL8221B (C45 @ MDIO0 PHY 1 ->
  *                  XMAC1/XPCS1/Uni-SerDes Lane 1; 2.5G_PHY_RST on gpio2.4 is
  *                  released high by U-Boot and intentionally not pulsed on ifup)
  *                * Internal FTTR (swport=4, XMAC0 -> external SRAM FPGA + UX3326):
@@ -221,7 +221,7 @@
  * HD3SS3212 SEL=HIGH routes Lane 1 straight to the SFP cage (sfp_port).
  */
 &nppt {
-	label = "lan5";
+	label = "eth0";
 	phy-mode = "10gbase-r";
 	managed = "in-band-status";
 	sfp = <&sfp_port>;
@@ -234,7 +234,7 @@
  *  - LAN2 = swport 3 (SMAC3 / port@3 / PHY 0xd)
  *  - LAN3 = swport 0 (SMAC0 / port@0 / PHY 0xa)
  *  - LAN4 = swport 1 (SMAC1 / port@1 / PHY 0xb)
- *  - 2.5G = swport 5 (XMAC1 / &nppt  / RTL8221B PHY 0x1 / SFP -> lan5, br-lan)
+ *  - 2.5G = swport 5 (XMAC1 / &nppt  / RTL8221B PHY 0x1 / SFP -> eth0, br-lan)
  */
 &direct_ge_ports {
 	port@0 {

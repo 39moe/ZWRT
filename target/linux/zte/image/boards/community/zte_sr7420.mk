@@ -28,6 +28,7 @@ define Device/zte_zxslc-sr7420
 	kmod-eeprom-at24 kmod-leds-zx279133-ledboard \
 	kmod-ath12k ath12k-firmware-qcn9274 wpad-openssl \
 	luci-app-zte-fwslot luci-i18n-zte-fwslot-zh-cn \
+	luci-app-sfp luci-i18n-sfp-zh-cn \
 	$(ZTE_WIFI_MESH_PACKAGES)
   KERNEL = kernel-bin | gzip | fit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
   IMAGES := $(if $(and $(SR7420_UBOOT_BIN),$(SR7420_HEADER_BIN)),sysupgrade.bin)

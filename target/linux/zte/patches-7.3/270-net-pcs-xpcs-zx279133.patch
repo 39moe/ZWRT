@@ -157,3 +157,22 @@ Subject: [PATCH] net: pcs: support the ZX279133 XPCS platform
  	__ETHTOOL_LINK_MODE_MASK_NBITS,
  };
  
+@@ -1131,6 +1133,18 @@
+ 		}
+ 
+ 		phylink_mii_c22_pcs_decode_state(state, neg_mode, bmsr, lpa);
++	} else {
++		bmsr = xpcs_read(xpcs, MDIO_MMD_VEND2, MII_BMSR);
++		if (bmsr < 0) {
++			state->link = false;
++			return bmsr;
++		}
++
++		state->link = !!(bmsr & BMSR_LSTATUS);
++		if (state->link) {
++			state->speed = SPEED_1000;
++			state->duplex = DUPLEX_FULL;
++		}
+ 	}
+ 
+ 	return 0;

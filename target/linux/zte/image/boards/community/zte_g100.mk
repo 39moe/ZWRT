@@ -36,7 +36,9 @@ define Device/zte_g100
 	wpad-openssl \
 	zte-wlan-caldata \
 	iw \
-	iwinfo
+	iwinfo \
+	luci-app-sfp \
+	luci-i18n-sfp-zh-cn
   SUPPORTED_DEVICES := zte,g100 zte,zxhn-g100
 endef
 TARGET_DEVICES += zte_g100

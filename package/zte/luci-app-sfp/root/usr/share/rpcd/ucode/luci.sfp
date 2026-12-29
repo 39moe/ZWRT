@@ -1,0 +1,520 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Native rpcd/ucode backend for luci-app-sfp (SFP/SFP+ diagnostics & speed control).
+'use strict';
+
+import { access, glob, popen, readfile } from 'fs';
+import { cursor } from 'uci';
+
+const VALID_MODES = [ 'auto', '10000', '2500', '1000_an', '1000_noan' ];
+const APPLY_BIN = '/usr/libexec/sfp-apply';
+
+const CONNECTOR_MAP = {
+	'0': 'Unknown',
+	'1': 'SC',
+	'2': 'Fibre Channel Style 1 Copper',
+	'3': 'Fibre Channel Style 2 Copper',
+	'4': 'BNC/TNC',
+	'5': 'Fibre Channel Coaxial',
+	'6': 'FiberJack',
+	'7': 'LC',
+	'8': 'MT-RJ',
+	'9': 'MU',
+	'10': 'SG',
+	'11': 'Optical Pigtail',
+	'12': 'MPO 1x12',
+	'13': 'MPO 2x16',
+	'32': 'HSSDC II',
+	'33': 'Copper Pigtail',
+	'34': 'RJ45',
+	'35': 'No Separable Connector',
+	'36': 'MXC 2x16'
+};
+
+const EXT_COMPLIANCE_MAP = {
+	'1': '100G AOC / 25GAUI C2M AOC',
+	'2': '100GBASE-SR4 / 25GBASE-SR',
+	'3': '100GBASE-LR4 / 25GBASE-LR',
+	'4': '100GBASE-ER4 / 25GBASE-ER',
+	'11': '100GBASE-CR4 / 25GBASE-CR CA-L',
+	'12': '25GBASE-CR CA-S',
+	'13': '25GBASE-CR CA-N',
+	'22': '10GBASE-T SFI',
+	'28': '10GBASE-T SR',
+	'29': '5GBASE-T',
+	'30': '2.5GBASE-T'
+};
+
+function readTrim(path) {
+	let data = readfile(path);
+	return data != null ? trim(data) : null;
+}
+
+function readInt(path) {
+	let v = readTrim(path);
+	if (v != null && match(v, /^-?[0-9]+$/))
+		return int(v);
+	return null;
+}
+
+function isValidIfname(name) {
+	return type(name) == 'string' && match(name, /^[A-Za-z0-9_-]{1,15}$/) != null;
+}
+
+function asciiField(raw, start, len) {
+	if (!raw || length(raw) < start + len)
+		return '';
+	let out = '';
+	for (let i = 0; i < len; i++) {
+		let b = ord(raw, start + i);
+		if (b >= 0x20 && b <= 0x7e)
+			out += chr(b);
+	}
+	return trim(out);
+}
+
+function u16be(raw, off) {
+	return (ord(raw, off) << 8) | ord(raw, off + 1);
+}
+
+function s16be(raw, off) {
+	let v = u16be(raw, off);
+	return v >= 0x8000 ? v - 0x10000 : v;
+}
+
+function readDtString(path) {
+	let data = readfile(path);
+	if (data == null)
+		return null;
+	let s = split(data, chr(0))[0];
+	return trim(s);
+}
+
+function discoverSfpPorts() {
+	let ports = [];
+	let dirs = glob('/sys/class/net/*');
+	if (!dirs)
+		return ports;
+
+	for (let d in dirs) {
+		let ifname = replace(d, /^.*\//, '');
+		if (!isValidIfname(ifname))
+			continue;
+
+		let directSfp = access(d + '/of_node/sfp');
+		let devOf = d + '/device/of_node';
+		let devHasSfp = access(devOf + '/sfp');
+		let devHasOpt = access(devOf + '/zte,sfp-optional');
+
+		let matched = false;
+		let hasSfpBus = false;
+		let hasSfpOpt = false;
+
+		if (directSfp) {
+			matched = true;
+			hasSfpBus = true;
+		} else if (devHasSfp || devHasOpt) {
+			let lbl = readDtString(devOf + '/label');
+			if (lbl && length(lbl) > 0) {
+				if (lbl == ifname) {
+					matched = true;
+					hasSfpBus = !!devHasSfp;
+					hasSfpOpt = !!devHasOpt;
+				}
+			} else if (!access(d + '/phydev')) {
+				matched = true;
+				hasSfpBus = !!devHasSfp;
+				hasSfpOpt = !!devHasOpt;
+			}
+		}
+
+		if (!matched)
+			continue;
+
+		ports[length(ports)] = {
+			ifname: ifname,
+			has_sfp_bus: hasSfpBus,
+			has_sfp_opt: hasSfpOpt
+		};
+	}
+
+	return sort(ports, (a, b) => a.ifname < b.ifname ? -1 : (a.ifname > b.ifname ? 1 : 0));
+}
+
+function findSfpPlatformDev() {
+	let dirs = glob('/sys/bus/platform/drivers/sfp/*');
+	if (!dirs)
+		return null;
+	for (let d in dirs) {
+		let base = replace(d, /^.*\//, '');
+		if (base == 'bind' || base == 'unbind' || base == 'uevent' || base == 'module')
+			continue;
+		if (access(d + '/uevent'))
+			return base;
+	}
+	return null;
+}
+
+function readDebugState(sfpDev) {
+	let candidates = [];
+	if (sfpDev)
+		push(candidates, '/sys/kernel/debug/' + sfpDev + '/state');
+	push(candidates, '/sys/kernel/debug/sfp/state');
+
+	let raw = null;
+	for (let path in candidates) {
+		raw = readfile(path);
+		if (raw)
+			break;
+	}
+	if (!raw)
+		return null;
+
+	let st = {};
+	for (let line in split(raw, /\n/)) {
+		let idx = index(line, ':');
+		if (idx <= 0)
+			continue;
+		let k = trim(substr(line, 0, idx));
+		let v = trim(substr(line, idx + 1));
+		if (k == 'Module state') st.module_state = v;
+		else if (k == 'Device state') st.device_state = v;
+		else if (k == 'Main state') st.main_state = v;
+		else if (k == 'Signalling rate') st.signalling_rate = v;
+		else if (k == 'moddef0') st.moddef0 = int(v);
+		else if (k == 'rx_los') st.rx_los = int(v);
+		else if (k == 'tx_fault') st.tx_fault = int(v);
+		else if (k == 'tx_disable') st.tx_disable = int(v);
+	}
+	return st;
+}
+
+function readHwmonDdm(sfpDev) {
+	let dirs = [];
+	if (sfpDev)
+		dirs = glob('/sys/bus/platform/drivers/sfp/' + sfpDev + '/hwmon/hwmon*') || [];
+	if (!length(dirs)) {
+		let all = glob('/sys/class/hwmon/hwmon*') || [];
+		for (let d in all) {
+			let nm = readTrim(d + '/name');
+			if (nm && index(nm, 'sfp') >= 0)
+				push(dirs, d);
+		}
+	}
+	if (!length(dirs))
+		return null;
+
+	let h = dirs[0];
+	let tempMc = readInt(h + '/temp1_input');
+	let voltMv = readInt(h + '/in0_input');
+	let currMa = readInt(h + '/curr1_input');
+	let txUw = readInt(h + '/power1_input');
+	let rxUw = readInt(h + '/power2_input');
+
+	if (tempMc == null && voltMv == null && currMa == null && txUw == null && rxUw == null)
+		return null;
+
+	return {
+		source: 'hwmon',
+		temp_mc: tempMc,
+		voltage_mv: voltMv,
+		tx_bias_ma: currMa,
+		tx_power_uw: txUw,
+		rx_power_uw: rxUw,
+		alarms: {
+			temp_high: readInt(h + '/temp1_max_alarm') == 1,
+			temp_low: readInt(h + '/temp1_min_alarm') == 1,
+			voltage_high: readInt(h + '/in0_max_alarm') == 1,
+			voltage_low: readInt(h + '/in0_min_alarm') == 1,
+			bias_high: readInt(h + '/curr1_max_alarm') == 1,
+			tx_high: readInt(h + '/power1_max_alarm') == 1,
+			tx_low: readInt(h + '/power1_min_alarm') == 1,
+			rx_high: readInt(h + '/power2_max_alarm') == 1,
+			rx_low: readInt(h + '/power2_min_alarm') == 1
+		}
+	};
+}
+
+function readRawEeprom(ifname, allowAt24) {
+	let raw = '';
+	let p = popen('ethtool -m ' + ifname + ' raw on 2>/dev/null', 'r');
+	if (p) {
+		raw = p.read(512) || '';
+		p.close();
+	}
+	if (length(raw) >= 96)
+		return raw;
+
+	if (allowAt24) {
+		let devs = glob('/sys/bus/i2c/devices/*-0050/eeprom') || [];
+		for (let path in devs) {
+			let data = readfile(path, 256);
+			if (data && length(data) >= 96)
+				return data;
+		}
+	}
+	return null;
+}
+
+function parseEeprom(raw) {
+	if (!raw || length(raw) < 96)
+		return null;
+
+	let idByte = ord(raw, 0);
+	if (idByte == 0x00 || idByte == 0xff)
+		return null;
+
+	let connByte = ord(raw, 2);
+	let b3 = ord(raw, 3);
+	let b6 = ord(raw, 6);
+	let b8 = ord(raw, 8);
+	let b36 = ord(raw, 36);
+
+	let compliance = [];
+	if (b3 & 0x10) push(compliance, '10GBASE-SR');
+	if (b3 & 0x20) push(compliance, '10GBASE-LR');
+	if (b3 & 0x40) push(compliance, '10GBASE-LRM');
+	if (b3 & 0x80) push(compliance, '10GBASE-ER');
+	if (b6 & 0x01) push(compliance, '1000BASE-SX');
+	if (b6 & 0x02) push(compliance, '1000BASE-LX');
+	if (b6 & 0x04) push(compliance, '1000BASE-CX');
+	if (b6 & 0x08) push(compliance, '1000BASE-T');
+	if (b8 & 0x04) push(compliance, 'Passive DAC');
+	if (b8 & 0x08) push(compliance, 'Active AOC');
+	if (b36 != 0 && EXT_COMPLIANCE_MAP['' + b36])
+		push(compliance, EXT_COMPLIANCE_MAP['' + b36]);
+
+	let brRaw = ord(raw, 12);
+	let brMbps = brRaw == 0xff ? ord(raw, 66) * 250 : brRaw * 100;
+
+	let isCopper = ((b8 & 0x0c) != 0) || (connByte == 0x21) || (connByte == 0x22);
+	let wavelength = !isCopper ? u16be(raw, 60) : 0;
+
+	let reach = [];
+	if (ord(raw, 14) > 0) push(reach, sprintf('%d km (SMF)', ord(raw, 14)));
+	else if (ord(raw, 15) > 0) push(reach, sprintf('%d m (SMF)', ord(raw, 15) * 100));
+	if (ord(raw, 16) > 0) push(reach, sprintf('%d m (OM2)', ord(raw, 16) * 10));
+	if (ord(raw, 17) > 0) push(reach, sprintf('%d m (OM1)', ord(raw, 17) * 10));
+	if (ord(raw, 18) > 0) push(reach, sprintf('%d m (Copper/DAC)', ord(raw, 18)));
+	if (ord(raw, 19) > 0) push(reach, sprintf('%d m (OM3)', ord(raw, 19) * 10));
+
+	let dcRaw = asciiField(raw, 84, 8);
+	let dateCode = dcRaw;
+	if (length(dcRaw) >= 6 && match(substr(dcRaw, 0, 6), /^[0-9]{6}$/))
+		dateCode = '20' + substr(dcRaw, 0, 2) + '-' + substr(dcRaw, 2, 2) + '-' + substr(dcRaw, 4, 2);
+
+	let diagType = ord(raw, 92);
+	let ddmSupported = (diagType & 0x40) != 0;
+
+	let a2Ddm = null;
+	if (ddmSupported && (diagType & 0x20) != 0 && length(raw) >= 362) {
+		let tempRaw = s16be(raw, 256 + 96);
+		let voltRaw = u16be(raw, 256 + 98);
+		let biasRaw = u16be(raw, 256 + 100);
+		let txRaw = u16be(raw, 256 + 102);
+		let rxRaw = u16be(raw, 256 + 104);
+		a2Ddm = {
+			source: 'eeprom_a2',
+			temp_mc: int((tempRaw * 1000) / 256),
+			voltage_mv: int(voltRaw / 10),
+			tx_bias_ma: int((biasRaw * 2) / 1000),
+			tx_power_uw: int(txRaw / 10),
+			rx_power_uw: int(rxRaw / 10),
+			alarms: {}
+		};
+	}
+
+	return {
+		identifier: idByte == 0x03 ? 'SFP / SFP+' : sprintf('0x%02x', idByte),
+		connector: CONNECTOR_MAP['' + connByte] || sprintf('0x%02x', connByte),
+		compliance: compliance,
+		br_nominal_mbps: brMbps,
+		wavelength_nm: wavelength,
+		reach: join(', ', reach),
+		vendor_name: asciiField(raw, 20, 16),
+		vendor_oui: sprintf('%02X:%02X:%02X', ord(raw, 37), ord(raw, 38), ord(raw, 39)),
+		vendor_pn: asciiField(raw, 40, 16),
+		vendor_rev: asciiField(raw, 56, 4),
+		vendor_sn: asciiField(raw, 68, 16),
+		date_code: dateCode,
+		ddm_supported: ddmSupported,
+		_a2_ddm: a2Ddm
+	};
+}
+
+function parseEthtool(ifname) {
+	let out = {
+		supported_modes: [],
+		advertised_modes: [],
+		speed: null,
+		duplex: null,
+		autoneg: null,
+		supports_autoneg: null,
+		link_detected: false
+	};
+
+	let p = popen('ethtool ' + ifname + ' 2>/dev/null', 'r');
+	if (!p)
+		return out;
+	let text = p.read('all') || '';
+	p.close();
+
+	let section = '';
+	for (let line in split(text, /\n/)) {
+		let m;
+		if ((m = match(line, /^\s*Supported link modes:\s*(.*)$/)) != null) {
+			section = 'supported';
+			for (let tok in split(trim(m[1]), /\s+/))
+				if (tok != '' && tok != 'Not' && tok != 'reported')
+					push(out.supported_modes, tok);
+		} else if ((m = match(line, /^\s*Advertised link modes:\s*(.*)$/)) != null) {
+			section = 'advertised';
+			for (let tok in split(trim(m[1]), /\s+/))
+				if (tok != '' && tok != 'Not' && tok != 'reported')
+					push(out.advertised_modes, tok);
+		} else if (match(line, /^\s*[A-Za-z][^:]*:/) != null) {
+			section = '';
+			if ((m = match(line, /^\s*Speed:\s*(.+)$/)) != null)
+				out.speed = trim(m[1]);
+			else if ((m = match(line, /^\s*Duplex:\s*(.+)$/)) != null)
+				out.duplex = trim(m[1]);
+			else if ((m = match(line, /^\s*Auto-negotiation:\s*(.+)$/)) != null)
+				out.autoneg = trim(m[1]);
+			else if ((m = match(line, /^\s*Supports auto-negotiation:\s*(.+)$/)) != null)
+				out.supports_autoneg = trim(m[1]) == 'Yes';
+			else if ((m = match(line, /^\s*Link detected:\s*(.+)$/)) != null)
+				out.link_detected = trim(m[1]) == 'yes';
+		} else if (section == 'supported' || section == 'advertised') {
+			let trimmed = trim(line);
+			if (trimmed != '') {
+				let target = section == 'supported' ? out.supported_modes : out.advertised_modes;
+				for (let tok in split(trimmed, /\s+/))
+					if (tok != '' && tok != 'Not' && tok != 'reported')
+						push(target, tok);
+			}
+		}
+	}
+	return out;
+}
+
+function computeAllowedModes(et, hasModule) {
+	let modes = [ 'auto' ];
+	let has10g = false;
+	let has2500 = false;
+	let has1g = false;
+
+	for (let m in et.supported_modes) {
+		if (index(m, '10000base') == 0) has10g = true;
+		else if (index(m, '2500base') == 0) has2500 = true;
+		else if (index(m, '1000base') == 0) has1g = true;
+	}
+
+	if (!hasModule) {
+		has10g = true;
+		has2500 = true;
+		has1g = true;
+	}
+
+	if (has10g) push(modes, '10000');
+	if (has2500) push(modes, '2500');
+	if (has1g) {
+		push(modes, '1000_an');
+		push(modes, '1000_noan');
+	}
+	return modes;
+}
+
+const methods = {
+	status: {
+		call: function() {
+			let discovered = discoverSfpPorts();
+			let sfpDev = findSfpPlatformDev();
+			let dbgState = sfpDev ? readDebugState(sfpDev) : readDebugState(null);
+			let hwmonDdm = readHwmonDdm(sfpDev);
+			let cur = cursor();
+			let ports = [];
+
+			for (let p in discovered) {
+				let ifname = p.ifname;
+				let netBase = '/sys/class/net/' + ifname;
+				let et = parseEthtool(ifname);
+				let raw = readRawEeprom(ifname, p.has_sfp_opt && !p.has_sfp_bus);
+				let eeprom = parseEeprom(raw);
+				let ddm = p.has_sfp_bus ? hwmonDdm : null;
+				if (!ddm && eeprom && eeprom._a2_ddm)
+					ddm = eeprom._a2_ddm;
+				if (eeprom)
+					delete eeprom._a2_ddm;
+
+				let st = p.has_sfp_bus ? dbgState : null;
+				let present = eeprom != null || (st != null && st.moddef0 == 1);
+				let cfgMode = cur.get('sfp', ifname, 'mode') || 'auto';
+				if (!(cfgMode in VALID_MODES))
+					cfgMode = 'auto';
+
+				push(ports, {
+					ifname: ifname,
+					operstate: readTrim(netBase + '/operstate') || 'unknown',
+					carrier: readInt(netBase + '/carrier') == 1,
+					sys_speed: readInt(netBase + '/speed'),
+					sys_duplex: readTrim(netBase + '/duplex'),
+					present: present,
+					configured_mode: cfgMode,
+					allowed_modes: computeAllowedModes(et, present),
+					ethtool: et,
+					sfp_state: st,
+					eeprom: eeprom,
+					ddm: ddm
+				});
+			}
+
+			return {
+				supported: length(ports) > 0,
+				ports: ports
+			};
+		}
+	},
+
+	set_speed: {
+		args: {
+			ifname: 'string',
+			mode: 'string'
+		},
+		call: function(req) {
+			let ifname = req.args.ifname;
+			let mode = req.args.mode;
+
+			if (!isValidIfname(ifname) || !(mode in VALID_MODES))
+				return { ok: false, error: 'Invalid interface or speed mode' };
+
+			let discovered = discoverSfpPorts();
+			let target = null;
+			for (let p in discovered) {
+				if (p.ifname == ifname) {
+					target = p;
+					break;
+				}
+			}
+			if (!target)
+				return { ok: false, error: 'Interface does not have SFP support' };
+
+			let et = parseEthtool(ifname);
+			let raw = readRawEeprom(ifname, target.has_sfp_opt && !target.has_sfp_bus);
+			let allowed = computeAllowedModes(et, parseEeprom(raw) != null);
+			if (!(mode in allowed))
+				return { ok: false, error: 'Selected speed mode is not supported by current SFP module' };
+
+			let cur = cursor();
+			cur.set('sfp', ifname, 'port');
+			cur.set('sfp', ifname, 'mode', mode);
+			cur.commit('sfp');
+
+			let rc = system([ APPLY_BIN, ifname, mode ]);
+			if (rc != 0)
+				return { ok: false, ifname: ifname, mode: mode, rc: rc, error: 'Failed to apply speed via ethtool (exit ' + rc + ')' };
+
+			return { ok: true, ifname: ifname, mode: mode };
+		}
+	}
+};
+
+return { 'luci.sfp': methods };

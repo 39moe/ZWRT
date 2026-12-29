@@ -1,0 +1,2 @@
+config globals 'globals'
+	option prefer_10g '1'

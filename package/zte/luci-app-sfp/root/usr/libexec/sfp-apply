@@ -1,0 +1,86 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Apply configured SFP/SFP+ link speed for verified SFP-capable interfaces.
+
+is_sfp_iface() {
+	local ifname="$1"
+	local dev_of lbl
+	[ -n "$ifname" ] || return 1
+	[ -d "/sys/class/net/$ifname" ] || return 1
+	[ -e "/sys/class/net/$ifname/of_node/sfp" ] && return 0
+
+	dev_of="/sys/class/net/$ifname/device/of_node"
+	if [ -e "$dev_of/sfp" ] || [ -e "$dev_of/zte,sfp-optional" ]; then
+		if [ -r "$dev_of/label" ]; then
+			lbl="$(tr -d '\0\r\n' < "$dev_of/label" 2>/dev/null)"
+			[ -n "$lbl" ] && { [ "$lbl" = "$ifname" ] && return 0 || return 1; }
+		fi
+		[ ! -e "/sys/class/net/$ifname/phydev" ] && return 0
+	fi
+	return 1
+}
+
+apply_one() {
+	local ifname="$1"
+	local mode="$2"
+	local et_out
+
+	case "$ifname" in
+		*[!A-Za-z0-9_-]*|"") return 2 ;;
+	esac
+
+	is_sfp_iface "$ifname" || return 2
+
+	if [ -z "$mode" ]; then
+		mode="$(uci -q get "sfp.${ifname}.mode")"
+		[ -n "$mode" ] || mode="auto"
+	fi
+
+	et_out="$(ethtool "$ifname" 2>/dev/null)" || return 1
+
+	case "$mode" in
+		auto)
+			if printf '%s\n' "$et_out" | grep -q '10000base'; then
+				ethtool -s "$ifname" speed 10000 duplex full autoneg off
+			elif printf '%s\n' "$et_out" | grep -q '2500base'; then
+				ethtool -s "$ifname" speed 2500 duplex full autoneg off
+			elif printf '%s\n' "$et_out" | grep -q '1000base'; then
+				ethtool -s "$ifname" autoneg on
+			else
+				return 0
+			fi
+			;;
+		10000)
+			ethtool -s "$ifname" speed 10000 duplex full autoneg off
+			;;
+		2500)
+			ethtool -s "$ifname" speed 2500 duplex full autoneg off
+			;;
+		1000_an)
+			if printf '%s\n' "$et_out" | grep -q '1000baseX'; then
+				ethtool -s "$ifname" advertise 0x20000000000 autoneg on
+			else
+				ethtool -s "$ifname" speed 1000 duplex full autoneg on
+			fi
+			;;
+		1000_noan)
+			ethtool -s "$ifname" speed 1000 duplex full autoneg off
+			;;
+		*)
+			return 2
+			;;
+	esac
+}
+
+if [ "$1" = "--all" ]; then
+	for p in /sys/class/net/*; do
+		[ -d "$p" ] || continue
+		ifname="${p##*/}"
+		is_sfp_iface "$ifname" || continue
+		apply_one "$ifname" "" >/dev/null 2>&1 || true
+	done
+	exit 0
+fi
+
+[ -n "$1" ] || exit 2
+apply_one "$1" "$2"

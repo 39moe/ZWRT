@@ -17,6 +17,9 @@ define Device/zte_g100-nowifi
   KERNEL_SIZE := 16384k
   KERNEL_INITRAMFS = kernel-bin | gzip | fit-64bit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd
   KERNEL = kernel-bin | gzip | fit-64bit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
+  DEVICE_PACKAGES += \
+	luci-app-sfp \
+	luci-i18n-sfp-zh-cn
   SUPPORTED_DEVICES := zte,g100 zte,zxhn-g100
 endef
 TARGET_DEVICES += zte_g100-nowifi

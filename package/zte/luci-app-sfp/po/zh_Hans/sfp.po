@@ -1,0 +1,217 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+
+msgid "SFP Optical Port"
+msgstr "SFP 光口管理"
+
+msgid "SFP / SFP+ Optical Port"
+msgstr "SFP / SFP+ 光口管理"
+
+msgid "Inspect inserted SFP/SFP+ transceivers, live DDM optical diagnostics, and manually choose link speed (Auto prioritizes 10 Gbps)."
+msgstr "查看已插入的 SFP/SFP+ 光模块 / DAC / AOC 信息与 DDM 实时光功率诊断，并手动选择协商速率（自动模式优先协商 10 Gbps）。"
+
+msgid "No SFP/SFP+ capable network interface detected on this device."
+msgstr "当前设备未检测到支持 SFP/SFP+ 的网口。"
+
+msgid "Auto (10G Priority)"
+msgstr "自动（优先 10G / 最高速率）"
+
+msgid "10 Gbps (10GBASE-R Full)"
+msgstr "10 Gbps (10GBASE-R 全双工)"
+
+msgid "2.5 Gbps (2500BASE-X Full)"
+msgstr "2.5 Gbps (2500BASE-X 全双工)"
+
+msgid "1 Gbps (1000BASE-X, Autoneg On)"
+msgstr "1 Gbps (1000BASE-X 开启自协商)"
+
+msgid "1 Gbps (1000BASE-X, Forced No-AN)"
+msgstr "1 Gbps (1000BASE-X 强制无自协商)"
+
+msgid "Link Speed Mode"
+msgstr "速率模式"
+
+msgid "Auto prefers 10 Gbps when supported by the module, preventing fallback to 1 Gbps. Only speeds supported by this SFP port and module are listed."
+msgstr "自动模式在模块支持 10G 时优先协商 10 Gbps，防止被误降速至 1 Gbps。列表仅显示当前光口与模块支持的速率。"
+
+msgid "Configure Speed"
+msgstr "选择速率"
+
+msgid "Configure SFP Speed (%s)"
+msgstr "设置 SFP 速率 (%s)"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Save & Apply"
+msgstr "保存并应用"
+
+msgid "Failed to apply SFP speed setting."
+msgstr "应用 SFP 速率配置失败。"
+
+msgid "Failed to save speed setting."
+msgstr "保存速率配置失败。"
+
+msgid "SFP speed for %s set to %s."
+msgstr "网口 %s 的 SFP 速率已设置为 %s。"
+
+msgid "Port: %s"
+msgstr "网口：%s"
+
+msgid "SFP Port Overview"
+msgstr "SFP 光口总览"
+
+msgid "SFP Port"
+msgstr "SFP 光口"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Current Speed"
+msgstr "当前速率"
+
+msgid "Module"
+msgstr "模块型号"
+
+msgid "Optical / Temp"
+msgstr "光功率 / 温度"
+
+msgid "Speed Policy"
+msgstr "速率策略"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Port Details: %s"
+msgstr "光口详情：%s"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "No Link"
+msgstr "未协商链路"
+
+msgid "No Module"
+msgstr "未插模块"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Policy: %s"
+msgstr "策略：%s"
+
+msgid "Link & Speed Negotiation"
+msgstr "链路与速率协商"
+
+msgid "Interface State"
+msgstr "接口状态"
+
+msgid "Autoneg"
+msgstr "自协商"
+
+msgid "Current Link"
+msgstr "当前速率"
+
+msgid "Down"
+msgstr "未连接"
+
+msgid "Configured Speed Policy"
+msgstr "已配置速率策略"
+
+msgid "Supported Link Modes"
+msgstr "模块支持速率"
+
+msgid "Advertised Link Modes"
+msgstr "当前通告速率"
+
+msgid "SFP / SFP+ Module Information"
+msgstr "SFP / SFP+ 模块信息"
+
+msgid "Vendor / Part Number"
+msgstr "厂商 / 型号"
+
+msgid "Serial Number / Date"
+msgstr "序列号 / 出厂日期"
+
+msgid "Module Type / Connector"
+msgstr "封装类型 / 接口"
+
+msgid "Transceiver Compliance"
+msgstr "协议标准"
+
+msgid "Nominal Bitrate"
+msgstr "标称速率"
+
+msgid "Wavelength"
+msgstr "中心波长"
+
+msgid "Supported Reach"
+msgstr "传输距离"
+
+msgid "Module EEPROM"
+msgstr "模块 EEPROM"
+
+msgid "EEPROM unavailable"
+msgstr "无法读取模块 EEPROM"
+
+msgid "No SFP/SFP+ transceiver inserted"
+msgstr "未插入 SFP/SFP+ 光模块或线缆"
+
+msgid "Hardware State & Pins"
+msgstr "硬件状态与引脚信号"
+
+msgid "Module / Main State"
+msgstr "模块 / 状态机"
+
+msgid "Signalling Rate"
+msgstr "信号波特率"
+
+msgid "Signal Pins"
+msgstr "硬件引脚"
+
+msgid "Present"
+msgstr "在位"
+
+msgid "Absent"
+msgstr "未插"
+
+msgid "Asserted"
+msgstr "丢光(LOS)"
+
+msgid "Clear"
+msgstr "正常"
+
+msgid "Fault"
+msgstr "故障"
+
+msgid "OK"
+msgstr "正常"
+
+msgid "Disabled"
+msgstr "已禁用"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Optical DDM Diagnostics"
+msgstr "DDM 实时光诊断"
+
+msgid "Module Temperature"
+msgstr "模块温度"
+
+msgid "Supply Voltage"
+msgstr "供电电压"
+
+msgid "Laser Bias Current"
+msgstr "激光偏置电流"
+
+msgid "TX Optical Power"
+msgstr "发射光功率 (TX)"
+
+msgid "RX Optical Power"
+msgstr "接收光功率 (RX)"
+
+msgid "Alarm"
+msgstr "告警"
