@@ -641,7 +641,7 @@ static long nnp_ctl_dump_flows(struct nnp_ctl_state *ctl, void __user *argp)
 	struct zte_npu_flow_record *recs = NULL;
 	u32 max_recs, start_cursor, active_ord = 0U;
 	u32 out_cnt = 0U, total_zcam = 0U, total_ddr = 0U, i;
-	u8 rw16[16], resp32[32];
+	u8 resp32[32];
 	u64 wan_mask;
 	long ret = 0;
 
@@ -697,25 +697,43 @@ static long nnp_ctl_dump_flows(struct nnp_ctl_state *ctl, void __user *argp)
 				continue;
 
 			dst = &recs[out_cnt++];
-			if (in_zcam) {
-				if (st->zcam_victim_keys &&
-				    e->ddr_bucket16 < st->zcam_victim_cap)
-					nnp_ctl_rw16_to_uapi_key(
-						st->zcam_victim_keys[e->ddr_bucket16],
-						dst->key);
-			} else {
-				way = (u8)((e->flags8 >> NNP_DDR_F_WAY_SHIFT) &
-					   NNP_DDR_F_WAY_MASK);
-				if (nnp_se_ddr_unpack_v4(vpriv, way,
-							 e->ddr_bucket16,
-							 rw16, resp32,
-							 NULL) == 0) {
-					nnp_ctl_rw16_to_uapi_key(rw16, dst->key);
-					hw_plcr = (u16)((get_unaligned_le32(
-								 resp32 + 28) >>
-							 18) & 0x0fffU);
+			{
+				u8 sdt_no = e->sdt_no ? e->sdt_no :
+					    NNP_SDT2_IPV4_FLOW_SDT_NO;
+				u8 kb = nnp_ddr_sdt_key_bytes(sdt_no);
+				u8 rb = nnp_ddr_sdt_row_bytes(sdt_no);
+				u8 key_tmp[NNP_DDR_MAX_KEY_BYTES];
+
+				if (in_zcam) {
+					if (sdt_no == NNP_SDT2_IPV4_FLOW_SDT_NO &&
+					    st->zcam_victim_keys &&
+					    e->ddr_bucket16 < st->zcam_victim_cap)
+						nnp_ctl_rw16_to_uapi_key(
+							st->zcam_victim_keys[e->ddr_bucket16],
+							dst->key);
+				} else {
+					way = (u8)((e->flags8 >> NNP_DDR_F_WAY_SHIFT) &
+						   NNP_DDR_F_WAY_MASK);
+					if (kb > 0U && rb > 0U &&
+					    nnp_se_ddr_unpack_entry(
+						    vpriv, sdt_no, way,
+						    e->ddr_bucket16, key_tmp,
+						    kb, resp32, rb, NULL) == 0) {
+						if (sdt_no == NNP_SDT2_IPV4_FLOW_SDT_NO ||
+						    sdt_no == NNP_SDT10_XLATE46_FLOW_SDT_NO)
+							nnp_ctl_rw16_to_uapi_key(
+								key_tmp, dst->key);
+						if (sdt_no == NNP_SDT2_IPV4_FLOW_SDT_NO)
+							hw_plcr = (u16)((get_unaligned_le32(
+										 resp32 + 28) >>
+									 18) & 0x0fffU);
+						else if (sdt_no == NNP_SDT3_IPV6_EXACT_FLOW_SDT_NO)
+							hw_plcr = (u16)((get_unaligned_le32(
+										 resp32 + 12) >>
+									 18) & 0x0fffU);
+					}
+					flags |= ZTE_NPU_FLOW_F_IN_DDR;
 				}
-				flags |= ZTE_NPU_FLOW_F_IN_DDR;
 			}
 			if ((e->out_port < 64U &&
 			     (wan_mask & BIT_ULL(e->out_port))) ||
@@ -2479,7 +2497,7 @@ static int nnp_dbg_flows_show(struct seq_file *m, void *v)
 	if (st)
 		down_read(&st->topology_rwsem);
 
-	seq_printf(m, "zcam_active=%u quota=%u direct=%u cuckoo=%u collisions=%u ddr_en=%u ddr_tier=%u ddr_chunks=%u/%u ddr_active=%u zcam_victim=%u\n",
+	seq_printf(m, "zcam_active=%u quota=%u direct=%u cuckoo=%u collisions=%u ddr_en=%u ddr_tier=%u ddr_chunks=%u/%u ddr_active=%u ddr_sdt=2:%u,3:%u,9:%u,10:%u zcam_victim=%u\n",
 		   vpriv->v2_drv->zcam_ledger.total_active,
 		   vpriv->v2_drv->zcam_ledger.total_quota_limit,
 		   vpriv->v2_drv->zcam_ledger.direct_inserts,
@@ -2490,6 +2508,10 @@ static int nnp_dbg_flows_show(struct seq_file *m, void *v)
 		   st ? st->ddr_chunks_allocated : 0U,
 		   st ? st->ddr_chunks_max : 0U,
 		   (st && st->ddr_enabled) ? READ_ONCE(st->ddr_active) : 0U,
+		   (st && st->ddr_enabled) ? READ_ONCE(st->ddr_sdt_active[0]) : 0U,
+		   (st && st->ddr_enabled) ? READ_ONCE(st->ddr_sdt_active[1]) : 0U,
+		   (st && st->ddr_enabled) ? READ_ONCE(st->ddr_sdt_active[2]) : 0U,
+		   (st && st->ddr_enabled) ? READ_ONCE(st->ddr_sdt_active[3]) : 0U,
 		   st ? READ_ONCE(st->zcam_victim_active) : 0U);
 
 	if (st && st->ddr_enabled) {
@@ -2503,34 +2525,50 @@ static int nnp_dbg_flows_show(struct seq_file *m, void *v)
 			const struct nnp_ddr_flow_entry *e =
 				chunk ? &chunk[i & (NNP_DDR_CHUNK_SIZE - 1U)] : NULL;
 			bool in_zcam;
+			u8 sdt_no;
 
 			if (!e || !(READ_ONCE(e->flags8) & NNP_DDR_F_OCCUPIED))
 				continue;
 			in_zcam = (e->flags8 & NNP_DDR_F_IN_ZCAM) != 0U;
-			memset(rw16, 0, sizeof(rw16));
-			if (in_zcam) {
-				if (st->zcam_victim_keys &&
-				    e->ddr_bucket16 < st->zcam_victim_cap)
-					memcpy(rw16,
-					       st->zcam_victim_keys[e->ddr_bucket16],
-					       sizeof(rw16));
-			} else {
-				u8 way = (u8)((e->flags8 >> NNP_DDR_F_WAY_SHIFT) &
-					      NNP_DDR_F_WAY_MASK);
+			sdt_no = e->sdt_no ? e->sdt_no :
+				 NNP_SDT2_IPV4_FLOW_SDT_NO;
+			if (sdt_no == NNP_SDT2_IPV4_FLOW_SDT_NO ||
+			    sdt_no == NNP_SDT10_XLATE46_FLOW_SDT_NO) {
+				memset(rw16, 0, sizeof(rw16));
+				if (in_zcam) {
+					if (st->zcam_victim_keys &&
+					    e->ddr_bucket16 < st->zcam_victim_cap)
+						memcpy(rw16,
+						       st->zcam_victim_keys[e->ddr_bucket16],
+						       sizeof(rw16));
+				} else {
+					u8 way = (u8)((e->flags8 >> NNP_DDR_F_WAY_SHIFT) &
+						      NNP_DDR_F_WAY_MASK);
 
-				(void)nnp_se_ddr_unpack_v4(
-					vpriv, way, e->ddr_bucket16,
-					rw16, NULL, NULL);
+					(void)nnp_se_ddr_unpack_entry(
+						vpriv, sdt_no, way,
+						e->ddr_bucket16, rw16, 16U,
+						NULL, 32U, NULL);
+				}
+				seq_printf(m,
+					   "  ddr[%u]: sdt=%u loc=%s in=%u out=%u nh=%u proto=%u %u.%u.%u.%u:%u->%u.%u.%u.%u:%u cookie=0x%llx\n",
+					   i, sdt_no, in_zcam ? "zvic" : "ddr",
+					   e->in_port, e->out_port, e->nh_idx9,
+					   rw16[0], rw16[15], rw16[14], rw16[13], rw16[12],
+					   get_unaligned_le16(rw16 + 6),
+					   rw16[11], rw16[10], rw16[9], rw16[8],
+					   get_unaligned_le16(rw16 + 4),
+					   (unsigned long long)e->cookie);
+			} else {
+				seq_printf(m,
+					   "  ddr[%u]: sdt=%u loc=%s way=%u bkt=%u in=%u out=%u nh=%u cookie=0x%llx\n",
+					   i, sdt_no, in_zcam ? "zvic" : "ddr",
+					   (unsigned int)((e->flags8 >> NNP_DDR_F_WAY_SHIFT) &
+							  NNP_DDR_F_WAY_MASK),
+					   e->ddr_bucket16,
+					   e->in_port, e->out_port, e->nh_idx9,
+					   (unsigned long long)e->cookie);
 			}
-			seq_printf(m,
-				   "  ddr[%u]: loc=%s in=%u out=%u nh=%u proto=%u %u.%u.%u.%u:%u->%u.%u.%u.%u:%u cookie=0x%llx\n",
-				   i, in_zcam ? "zvic" : "ddr",
-				   e->in_port, e->out_port, e->nh_idx9,
-				   rw16[0], rw16[15], rw16[14], rw16[13], rw16[12],
-				   get_unaligned_le16(rw16 + 6),
-				   rw16[11], rw16[10], rw16[9], rw16[8],
-				   get_unaligned_le16(rw16 + 4),
-				   (unsigned long long)e->cookie);
 			ddr_printed++;
 		}
 	}

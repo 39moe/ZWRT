@@ -2023,13 +2023,15 @@ static int nnp_tm_and_se_prepare(struct nnp_priv *priv)
 	memset_io(priv->se_hash_mem, 0, NNP_SE_HASH_REQ_SIZE);
 	wmb();
 	/*
-	 * 4-Bulk 4-CRC DDR hash layout inside the 16 MiB `se_hash_mem` window
-	 * (ZX279132 & ZX279133):
-	 *   Way 0 -> Bulk 0 (SDT 2,  tid5=0x02, CRC Mode 0: 0x04c11db7, 4 MiB @ +0)
-	 *   Bulks 1/2/3/7 left 0 so existing ZCAM-only SDT tid5 (1..14) are untouched.
-	 *   Way 1 -> Bulk 4 (SDT 20, tid5=0x10, CRC Mode 1: 0xf4acfb13, 4 MiB @ +4 MiB)
-	 *   Way 2 -> Bulk 5 (SDT 21, tid5=0x14, CRC Mode 2: 0x20044009, 4 MiB @ +8 MiB)
-	 *   Way 3 -> Bulk 6 (SDT 22, tid5=0x18, CRC Mode 3: 0x00210801, 4 MiB @ +12 MiB)
+	 * Shared 4-Way 4-CRC DDR hash layout inside the 16 MiB `se_hash_mem` window
+	 * (ZX279132 & ZX279133) serving SDT 2 (IPv4), SDT 3 (IPv6 Exact),
+	 * SDT 9 (NAPT66 / xlate64), and SDT 10 (4in6 / NAT64 / xlate46):
+	 *   Way 0 -> Bulk 0 (SDT 2 tid5=0x02, SDT 3 tid5=0x03) &
+	 *            Bulk 2 (SDT 9 tid5=0x09, SDT 10 tid5=0x0a), CRC Mode 0: 0x04c11db7, 4 MiB @ +0
+	 *   Bulks 1/3/7 left 0; ZCAM-only SDTs (SDT 1 in Bulk 0, SDT 8 in Bulk 2) keep BIT(25)=0.
+	 *   Way 1 -> Bulk 4 (SDT 20/27/30/33, tid5=0x10..0x13, CRC Mode 1: 0xf4acfb13, 4 MiB @ +4 MiB)
+	 *   Way 2 -> Bulk 5 (SDT 21/28/31/34, tid5=0x14..0x17, CRC Mode 2: 0x20044009, 4 MiB @ +8 MiB)
+	 *   Way 3 -> Bulk 6 (SDT 22/29/32/35, tid5=0x18..0x1b, CRC Mode 3: 0x00210801, 4 MiB @ +12 MiB)
 	 */
 	{
 		u32 base = (u32)(priv->se_hash_phys >> 12);
@@ -2038,7 +2040,7 @@ static int nnp_tm_and_se_prepare(struct nnp_priv *priv)
 		for (i = 0; i < 8U; ++i) {
 			u32 val = 0U;
 
-			if (i == 0U)
+			if (i == 0U || i == 2U)
 				val = base;
 			else if (i == 4U)
 				val = base + slice_pages;
@@ -2049,13 +2051,13 @@ static int nnp_tm_and_se_prepare(struct nnp_priv *priv)
 			writel(val, priv->pps_base + NNP_SE_SMMU1_HASH_BASE + 4U * i);
 		}
 		writel((readl(priv->pps_base + NNP_SE_ALG_HASH_CRC) & ~GENMASK(15, 0)) |
-		       (0U << 0) | (1U << 8) | (2U << 10) | (3U << 12),
+		       (0U << 0) | (0U << 4) | (1U << 8) | (2U << 10) | (3U << 12),
 		       priv->pps_base + NNP_SE_ALG_HASH_CRC);
 		/* Logical bulk enable bits are shifted by 1 (BIT(1+bulk_idx)). */
 		writel((readl(priv->pps_base + NNP_SE_ALG_HASH_BULK) & ~GENMASK(8, 1)) |
-		       BIT(1) | BIT(5) | BIT(6) | BIT(7),
+		       BIT(1) | BIT(3) | BIT(5) | BIT(6) | BIT(7),
 		       priv->pps_base + NNP_SE_ALG_HASH_BULK);
-		writel(16U, priv->pps_base + NNP_SE_ALG_HASH_DEPTH0);
+		writel(16U | (16U << 16), priv->pps_base + NNP_SE_ALG_HASH_DEPTH0);
 		writel(16U | (16U << 8) | (16U << 16),
 		       priv->pps_base + NNP_SE_ALG_HASH_DEPTH1);
 	}

@@ -39,9 +39,37 @@ struct nnp_xlate_offload_state {
 	struct nnp_xlate46_spec s46_scratch;
 	struct nnp_xlate64_spec s64_scratch;
 	struct nnp_nh_spec nh_scratch;
-	u32 age_seen_gen[NNP_XLATE_AGE_TRACK_SLOTS];
+	u32 age_seen_46[NNP_XLATE_MAX_PAIRS];
+	u32 age_seen_64[NNP_XLATE_MAX_PAIRS];
 	struct nnp_xlate_mgr mgr;
 };
+
+static int nnp_xlate_ddr_upsert_cb(void *ctx, uint64_t ext_cookie,
+				   uint8_t sdt_no, const uint8_t *key_rw,
+				   uint8_t key_bytes, const uint8_t *resp_le,
+				   uint8_t row_bytes, uint32_t *out_age_idx,
+				   bool *out_in_ddr)
+{
+	struct nnp_kmod_priv *vpriv = (struct nnp_kmod_priv *)ctx;
+
+	return nnp_ddr_ext_upsert_locked(vpriv, ext_cookie, sdt_no, key_rw,
+					 key_bytes, resp_le, row_bytes,
+					 out_age_idx, out_in_ddr);
+}
+
+static int nnp_xlate_ddr_del_cb(void *ctx, uint64_t ext_cookie)
+{
+	struct nnp_kmod_priv *vpriv = (struct nnp_kmod_priv *)ctx;
+
+	return nnp_ddr_ext_del_locked(vpriv, ext_cookie);
+}
+
+static void nnp_xlate_attach_ddr_ops(struct nnp_xlate_offload_state *st)
+{
+	st->mgr.ddr_ops.upsert = nnp_xlate_ddr_upsert_cb;
+	st->mgr.ddr_ops.del = nnp_xlate_ddr_del_cb;
+	st->mgr.ddr_ops.ctx = st->vpriv;
+}
 
 static void nnp_xlate_sync_pair_age_seen(struct nnp_xlate_offload_state *st,
 					 u16 pair_id)
@@ -49,21 +77,21 @@ static void nnp_xlate_sync_pair_age_seen(struct nnp_xlate_offload_state *st,
 	struct nnp_kmod_priv *vpriv = st->vpriv;
 	struct nnp_ft_state *ft = vpriv ? vpriv->v2_ft : NULL;
 	const struct nnp_xlate_pair_entry *pe;
+	u32 slot;
 
 	WRITE_ONCE(vpriv->xlate_active_pairs, st->mgr.active_pairs);
 	if (!pair_id || pair_id > NNP_XLATE_MAX_PAIRS)
 		return;
-	pe = &st->mgr.pairs[pair_id - 1U];
+	slot = pair_id - 1U;
+	pe = &st->mgr.pairs[slot];
 	if (!pe->occupied)
 		return;
 	if (ft && READ_ONCE(ft->ddr_enabled) && ft->age_last_gen) {
-		if (pe->has_46 && pe->age_idx_46 < ft->age_depth &&
-		    pe->age_idx_46 < NNP_XLATE_AGE_TRACK_SLOTS)
-			st->age_seen_gen[pe->age_idx_46] =
+		if (pe->has_46 && pe->age_idx_46 < ft->age_depth)
+			st->age_seen_46[slot] =
 				READ_ONCE(ft->age_last_gen[pe->age_idx_46]);
-		if (pe->has_64 && pe->age_idx_64 < ft->age_depth &&
-		    pe->age_idx_64 < NNP_XLATE_AGE_TRACK_SLOTS)
-			st->age_seen_gen[pe->age_idx_64] =
+		if (pe->has_64 && pe->age_idx_64 < ft->age_depth)
+			st->age_seen_64[slot] =
 				READ_ONCE(ft->age_last_gen[pe->age_idx_64]);
 	}
 }
@@ -77,17 +105,36 @@ static int nnp_xlate_hw_age_cb(void *ctx, uint32_t age_idx, bool *out_used)
 
 	/*
 	 * When SMMU0 Bank0 RCLR128 500ms batch sweep is active (`nnp_flow_offload.c`),
-	 * hardware bits are read-cleared into `ft->age_last_gen[]`. Consume the per-index
-	 * generation counter instead of racing with a direct hardware `READ_CLEAR`.
+	 * hardware bits are read-cleared into `ft->age_last_gen[]`. Consume the per-pair
+	 * generation counter across BOTH ZCAM (`0..5119`) and DDR (`5120..age_depth-1`).
 	 */
 	if (vpriv && vpriv->age_rclr128_mode != 0U && ft &&
 	    READ_ONCE(ft->ddr_enabled) && ft->age_last_gen &&
-	    age_idx < ft->age_depth && age_idx < NNP_XLATE_AGE_TRACK_SLOTS) {
+	    age_idx < ft->age_depth) {
 		u32 cur_gen = READ_ONCE(ft->age_last_gen[age_idx]);
+		u32 *seen = NULL;
+		u32 i;
 
-		*out_used = (cur_gen != 0U &&
-			     cur_gen != st->age_seen_gen[age_idx]);
-		st->age_seen_gen[age_idx] = cur_gen;
+		for (i = 0U; i < NNP_XLATE_MAX_PAIRS; ++i) {
+			const struct nnp_xlate_pair_entry *pe = &st->mgr.pairs[i];
+
+			if (!pe->occupied)
+				continue;
+			if (pe->has_46 && pe->age_idx_46 == age_idx) {
+				seen = &st->age_seen_46[i];
+				break;
+			}
+			if (pe->has_64 && pe->age_idx_64 == age_idx) {
+				seen = &st->age_seen_64[i];
+				break;
+			}
+		}
+		if (seen) {
+			*out_used = (cur_gen != 0U && cur_gen != *seen);
+			*seen = cur_gen;
+		} else {
+			*out_used = false;
+		}
 		return 0;
 	}
 
@@ -142,6 +189,7 @@ int nnp_xlate_offload_init(struct nnp_kmod_priv *vpriv)
 	st->vpriv = vpriv;
 	st->sweep_period_ms = NNP_XLATE_SWEEP_PERIOD_MS;
 	nnp_xlate_mgr_init(&st->mgr, NNP_XLATE_DEFAULT_TIMEOUT_TICKS);
+	nnp_xlate_attach_ddr_ops(st);
 	INIT_DELAYED_WORK(&st->age_work, nnp_xlate_age_work_fn);
 	vpriv->xlate_offload = st;
 
@@ -188,8 +236,10 @@ void nnp_xlate_offload_on_fw_reload(struct nnp_kmod_priv *vpriv)
 	 */
 	saved_to = st->mgr.timeout_ticks ? st->mgr.timeout_ticks :
 					   NNP_XLATE_DEFAULT_TIMEOUT_TICKS;
-	memset(st->age_seen_gen, 0, sizeof(st->age_seen_gen));
+	memset(st->age_seen_46, 0, sizeof(st->age_seen_46));
+	memset(st->age_seen_64, 0, sizeof(st->age_seen_64));
 	nnp_xlate_mgr_init(&st->mgr, saved_to);
+	nnp_xlate_attach_ddr_ops(st);
 	WRITE_ONCE(vpriv->xlate_active_pairs, 0U);
 	if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded &&
 	    vpriv->v2_drv->manifest.hdr.abi_minor >= NNP_ABI_MINOR_XLATE)
@@ -551,12 +601,21 @@ long nnp_xlate_offload_stats_ioctl(struct nnp_kmod_priv *vpriv,
 	st_req->active_profile_is_mc = vpriv->active_profile_is_mc ? 1U : 0U;
 	if (vpriv->v2_drv && vpriv->v2_drv->fw_loaded) {
 		const struct nnp_zcam5120_ledger *lg = &vpriv->v2_drv->zcam_ledger;
+		const struct nnp_ft_state *ft = vpriv->v2_ft;
 
 		st_req->abi_minor = vpriv->v2_drv->manifest.hdr.abi_minor;
-		st_req->sdt10_active = lg->sdt_active[NNP_SDT10_XLATE46_FLOW_SDT_NO];
-		st_req->sdt10_quota = lg->sdt_cap[NNP_SDT10_XLATE46_FLOW_SDT_NO];
-		st_req->sdt9_active = lg->sdt_active[NNP_SDT9_IPV6_NAPT66_SDT_NO];
-		st_req->sdt9_quota = lg->sdt_cap[NNP_SDT9_IPV6_NAPT66_SDT_NO];
+		st_req->sdt10_active = lg->sdt_active[NNP_SDT10_XLATE46_FLOW_SDT_NO] +
+				       ((ft && ft->ddr_enabled) ?
+					READ_ONCE(ft->ddr_sdt_active[3]) : 0U);
+		st_req->sdt10_quota = (ft && ft->ddr_enabled) ?
+				      ft->ddr_max_flows :
+				      lg->sdt_cap[NNP_SDT10_XLATE46_FLOW_SDT_NO];
+		st_req->sdt9_active = lg->sdt_active[NNP_SDT9_IPV6_NAPT66_SDT_NO] +
+				      ((ft && ft->ddr_enabled) ?
+				       READ_ONCE(ft->ddr_sdt_active[2]) : 0U);
+		st_req->sdt9_quota = (ft && ft->ddr_enabled) ?
+				     ft->ddr_max_flows :
+				     lg->sdt_cap[NNP_SDT9_IPV6_NAPT66_SDT_NO];
 	}
 	st_req->active_pairs = st->mgr.active_pairs;
 	st_req->active_46_legs = st->mgr.active_46_legs;
