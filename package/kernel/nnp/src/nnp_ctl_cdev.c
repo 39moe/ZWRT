@@ -2368,10 +2368,31 @@ static int nnp_dbg_fttr_fdb_show(struct seq_file *m, void *v)
 {
 	struct nnp_kmod_priv *vpriv = m->private;
 	struct nnp_ctl_state *ctl = READ_ONCE(g_nnp_ctl);
+	unsigned long flags;
 	u32 i;
 
-	seq_printf(m, "# fttr_nodes_installed=%u\n",
-		   vpriv->v2_drv ? vpriv->v2_drv->fttr_nodes_installed : 0U);
+	seq_printf(m, "# fttr_nodes_installed=%u up_hw_req=%u up_hw_active=%u hairpin=%u onu_mask=0x%08x roam_gen=%u\n",
+		   vpriv->v2_drv ? vpriv->v2_drv->fttr_nodes_installed : 0U,
+		   READ_ONCE(vpriv->fttr_up_hw_req) ? 1U : 0U,
+		   READ_ONCE(vpriv->fttr_up_hw_active) ? 1U : 0U,
+		   READ_ONCE(vpriv->fttr_hairpin_en) ? 1U : 0U,
+		   READ_ONCE(vpriv->fttr_onu_mask),
+		   READ_ONCE(vpriv->fttr_roam_gen4));
+
+	spin_lock_irqsave(&vpriv->fttr_fdb_lock, flags);
+	for (i = 0U; i < NNP_FTTR_FDB_MAX; ++i) {
+		unsigned long age_s;
+
+		if (!vpriv->fttr_fdb[i].active)
+			continue;
+		age_s = (jiffies - vpriv->fttr_fdb[i].last_jiffies) / HZ;
+		seq_printf(m, "%pM vid=%u gem=0x%04x onu=%u hw=%u age=%lu\n",
+			   vpriv->fttr_fdb[i].mac, vpriv->fttr_fdb[i].vid12,
+			   vpriv->fttr_fdb[i].gem16, vpriv->fttr_fdb[i].onu_id,
+			   vpriv->fttr_fdb[i].hw_installed ? 1U : 0U, age_s);
+	}
+	spin_unlock_irqrestore(&vpriv->fttr_fdb_lock, flags);
+
 	if (!ctl)
 		return 0;
 
@@ -2383,7 +2404,7 @@ static int nnp_dbg_fttr_fdb_show(struct seq_file *m, void *v)
 		if (!e->active)
 			continue;
 		age_s = (jiffies - e->updated_jiffies) / HZ;
-		seq_printf(m, "%pM vid=%u gem=0x%x onu=%u age=%lu\n",
+		seq_printf(m, "ctl %pM vid=%u gem=0x%x onu=%u age=%lu\n",
 			   e->mac, e->vid, e->gem, e->onu_id, age_s);
 	}
 	mutex_unlock(&g_nnp_ctl_lock);
