@@ -133,8 +133,13 @@ function clean_text(s, max_len) {
 	let out = '';
 	for (let i = 0; i < length(raw); i++) {
 		const b = ord(raw, i);
-		if ((b >= 0x20 && b <= 0x7e) || b >= 0x80)
+		if ((b >= 0x20 && b <= 0x7e) || b >= 0x80) {
+			/* Drop bidi overrides / zero-width format characters used for spoofing. */
+			if ((b >= 0x200b && b <= 0x200f) || (b >= 0x202a && b <= 0x202e) ||
+			    (b >= 0x2066 && b <= 0x2069) || b == 0xfeff)
+				continue;
 			out += substr(raw, i, 1);
+		}
 	}
 	const t = trim(out);
 	if (!max_len || length(t) <= max_len)
@@ -1562,6 +1567,66 @@ function local_cfg_state(rq, sec) {
 	return 'applied';
 }
 
+/* Standard nl80211 survey noise floor (dBm), used with station RSSI to
+ * derive a measured SNR instead of relying on a proprietary Vendor IE.
+ * Survey noise changes slowly; cache for 45 s to avoid forking `iw dev ...
+ * survey dump` on every dashboard poll. */
+const NOISE_CACHE_TTL = 45;
+let noise_cache = {};
+function read_wifi_noise_dbm(ifname) {
+	if (!ifname || !match(ifname, /^[A-Za-z0-9_.-]{1,32}$/))
+		return null;
+	const now_s = mono_time();
+	const cached = noise_cache[ifname];
+	if (cached && (now_s - cached.at) < NOISE_CACHE_TTL)
+		return cached.value;
+	const p = popen(`iw dev ${ifname} survey dump 2>/dev/null`, 'r');
+	if (!p)
+		return null;
+	const raw = p.read('all') || '';
+	p.close();
+	let cur_used = false, cur_noise = null, used_noise = null, first_noise = null;
+	for (let line in split(raw, '\n')) {
+		if (index(line, 'Survey data from') >= 0) {
+			if (cur_used && cur_noise != null && used_noise == null)
+				used_noise = cur_noise;
+			cur_used = false;
+			cur_noise = null;
+			continue;
+		}
+		if (trim(line) == 'in use')
+			cur_used = true;
+		const nm = match(line, /^\s*noise:\s*(-[0-9]+)/);
+		if (nm) {
+			const v = +nm[1];
+			if (v >= -110 && v <= -40) {
+				if (first_noise == null)
+					first_noise = v;
+				cur_noise = v;
+			}
+		}
+	}
+	if (cur_used && cur_noise != null && used_noise == null)
+		used_noise = cur_noise;
+	const val = used_noise != null ? used_noise : first_noise;
+	if (val != null) {
+		noise_cache[ifname] = { at: now_s, value: val };
+		if (length(noise_cache) > 32)
+			noise_cache = {};
+	}
+	return val;
+}
+
+function calc_snr_db(rssi, noise) {
+	if (rssi == null || noise == null)
+		return null;
+	const r = +rssi, n = +noise;
+	if (r < -110 || r > -10 || n < -110 || n > -40)
+		return null;
+	const v = int(r - n + 0.5);
+	return (v >= 0 && v <= 90) ? v : null;
+}
+
 /* One row per wifi-device, also for radios that are off or still starting */
 function read_local_wireless(net_maps, g, client_meta, acl_mode, acl_set, ov) {
 	const radios = [];
@@ -1700,6 +1765,9 @@ function read_local_wireless(net_maps, g, client_meta, acl_mode, acl_set, ov) {
 		else if (g.iot_enabled == '1' && length(ssid) > 0 && ssid == iot_ssid)
 			vap_role = 'iot';
 
+		const noise_floor = read_wifi_noise_dbm(ifname);
+		if (row)
+			row.noise_floor_dbm = noise_floor;
 		const cl = call_hostapd(obj, 'get_clients');
 		if (type(cl?.clients) == 'object') {
 			for (let mac, info in cl.clients) {
@@ -1717,6 +1785,9 @@ function read_local_wireless(net_maps, g, client_meta, acl_mode, acl_set, ov) {
 				const tx_mbps = raw_tx >= 100000 ? int((raw_tx + 50000) / 100000) : (raw_tx > 0 ? int((raw_tx + 500) / 1000) : null);
 				const rx_mbps = raw_rx >= 100000 ? int((raw_rx + 50000) / 100000) : (raw_rx > 0 ? int((raw_rx + 500) / 1000) : null);
 				const sig_v = (info.signal != null && +info.signal < 0) ? +info.signal : null;
+				const cli_noise = (info.noise != null && +info.noise < -40) ? +info.noise : noise_floor;
+				const cli_snr = (info.snr != null && +info.snr >= 0 && +info.snr <= 90) ?
+					int(+info.snr + 0.5) : calc_snr_db(sig_v, cli_noise);
 				push(wifi_clients, {
 					mac: lmac,
 					ip: net_maps.ip_by_mac[lmac] || '',
@@ -1734,6 +1805,9 @@ function read_local_wireless(net_maps, g, client_meta, acl_mode, acl_set, ov) {
 					phy_mode: phy_mode,
 					wifi_gen: wifi_gen,
 					signal: sig_v,
+					noise_dbm: cli_noise,
+					assoc_snr: cli_snr,
+					ies: (type(info.ies_zmesh) == 'string' && length(info.ies_zmesh) <= 16384) ? info.ies_zmesh : null,
 					tx_mbps: tx_mbps,
 					rx_mbps: rx_mbps,
 					kv_11k: !!(info.rrm && +info.rrm[0] > 0),
@@ -1999,7 +2073,8 @@ function normalize_remote_radios(raw_radios, norm_proto, ov) {
 }
 
 function read_mesh_backhaul_stats(ifname) {
-	const out = { rssi: null, tx_mbps: 0, rx_mbps: 0 };
+	const noise_dbm = read_wifi_noise_dbm(ifname);
+	const out = { rssi: null, noise_dbm: noise_dbm, snr: null, peer_mac: '', tx_mbps: 0, rx_mbps: 0, ies: null };
 	if (!ifname || !is_wireless_bridge_port(ifname) || !match(ifname, /^[A-Za-z0-9_.-]{1,32}$/))
 		return out;
 	const p = popen(`iw dev ${ifname} station dump 2>/dev/null`, 'r');
@@ -2010,11 +2085,11 @@ function read_mesh_backhaul_stats(ifname) {
 	let cur = null;
 	let fallback = null;
 	for (let line in split(raw, '\n')) {
-		const sm = match(line, /^Station\s+[0-9a-fA-F:]{17}/);
+		const sm = match(line, /^Station\s+([0-9a-fA-F:]{17})/);
 		if (sm) {
 			if (cur && !fallback)
 				fallback = cur;
-			cur = { rssi: null, tx_mbps: 0, rx_mbps: 0, estab: false };
+			cur = { mac: lc(sm[1]), rssi: null, noise_dbm: null, tx_mbps: 0, rx_mbps: 0, estab: false };
 			continue;
 		}
 		if (!cur)
@@ -2024,6 +2099,9 @@ function read_mesh_backhaul_stats(ifname) {
 		const sigm = match(line, /^\s*signal:\s*(-[0-9]+)/);
 		if (sigm && cur.rssi == null)
 			cur.rssi = +sigm[1];
+		const nm = match(line, /^\s*noise:\s*(-[0-9]+)/);
+		if (nm && cur.noise_dbm == null)
+			cur.noise_dbm = +nm[1];
 		const txm = match(line, /^\s*tx bitrate:\s*([0-9]+(\.[0-9]+)?)\s*MBit\/s/);
 		if (txm)
 			cur.tx_mbps = int(+txm[1] + 0.5);
@@ -2031,12 +2109,19 @@ function read_mesh_backhaul_stats(ifname) {
 		if (rxm)
 			cur.rx_mbps = int(+rxm[1] + 0.5);
 	}
-	if (cur && cur.estab)
-		return { rssi: cur.rssi, tx_mbps: cur.tx_mbps, rx_mbps: cur.rx_mbps };
-	const pick = cur || fallback;
-	if (pick)
-		return { rssi: pick.rssi, tx_mbps: pick.tx_mbps, rx_mbps: pick.rx_mbps };
-	return out;
+	let pick = (cur && cur.estab) ? cur : (cur || fallback);
+	if (!pick)
+		return out;
+	const pick_noise = (pick.noise_dbm != null) ? pick.noise_dbm : noise_dbm;
+	return {
+		rssi: pick.rssi,
+		noise_dbm: pick_noise,
+		snr: calc_snr_db(pick.rssi, pick_noise),
+		peer_mac: pick.mac || '',
+		tx_mbps: pick.tx_mbps,
+		rx_mbps: pick.rx_mbps,
+		ies: null
+	};
 }
 
 function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list, agent_info) {
@@ -2155,9 +2240,13 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 
 		const r_clients = [];
 		const band_by_bssid = {};
+		const radio_by_bssid = {};
 		for (let rad in (type(r.radios) == 'array' ? r.radios : []))
-			if (rad?.bssid)
-				band_by_bssid[lc('' + rad.bssid)] = rad.band;
+			if (rad?.bssid) {
+				const rb = lc('' + rad.bssid);
+				band_by_bssid[rb] = rad.band;
+				radio_by_bssid[rb] = rad;
+			}
 		for (let rc in (type(r.clients) == 'array' ? r.clients : [])) {
 			const cm_mac = lc(trim('' + (rc.mac || '')));
 			if (!valid_mac(cm_mac) || mesh_macs[cm_mac] || ctrl_wifi_macs[cm_mac])
@@ -2188,6 +2277,12 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 			const norm_band = normalize_client_band(rc.band || band_by_bssid[lc(trim('' + (rc.bssid || '')))], ct);
 			const phy_mode = trim('' + (rc.phy_mode || ''));
 			const sig_v = (rc.signal != null && +rc.signal < 0) ? +rc.signal : null;
+			const cli_radio = radio_by_bssid[lc(trim('' + (rc.bssid || '')))] || null;
+			const cli_noise = (rc.noise_dbm != null && +rc.noise_dbm <= -40 && +rc.noise_dbm >= -110) ? +rc.noise_dbm :
+				(cli_radio?.noise_floor_dbm != null ? +cli_radio.noise_floor_dbm : null);
+			const r_snr = (rc.assoc_snr != null && +rc.assoc_snr >= 0 && +rc.assoc_snr <= 90) ? int(+rc.assoc_snr + 0.5) :
+				((rc.assoc_ie_snr != null && +rc.assoc_ie_snr >= 0 && +rc.assoc_ie_snr <= 90) ? int(+rc.assoc_ie_snr + 0.5) :
+				 calc_snr_db(sig_v, cli_noise));
 			push(r_clients, {
 				mac: cm_mac,
 				ip: rc.ip || net_maps.ip_by_mac[cm_mac] || '',
@@ -2204,6 +2299,9 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 				phy_mode: phy_mode,
 				wifi_gen: +(rc.wifi_gen || infer_wifi_gen(phy_mode) || 0),
 				signal: is_wired_c ? null : sig_v,
+				noise_dbm: is_wired_c ? null : cli_noise,
+				assoc_snr: is_wired_c ? null : r_snr,
+				ies: (type(rc.ies) == 'string' && length(rc.ies) <= 16384) ? rc.ies : null,
 				tx_mbps: (+(rc.tx_mbps || 0) > 0) ? +rc.tx_mbps : null,
 				rx_mbps: (+(rc.rx_mbps || 0) > 0) ? +rc.rx_mbps : null,
 				online_sec: +(rc.online_sec || 0)
@@ -2258,6 +2356,13 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 		});
 	}
 
+	let ctrl_noise = null, ctrl_best_pwr = -1;
+	for (let cr in (type(wifi_info.radios) == 'array' ? wifi_info.radios : []))
+		if (cr.noise_floor_dbm != null && ((+cr.txpower || 0) >= ctrl_best_pwr)) {
+			ctrl_noise = +cr.noise_floor_dbm;
+			ctrl_best_pwr = +cr.txpower || 0;
+		}
+
 	const nodes = [];
 	push(nodes, {
 		node_id: ctrl_mac,
@@ -2289,6 +2394,9 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 		ports: port_info.ports,
 		radios: wifi_info.radios,
 		clients: ctrl_clients,
+		noise_floor_dbm: ctrl_noise,
+		ies: null,
+		mesh_links: [],
 		capabilities: {
 			led: has_local_leds,
 			locate: has_local_leds,
@@ -2348,6 +2456,16 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 		if (link_rssi == null && item.bh_mesh_stats && item.bh_mesh_stats.rssi != null)
 			link_rssi = item.bh_mesh_stats.rssi;
 
+		const mesh_stats = item.bh_mesh_stats || {};
+		const node_noise = (mesh_stats.noise_dbm != null) ? +mesh_stats.noise_dbm : null;
+		const mesh_links = (mesh_stats.rssi != null) ? [{
+			peer_mac: mesh_stats.peer_mac || ctrl_mac,
+			link_rssi_dbm: mesh_stats.rssi,
+			noise_dbm: node_noise,
+			mesh_snr: mesh_stats.snr,
+			ies: null
+		}] : [];
+
 		push(nodes, {
 			node_id: am,
 			al_mac: am,
@@ -2391,6 +2509,9 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 			ports: r_ports,
 			radios: r_radios,
 			clients: is_online_node ? item.r_clients : [],
+			noise_floor_dbm: node_noise,
+			ies: (type(r.ies) == 'string' && length(r.ies) <= 16384) ? r.ies : null,
+			mesh_links: is_online_node ? mesh_links : [],
 			capabilities: norm_caps
 		});
 	}
@@ -5927,26 +6048,34 @@ const methods = {
 				'zmesh.fp.groups.v1': true
 			};
 
-			let data = {};
-			if (type(p.replace) == 'object') {
-				for (let k, v in p.replace) {
-					if (allowed[k] && type(v) == 'string')
+			const max_value_len = (k) => (k == 'zmesh.fp.custom.v1') ? 650000 : 60000;
+			const accept = (src) => {
+				if (type(src) != 'object')
+					return;
+				for (let k, v in src) {
+					if (!allowed[k] || type(v) != 'string' || length(v) > max_value_len(k))
+						continue;
+					let unsafe = false;
+					for (let i = 0; i < length(v); i++) {
+						const b = ord(v, i);
+						if ((b < 0x20 && b != 0x0a && b != 0x09) || b == 0x7f ||
+						    (b >= 0x200b && b <= 0x200f) || (b >= 0x202a && b <= 0x202e) ||
+						    (b >= 0x2066 && b <= 0x2069) || b == 0xfeff) {
+							unsafe = true;
+							break;
+						}
+					}
+					if (!unsafe)
 						data[k] = v;
 				}
+			};
+
+			let data = {};
+			if (type(p.replace) == 'object') {
+				accept(p.replace);
 			} else {
-				const existing = read_json_file(path);
-				if (type(existing) == 'object') {
-					for (let k, v in existing) {
-						if (allowed[k] && type(v) == 'string')
-							data[k] = v;
-					}
-				}
-				if (type(p.set) == 'object') {
-					for (let k, v in p.set) {
-						if (allowed[k] && type(v) == 'string')
-							data[k] = v;
-					}
-				}
+				accept(read_json_file(path));
+				accept(p.set);
 				if (type(p.remove) == 'array') {
 					for (let k in p.remove) {
 						if (allowed[k])
