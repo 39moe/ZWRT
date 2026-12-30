@@ -128,18 +128,39 @@ function write_json_file(path, obj) {
 	return true;
 }
 
+/* ucode ord(str, i) returns a single UTF-8 byte (0..255), not a Unicode code
+ * point, so bidi/zero-width format characters must be matched as byte sequences:
+ *   U+200B..U+200F -> e2 80 8b..8f, U+202A..U+202E -> e2 80 aa..ae,
+ *   U+2066..U+2069 -> e2 81 a6..a9, U+FEFF -> ef bb bf.
+ */
+function strip_bidi_format(s) {
+	let out = '';
+	for (let i = 0; i < length(s); i++) {
+		const b = ord(s, i);
+		if (b == 0xe2 && i + 2 < length(s)) {
+			const b1 = ord(s, i + 1), b2 = ord(s, i + 2);
+			if ((b1 == 0x80 && ((b2 >= 0x8b && b2 <= 0x8f) || (b2 >= 0xaa && b2 <= 0xae))) ||
+			    (b1 == 0x81 && b2 >= 0xa6 && b2 <= 0xa9)) {
+				i += 2;
+				continue;
+			}
+		} else if (b == 0xef && i + 2 < length(s) &&
+		           ord(s, i + 1) == 0xbb && ord(s, i + 2) == 0xbf) {
+			i += 2;
+			continue;
+		}
+		out += substr(s, i, 1);
+	}
+	return out;
+}
+
 function clean_text(s, max_len) {
-	const raw = '' + (s ?? '');
+	const raw = strip_bidi_format('' + (s ?? ''));
 	let out = '';
 	for (let i = 0; i < length(raw); i++) {
 		const b = ord(raw, i);
-		if ((b >= 0x20 && b <= 0x7e) || b >= 0x80) {
-			/* Drop bidi overrides / zero-width format characters used for spoofing. */
-			if ((b >= 0x200b && b <= 0x200f) || (b >= 0x202a && b <= 0x202e) ||
-			    (b >= 0x2066 && b <= 0x2069) || b == 0xfeff)
-				continue;
+		if ((b >= 0x20 && b <= 0x7e) || b >= 0x80)
 			out += substr(raw, i, 1);
-		}
 	}
 	const t = trim(out);
 	if (!max_len || length(t) <= max_len)
@@ -1581,8 +1602,14 @@ function read_wifi_noise_dbm(ifname) {
 	if (cached && (now_s - cached.at) < NOISE_CACHE_TTL)
 		return cached.value;
 	const p = popen(`iw dev ${ifname} survey dump 2>/dev/null`, 'r');
-	if (!p)
+	if (!p) {
+		/* Negative cache too: a VAP without survey data must not fork iw on
+		 * every dashboard poll. */
+		noise_cache[ifname] = { at: now_s, value: null };
+		if (length(noise_cache) > 32)
+			noise_cache = {};
 		return null;
+	}
 	const raw = p.read('all') || '';
 	p.close();
 	let cur_used = false, cur_noise = null, used_noise = null, first_noise = null;
@@ -1609,11 +1636,10 @@ function read_wifi_noise_dbm(ifname) {
 	if (cur_used && cur_noise != null && used_noise == null)
 		used_noise = cur_noise;
 	const val = used_noise != null ? used_noise : first_noise;
-	if (val != null) {
-		noise_cache[ifname] = { at: now_s, value: val };
-		if (length(noise_cache) > 32)
-			noise_cache = {};
-	}
+	/* Cache both hits and misses for NOISE_CACHE_TTL seconds. */
+	noise_cache[ifname] = { at: now_s, value: val };
+	if (length(noise_cache) > 32)
+		noise_cache = {};
 	return val;
 }
 
@@ -6045,28 +6071,39 @@ const methods = {
 				'zmesh.fp.edit.v1': true,
 				'zmesh.fp.custom.v1': true,
 				'zmesh.fp.expanded.v1': true,
-				'zmesh.fp.groups.v1': true
+				'zmesh.fp.groups.v1': true,
+				'zmesh.fp.coverage.v1': true
 			};
 
-			const max_value_len = (k) => (k == 'zmesh.fp.custom.v1') ? 650000 : 60000;
+			/* Keep in sync with floorplan.js EXPORT_MAX_LEN (3500000). */
+			const max_value_len = (k) => (k == 'zmesh.fp.custom.v1') ? 3500000 : 60000;
+			let value_error = null;
 			const accept = (src) => {
-				if (type(src) != 'object')
+				if (type(src) != 'object' || value_error != null)
 					return;
 				for (let k, v in src) {
-					if (!allowed[k] || type(v) != 'string' || length(v) > max_value_len(k))
+					if (!allowed[k])
 						continue;
-					let unsafe = false;
+					if (type(v) != 'string') {
+						value_error = sprintf('拓扑字段 %s 必须是字符串', k);
+						return;
+					}
+					if (length(v) > max_value_len(k)) {
+						value_error = sprintf('拓扑字段 %s 超过 %d 字节上限', k, max_value_len(k));
+						return;
+					}
+					if (strip_bidi_format(v) != v) {
+						value_error = sprintf('拓扑字段 %s 含非法双向格式字符', k);
+						return;
+					}
 					for (let i = 0; i < length(v); i++) {
 						const b = ord(v, i);
-						if ((b < 0x20 && b != 0x0a && b != 0x09) || b == 0x7f ||
-						    (b >= 0x200b && b <= 0x200f) || (b >= 0x202a && b <= 0x202e) ||
-						    (b >= 0x2066 && b <= 0x2069) || b == 0xfeff) {
-							unsafe = true;
-							break;
+						if ((b < 0x20 && b != 0x0a && b != 0x09) || b == 0x7f) {
+							value_error = sprintf('拓扑字段 %s 含非法控制字符', k);
+							return;
 						}
 					}
-					if (!unsafe)
-						data[k] = v;
+					data[k] = v;
 				}
 			};
 
@@ -6084,9 +6121,12 @@ const methods = {
 				}
 			}
 
+			if (value_error != null)
+				return { ok: false, error: value_error };
+
 			const serialized = sprintf('%J\n', data);
-			if (length(serialized) > 700000)
-				return { ok: false, error: '拓扑图数据超过路由器存储上限（700 KB），请缩小自定义底图图片' };
+			if (length(serialized) > 4000000)
+				return { ok: false, error: '拓扑图数据超过路由器存储上限（4 MB），请缩小自定义底图图片' };
 
 			if (!access('/etc/zmesh'))
 				system('mkdir -p /etc/zmesh');
