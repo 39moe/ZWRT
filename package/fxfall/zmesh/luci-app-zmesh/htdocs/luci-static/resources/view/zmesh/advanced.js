@@ -43,8 +43,8 @@ return view.extend({
 			'class': 'zmesh-banner zmesh-banner-warn',
 			'style': (cur11rMode === '1' && hasHeteroNodes) ? 'margin-bottom:10px;' : 'display:none;margin-bottom:10px;'
 		}, [
-			E('span', {}, _('Heterogeneous OEM nodes detected in topology: forcing 802.11r ON without shared R0KH/R1KH keys may cause iOS/Android FT roaming authentication failures. “Smart Homogeneous Auto” is strongly recommended.') + ' ' +
-				_('Exception: stock ZTE nodes take part when every Wi-Fi network uses WPA2 (tested with G1615).'))
+			E('span', {}, [ _('Heterogeneous OEM nodes detected in topology: forcing 802.11r ON without shared R0KH/R1KH keys may cause iOS/Android FT roaming authentication failures. “Smart Homogeneous Auto” is strongly recommended.') + ' ' +
+				_('Exception: stock ZTE nodes take part when every Wi-Fi network uses WPA2 (tested with G1615).') ])
 		]);
 		var r11Sel = E('select', {
 			'class': 'zmesh-select',
@@ -94,14 +94,14 @@ return view.extend({
 		var isZhCh = bhChLabel !== '5G Channel';
 		var bhChNodes = bhChOpts.map(function(c) {
 			return E('option', { 'value': c, 'selected': curBhCh === c ? 'selected' : null },
-				(bhChLabel + ' ') + c);
+				[ (bhChLabel + ' ') + c ]);
 		});
 		if (curBhCh && bhChOpts.indexOf(curBhCh) < 0) {
 			var curBhNum = Number(curBhCh);
 			var isCurDfs = curBhNum >= 52 && curBhNum <= 144;
 			var curTag = isZhCh ? (isCurDfs ? '（当前 DFS）' : '（当前）') : (isCurDfs ? ' (Current DFS)' : ' (Current)');
 			bhChNodes.push(E('option', { 'value': curBhCh, 'selected': 'selected' },
-				(bhChLabel + ' ') + curBhCh + curTag));
+				[ (bhChLabel + ' ') + curBhCh + curTag ]));
 		}
 		var bhChSel = E('select', { 'class': 'zmesh-select', 'disabled': disAttr }, bhChNodes);
 		var meshIdIn = E('input', { 'class': 'zmesh-input', 'value': cfg.mesh_id || 'ZMesh-11S-BACKHAUL', 'disabled': disAttr });
@@ -297,10 +297,10 @@ return view.extend({
 							(v.status === 'unloaded' ? _('Not Loaded') :
 								(v.status === 'not_installed' ? _('Not Installed') : _('Basic Detection'))))));
 			return E('tr', {}, [
-				E('td', { 'style': 'font-weight:600;' }, v.vendor ? _(v.vendor) : ''),
-				E('td', { 'style': 'font-family:var(--zmesh-mono);' }, v.oui),
+				E('td', { 'style': 'font-weight:600;' }, [ v.vendor ? _(v.vendor) : '' ]),
+				E('td', { 'style': 'font-family:var(--zmesh-mono);' }, [ v.oui ]),
 				E('td', {}, api.pill(tone, stText)),
-				E('td', {}, v.note ? _(v.note) : '')
+				E('td', {}, [ v.note ? _(v.note) : '' ])
 			]);
 		});
 
@@ -382,7 +382,7 @@ return view.extend({
 		}, _('Save Settings')) : '';
 
 		/* Mesh Protocol Diagnostic Card */
-		var diagHost = E('div', { 'class': 'zmesh-sub' }, isEnabled ? _('Loading diagnostics...') : _('Mesh is currently disabled; protocol diagnostics service is not running.'));
+		var diagHost = E('div', { 'class': 'zmesh-sub' }, [ isEnabled ? _('Loading diagnostics...') : _('Mesh is currently disabled; protocol diagnostics service is not running.') ]);
 		var sniffBtn = (!isAgent && isEnabled) ? E('button', {
 			'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-primary',
 			'type': 'button',
@@ -486,9 +486,9 @@ return view.extend({
 			return api.getDiag().then(function(d) {
 				if (!d || d.ok === false) {
 					dom.content(diagHost, E('div', { 'class': 'zmesh-sub' },
-						(d && d.enabled === false) ?
+						[ (d && d.enabled === false) ?
 							_('Mesh is currently disabled; protocol diagnostics service is not running.') :
-							_('Unable to fetch diagnostic summary (ensure zmeshd service is running).')));
+							_('Unable to fetch diagnostic summary (ensure zmeshd service is running).') ]));
 					return;
 				}
 				renderDiagPanel(d);

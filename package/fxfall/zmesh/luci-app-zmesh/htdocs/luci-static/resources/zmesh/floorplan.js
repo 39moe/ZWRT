@@ -225,12 +225,30 @@ function scheduleFlush() {
 	Promise.resolve().then(flushPersist);
 }
 
+/* Only these non-credential UI keys may enter localStorage or be synced to
+ * /etc/zmesh/topology_ui.json. Mirrors the rpcd save_topology_store whitelist. */
+var ALLOWED_STORE_KEYS = {
+	'zmesh.topo.layout.v1': true,
+	'zmesh.topo.style.v1': true,
+	'zmesh.topo.pos.v1.modern': true,
+	'zmesh.topo.pos.v1.classic': true,
+	'zmesh.fp.plan.v1': true,
+	'zmesh.fp.pos.v2': true,
+	'zmesh.fp.edit.v1': true,
+	'zmesh.fp.custom.v1': true,
+	'zmesh.fp.expanded.v1': true,
+	'zmesh.fp.groups.v1': true,
+	'zmesh.fp.coverage.v1': true
+};
+
 function storeGet(key) {
 	return Object.prototype.hasOwnProperty.call(MEM_STORE, key) ? MEM_STORE[key] : null;
 }
 
 function storeSet(key, val) {
-	var s = String(val == null ? '' : val);
+	if (!ALLOWED_STORE_KEYS[key] || typeof val !== 'string')
+		return false;
+	var s = String(val);
 	MEM_STORE[key] = s;
 	delete PENDING_DEL[key];
 	PENDING_SET[key] = s;
@@ -239,6 +257,8 @@ function storeSet(key, val) {
 }
 
 function storeRemove(key) {
+	if (!ALLOWED_STORE_KEYS[key])
+		return;
 	delete MEM_STORE[key];
 	delete PENDING_SET[key];
 	PENDING_DEL[key] = true;
@@ -575,10 +595,17 @@ function normalizeRoom(r, idx) {
 	var canon = (r && r.nameNum && (r.name === 'New Room' || r.name === 'Room')) ?
 		{ name: r.name, nameNum: String(r.nameNum), explicit: false } :
 		canonicalRoomName(r && r.name);
-	out.id = String((r && r.id) || ('room-' + idx + '-' + Date.now()));
-	out.name = canon.name.replace(/[\u0000-\u001f]/g, '').slice(0, 40);
-	out.nameNum = canon.nameNum || '';
-	out.kind = String((r && r.kind) || 'room');
+	var cleanText = function(v, max) {
+		return String(v == null ? '' : v)
+			.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+			.trim()
+			.slice(0, max);
+	};
+	var rid = cleanText(r && r.id, 48);
+	out.id = /^[A-Za-z0-9_.:-]+$/.test(rid) ? rid : ('room-' + idx + '-' + Date.now());
+	out.name = cleanText(canon.name, 40);
+	out.nameNum = cleanText(canon.nameNum, 16);
+	out.kind = cleanText((r && r.kind) || 'room', 24).replace(/[^A-Za-z0-9_.:-]/g, '') || 'room';
 	out.mw = clampNum(isFinite(mw) ? mw : 3, ROOM_MIN_M, ROOM_MAX_M);
 	out.mh = clampNum(isFinite(mh) ? mh : 2.8, ROOM_MIN_M, ROOM_MAX_M);
 	out.mx = isFinite(mx) ? mx : 0;
@@ -1199,20 +1226,45 @@ function clamp01(v) {
 
 /* ---- SVG rendering ---------------------------------------------------- */
 
-function svgNode(tag, attrs, children) {
-	var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+var SAFE_SVG_TAG = /^[a-zA-Z][a-zA-Z0-9:_-]*$/;
+var SAFE_SVG_ATTR = /^[a-zA-Z][a-zA-Z0-9:_-]*$/;
+var SAFE_SVG_HREF = /^(?:\/[^\\"'<>\s\x00-\x1f]*|data:image\/png;base64,[A-Za-z0-9+/=]+)$/;
+
+function safeSvgHref(v) {
+	return SAFE_SVG_HREF.test(String(v == null ? '' : v)) ? String(v) : '';
+}
+
+/* Shared SVG constructor: whitelists tag/attribute names, rejects on* event
+ * handlers and restricts href/xlink:href to same-origin paths or PNG data URLs. */
+function safeSvgNode(tag, attrs, children, doc) {
+	if (!SAFE_SVG_TAG.test(String(tag || '')))
+		return null;
+	doc = doc || ((typeof document !== 'undefined' && document) ? document :
+		((typeof globalThis !== 'undefined' && globalThis.document) ||
+		 (typeof window !== 'undefined' && window.document)));
+	if (!doc || typeof doc.createElementNS !== 'function')
+		return null;
+	var el = doc.createElementNS('http://www.w3.org/2000/svg', String(tag));
 	Object.keys(attrs || {}).forEach(function(k) {
-		if (attrs[k] !== null && attrs[k] !== undefined)
-			el.setAttribute(k, String(attrs[k]));
+		if (attrs[k] === null || attrs[k] === undefined)
+			return;
+		if (!SAFE_SVG_ATTR.test(k) || /^on/i.test(k))
+			return;
+		var s = String(attrs[k]);
+		if ((k === 'href' || k === 'xlink:href') && !safeSvgHref(s))
+			return;
+		el.setAttribute(k, s);
 	});
 	(children || []).forEach(function(c) {
 		if (typeof c === 'string')
-			el.appendChild(document.createTextNode(c));
+			el.appendChild(doc.createTextNode(c));
 		else if (c)
 			el.appendChild(c);
 	});
 	return el;
 }
+
+var svgNode = safeSvgNode;
 
 function touchOuter(tpl, rm, side) {
 	return (tpl.outer || []).some(function(o) {
@@ -1844,6 +1896,9 @@ function buildEditorPreviewSvg(rooms, planId, opts) {
 return baseclass.extend({
 	listTemplates: listTemplates,
 	getTemplate: getTemplate,
+	safeSvgNode: safeSvgNode,
+	safeSvgHref: safeSvgHref,
+	normalizeRoom: normalizeRoom,
 	getLayoutMode: getLayoutMode,
 	setLayoutMode: setLayoutMode,
 	getPlanId: getPlanId,

@@ -437,10 +437,16 @@ function ensureCss() {
 }
 
 function svgEl(tag, attrs, children) {
-	var el = document.createElementNS(SVG_NS, tag);
+	if (fpMod && typeof fpMod.safeSvgNode === 'function')
+		return fpMod.safeSvgNode(tag, attrs, children, document);
+	var el = document.createElementNS(SVG_NS, String(tag || ''));
 	Object.keys(attrs || {}).forEach(function(k) {
-		if (attrs[k] !== null && attrs[k] !== undefined)
-			el.setAttribute(k, String(attrs[k]));
+		if (attrs[k] === null || attrs[k] === undefined || !/^[a-zA-Z][a-zA-Z0-9:_-]*$/.test(k) || /^on/i.test(k))
+			return;
+		var s = String(attrs[k]);
+		if ((k === 'href' || k === 'xlink:href') && !safeSvgHref(s))
+			return;
+		el.setAttribute(k, s);
 	});
 	(children || []).forEach(function(c) {
 		if (typeof c === 'string')
@@ -734,6 +740,8 @@ function topoStorageGet(key) {
 }
 
 function topoStorageSet(key, val) {
+	if (typeof val !== 'string' || /(?:password|passwd|secret|token|private[_-]?key)/i.test(key))
+		return;
 	if (typeof fpMod.storeSet === 'function')
 		fpMod.storeSet(key, val);
 }
@@ -983,21 +991,51 @@ function loadFpGroupsAll() {
 	}
 }
 
+/* Strip control, bidi-override and zero-width characters from UI-carried text.
+ * Combined with array-wrapped E() children this keeps device/user labels as
+ * plain text even when the backend or localStorage has been tampered with. */
+function cleanUiText(v, maxLen) {
+	var s = String(v == null ? '' : v)
+		.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+		.trim();
+	return maxLen > 0 ? s.slice(0, maxLen) : s;
+}
+
+function safeMac(v) {
+	var s = cleanUiText(v, 17).toLowerCase();
+	return /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(s) ? s : '';
+}
+
+/* Keep daemon stderr, filesystem paths and stack traces out of the UI.
+ * Localised backend error messages pass through unchanged; details are logged
+ * to the browser console for debugging. */
+function safeErrorText(err, fallback) {
+	var msg = (err && err.message) ? String(err.message) : (typeof err === 'string' ? String(err) : '');
+	var generic = fallback || _('Operation failed. Please try again.');
+	if (!msg)
+		return generic;
+	if (msg.length > 180 || /(\/etc\/|\/tmp\/|\/usr\/|\/www\/|\/proc\/|\/sys\/|\bHTTP\s+\d{3}\b|\bat\s+\S+\s*\(|\buci:\b|\bssh:)/i.test(msg)) {
+		try { console.warn('[zmesh] suppressed error detail:', err); } catch (e) {}
+		return generic;
+	}
+	return cleanUiText(msg, 180);
+}
+
 function sanitizeFpGroups(list) {
 	if (!Array.isArray(list))
 		return [];
 	var out = [];
-	var seenId = {};
-	var seenMem = {};
+	var seenId = Object.create(null);
+	var seenMem = Object.create(null);
 	list.forEach(function(g) {
 		if (!g || typeof g !== 'object')
 			return;
-		var id = String(g.id || '').trim();
-		if (!id || seenId[id])
+		var id = cleanUiText(g.id, 48);
+		if (!/^[A-Za-z0-9_.:-]+$/.test(id) || seenId[id])
 			return;
 		var mems = [];
 		(Array.isArray(g.members) ? g.members : []).forEach(function(m) {
-			var cid = String(m || '').trim().toLowerCase();
+			var cid = cleanUiText(m, 64).toLowerCase();
 			if (cid && !seenMem[cid] && mems.indexOf(cid) === -1)
 				mems.push(cid);
 		});
@@ -1005,7 +1043,7 @@ function sanitizeFpGroups(list) {
 			return;
 		seenId[id] = true;
 		mems.forEach(function(c) { seenMem[c] = true; });
-		out.push({ id: id, name: String(g.name || '').trim(), members: mems });
+		out.push({ id: id, name: cleanUiText(g.name, 40), members: mems });
 	});
 	return out;
 }
@@ -1107,15 +1145,16 @@ function upsertFpGroup(planId, group, container) {
 	var rawM = Array.isArray(group && group.members) ? group.members : [];
 	var mems = [];
 	rawM.forEach(function(m) {
-		var cid = String(m || '').trim().toLowerCase();
+		var cid = cleanUiText(m, 64).toLowerCase();
 		if (cid && mems.indexOf(cid) === -1)
 			mems.push(cid);
 	});
 	if (mems.length < 2)
 		return null;
-	var id = String((group && group.id) || '').trim() ||
+	var rawId = cleanUiText(group && group.id, 48);
+	var id = /^[A-Za-z0-9_.:-]+$/.test(rawId) ? rawId :
 		('g_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6));
-	var name = String((group && group.name) || '').trim() || fpNextDefaultGroupName(pid);
+	var name = cleanUiText(group && group.name, 40) || fpNextDefaultGroupName(pid);
 	var memSet = {};
 	mems.forEach(function(c) { memSet[c] = true; });
 	var next = [];
@@ -3696,7 +3735,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 			if (typeof onDone === 'function')
 				onDone();
 		}).catch(function(err) {
-			errEl.textContent = (err && err.message) ? err.message : String(err);
+			errEl.textContent = safeErrorText(err, _('Operation failed. Please try again.'));
 			errEl.style.display = '';
 		});
 	}
@@ -3718,7 +3757,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 							target_node_id: data.client.target_node || ''
 						}, (_('Client') + ' ') + (c.alias || c.hostname || c.mac) + (' ' + _('has been sent an 802.11v roaming steering request')));
 					}).catch(function(err) {
-						errEl.textContent = (err && err.message) ? err.message : _('Please check the input field format');
+						errEl.textContent = safeErrorText(err, _('Please check the input field format'));
 						errEl.style.display = '';
 					});
 				})
@@ -3740,7 +3779,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 							pinned_band: pb
 						}, (pn || pb) ? _('Client AP binding policy saved') : _('Client AP binding removed'));
 					}).catch(function(err) {
-						errEl.textContent = (err && err.message) ? err.message : _('Please check the input field format');
+						errEl.textContent = safeErrorText(err, _('Please check the input field format'));
 						errEl.style.display = '';
 					});
 				})
@@ -3774,7 +3813,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 						node_id: curNode.node_id || ''
 					}, c.blocked ? ((_('Unblocked client') + ' ') + c.mac + (' ' + _('from the mesh-wide Wi-Fi blacklist'))) : ((_('Added client') + ' ') + c.mac + (' ' + _('to the mesh-wide Wi-Fi blacklist (wired access is not blocked)'))));
 				})
-			}, c.blocked ? _('Unblock Wi-Fi Access') : _('Block Wi-Fi Access')));
+			}, [ c.blocked ? _('Unblock Wi-Fi Access') : _('Block Wi-Fi Access') ]));
 		}
 
 		var saveBtn = E('button', {
@@ -3789,7 +3828,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 						alias: data.client.alias || ''
 					}, _('Client alias saved'));
 				}).catch(function(err) {
-					errEl.textContent = (err && err.message) ? err.message : _('Please check the input field format');
+					errEl.textContent = safeErrorText(err, _('Please check the input field format'));
 					errEl.style.display = '';
 				});
 			})
@@ -3853,7 +3892,7 @@ function confirmModal(title, message, confirmLabel, onConfirm, onCancel) {
 			} catch (e) {
 				okBtn.disabled = false;
 				cancelBtn.disabled = false;
-				errEl.textContent = (e && e.message) ? e.message : String(e);
+				errEl.textContent = safeErrorText(e, _('Operation failed. Please try again.'));
 				errEl.style.display = '';
 				return;
 			}
@@ -3869,11 +3908,11 @@ function confirmModal(title, message, confirmLabel, onConfirm, onCancel) {
 			}).catch(function(err) {
 				okBtn.disabled = false;
 				cancelBtn.disabled = false;
-				errEl.textContent = (err && err.message) ? err.message : String(err);
+				errEl.textContent = safeErrorText(err, _('Operation failed. Please try again.'));
 				errEl.style.display = '';
 			});
 		}
-	}, confirmLabel || _('Confirm'));
+	}, [ confirmLabel || _('Confirm') ]);
 
 	ui.showModal([ title || _('Confirm Action') ], [
 		E('div', { 'class': 'zmesh-modal' }, [
@@ -3993,11 +4032,11 @@ function openAgentlessAdoptModal(opts, onDone, onCancel) {
 						cancelBtn.disabled = false;
 						okBtn.disabled = false;
 						okBtn.classList.remove('spinning');
-						errEl.textContent = (err && err.message) ? err.message : String(err);
+						errEl.textContent = safeErrorText(err, _('Operation failed. Please try again.'));
 						errEl.style.display = '';
 					});
 				}).catch(function(err) {
-					errEl.textContent = (err && err.message) ? err.message : _('Please check the input field format');
+					errEl.textContent = safeErrorText(err, _('Please check the input field format'));
 					errEl.style.display = '';
 				});
 			})
@@ -4076,6 +4115,9 @@ return baseclass.extend({
 	setFloorplanClientsExpanded: setFpClientsExpanded,
 	fpText: fpText,
 	fpClientId: fpClientId,
+	cleanUiText: cleanUiText,
+	safeMac: safeMac,
+	safeErrorText: safeErrorText,
 	getFloorplanGroups: getFpGroups,
 	saveFloorplanGroups: saveFpGroups,
 	upsertFloorplanGroup: upsertFpGroup,

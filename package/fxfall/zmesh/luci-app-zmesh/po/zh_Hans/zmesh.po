@@ -3075,3 +3075,5 @@ msgstr "local 或受管供电交换机 MAC（选填）"
 
 msgid "zmeshd daemon is offline; start Mesh service to compute live RRM channel plan."
 msgstr "zmeshd 守护进程未运行；请先启动 Mesh 服务再计算实时 RRM 信道规划。"
+msgid "Operation failed. Please try again."
+msgstr "操作失败，请重试。"

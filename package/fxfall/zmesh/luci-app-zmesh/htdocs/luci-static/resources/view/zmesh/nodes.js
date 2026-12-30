@@ -128,7 +128,7 @@ function powerControls(node, r, curOv, k) {
 	};
 	var lv = E('select', { 'class': 'zmesh-select' }, [
 		E('option', { 'value': '', 'selected': !cur ? 'selected' : null },
-			(isTp || isStock) ? _('Default (Device High TX Power)') : _('Not set here (keep the setting of the node)'))
+			[ (isTp || isStock) ? _('Default (Device High TX Power)') : _('Not set here (keep the setting of the node)') ])
 	].concat(opts.map(function(o) {
 		return E('option', { 'value': o, 'selected': cur === o ? 'selected' : null }, [ names[o] || (o + '%') ]);
 	})));
@@ -187,7 +187,7 @@ function notifySaved(res) {
 			_('Saved. The node is offline and takes it over when it is back') :
 			_('Saved. The node takes it over with the next Wi-Fi profile')) :
 			((res && res.remote_dispatched) ? _('Sent to the node') : _('Saved')));
-	ui.addTimeLimitedNotification(null, E('p', {}, msg), 5000, 'notice');
+	ui.addTimeLimitedNotification(null, E('p', {}, [ msg ]), 5000, 'notice');
 }
 
 return view.extend({
@@ -269,7 +269,7 @@ return view.extend({
 					cancelBtn.disabled = false;
 					saveBtn.disabled = false;
 					saveBtn.classList.remove('spinning');
-					errEl.textContent = (err && err.message) ? err.message : String(err);
+					errEl.textContent = api.safeErrorText(err, _('Operation failed. Please try again.'));
 					errEl.style.display = '';
 				});
 			}
@@ -457,7 +457,7 @@ return view.extend({
 					cancelBtn.disabled = false;
 					saveBtn.disabled = false;
 					saveBtn.classList.remove('spinning');
-					errEl.textContent = (err && err.message) ? err.message : String(err);
+					errEl.textContent = api.safeErrorText(err, _('Operation failed. Please try again.'));
 					errEl.style.display = '';
 				});
 			}
@@ -533,7 +533,7 @@ return view.extend({
 					cancelBtn.removeAttribute('disabled');
 					saveBtn.removeAttribute('disabled');
 					saveBtn.classList.remove('spinning');
-					errEl.textContent = (err && err.message) ? err.message : _('Failed to save TX power level');
+					errEl.textContent = api.safeErrorText(err, _('Failed to save TX power level'));
 					errEl.style.display = '';
 				});
 			}
@@ -593,7 +593,7 @@ return view.extend({
 			if (curCh && chans.indexOf(curCh) < 0)
 				chans.push(curCh);
 			var chSel = E('select', { 'class': 'zmesh-select' }, [
-				E('option', { 'value': '', 'selected': !curCh ? 'selected' : null }, noneText(curCh))
+				E('option', { 'value': '', 'selected': !curCh ? 'selected' : null }, [ noneText(curCh) ])
 			].concat(chans.map(function(cs) {
 				return E('option', { 'value': cs, 'selected': curCh === cs ? 'selected' : null },
 					[ cs === 'auto' ? _('Auto Optimal (Auto)') : ((_('Channel') + ' ') + cs) ]);
@@ -606,7 +606,7 @@ return view.extend({
 			var htSel = E('select', { 'class': 'zmesh-select' });
 			var fillModes = function(sel) {
 				dom.content(htSel, [
-					E('option', { 'value': '', 'selected': !sel ? 'selected' : null }, noneText(curHt))
+					E('option', { 'value': '', 'selected': !sel ? 'selected' : null }, [ noneText(curHt) ])
 				].concat(modes.filter(function(ht) {
 					return channelFits(b, chSel.value, ht);
 				}).map(function(ht) {
@@ -678,11 +678,11 @@ return view.extend({
 					self.reloadView(container);
 				}).catch(function(err) {
 					saveModalBtn.removeAttribute('disabled');
-					errEl.textContent = (err && err.message) ? err.message : _('Failed to save node settings');
+					errEl.textContent = api.safeErrorText(err, _('Failed to save node settings'));
 					errEl.style.display = '';
 				});
 			}
-		}, aliasOnly ? _('Save Alias') : _('Save & Dispatch'));
+		}, [ aliasOnly ? _('Save Alias') : _('Save & Dispatch') ]);
 
 		var modalTitle = isExtAp ? (_('Edit Node Alias —') + ' ') : (_('Node Settings —') + ' ');
 
@@ -701,7 +701,7 @@ return view.extend({
 				]),
 				isExtAp ? E('div', { 'class': 'zmesh-sub', 'style': 'margin-top:8px;' },
 					_('Note: This node is connected as a third-party wired AP. Configure the same Wi-Fi SSID and passphrase in its stock Web UI to enable roaming.')) : '',
-				blocked ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn', 'style': 'margin-top:8px;' }, [ E('span', {}, blocked) ]) : '',
+				blocked ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn', 'style': 'margin-top:8px;' }, [ E('span', {}, [ blocked ]) ]) : '',
 				E('div', {}, radioBlocks),
 				E('div', { 'class': 'button-row' }, [
 					E('button', { 'type': 'button', 'class': 'btn cbi-button-neutral zmesh-btn', 'click': ui.hideModal }, _('Cancel')),
@@ -732,7 +732,7 @@ return view.extend({
 			'style': 'width:100%;'
 		});
 		var fileMetaEl = E('div', { 'class': 'zmesh-sub', 'style': 'margin-top:4px;' },
-			isTp ? _('Select stock TP-Link upgrade firmware (.bin) for this model') : _('Select ZMesh / OpenWrt sysupgrade image (.bin / .itb) for this device'));
+			[ isTp ? _('Select stock TP-Link upgrade firmware (.bin) for this model') : _('Select ZMesh / OpenWrt sysupgrade image (.bin / .itb) for this device') ]);
 
 		fileIn.addEventListener('change', function() {
 			var f = fileIn.files && fileIn.files[0];
@@ -892,7 +892,7 @@ return view.extend({
 			}).catch(function(e) {
 				stopPoll();
 				setBusy(false);
-				showErr((e && e.message) ? e.message : _('Firmware upload or upgrade communication failed'));
+				showErr(api.safeErrorText(e, _('Firmware upload or upgrade communication failed')));
 			});
 		});
 
