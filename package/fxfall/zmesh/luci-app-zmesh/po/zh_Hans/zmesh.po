@@ -3087,3 +3087,108 @@ msgstr "zmeshd 守护进程未运行；请先启动 Mesh 服务再计算实时 R
 
 msgid "Operation failed. Please try again."
 msgstr "操作失败，请重试。"
+
+msgid "Coverage Map"
+msgstr "覆盖图显示"
+
+msgid "Generate a Wi-Fi coverage map from paired router transmit power"
+msgstr "依据已配对路由器的发射功率生成 Wi-Fi 覆盖图"
+
+msgid "Coverage generated from paired router transmit power"
+msgstr "已根据已配对路由器功率生成覆盖图"
+
+msgid "No paired router power data available"
+msgstr "未获取到已配对路由器功率数据"
+
+msgid "Placed devices: %d"
+msgstr "已放置设备 %d 台"
+
+msgid "Strong"
+msgstr "强"
+
+msgid "Weak"
+msgstr "弱"
+
+msgid "Excellent"
+msgstr "优"
+
+msgid "Good"
+msgstr "良"
+
+msgid "Poor"
+msgstr "差"
+
+msgid "Unable to save coverage map preference."
+msgstr "无法保存覆盖图显示设置。"
+
+msgid "Export Configuration"
+msgstr "导出配置"
+
+msgid "Import Configuration"
+msgstr "导入配置"
+
+msgid "Save the custom floor plan, rooms and device positions to a file"
+msgstr "将自定义户型图、房间与设备位置保存到文件"
+
+msgid "Restore a previously exported floor plan configuration"
+msgstr "恢复此前导出的户型配置"
+
+msgid "Floor plan configuration exported."
+msgstr "户型配置已导出。"
+
+msgid "Failed to export the floor plan configuration."
+msgstr "导出户型配置失败。"
+
+msgid "The selected configuration file is too large."
+msgstr "所选配置文件过大。"
+
+msgid "Unable to read the selected configuration file."
+msgstr "无法读取所选配置文件。"
+
+msgid "Floor plan configuration imported."
+msgstr "户型配置已导入。"
+
+msgid "Failed to import the selected configuration."
+msgstr "导入所选配置失败。"
+
+msgid "Unsupported floor plan configuration file."
+msgstr "不支持的户型配置文件。"
+
+msgid "Invalid custom floor plan image in the configuration file."
+msgstr "配置文件中的自定义户型图片无效。"
+
+msgid "Could not save the imported floor plan: browser storage is full."
+msgstr "无法保存导入的户型：浏览器存储空间不足。"
+
+msgid "Generate a Wi-Fi coverage map from 802.11s IE SNR with transmit-power fallback"
+msgstr "依据 802.11s IE 信噪比生成 Wi-Fi 覆盖图，缺失时回退到发射功率"
+
+msgid "Coverage generated from 802.11s IE SNR (power fallback)"
+msgstr "已根据 802.11s IE 信噪比生成覆盖图（缺失时回退功率）"
+
+msgid "Signal Strength IE"
+msgstr "信号强度 IE"
+
+msgid "power fallback"
+msgstr "功率回退"
+
+msgid "Generate a Wi-Fi coverage map from 802.11s signal strength with transmit-power fallback"
+msgstr "依据 802.11s 信号强度（IE SNR / nl80211 实测）生成 Wi-Fi 覆盖图，缺失时回退到发射功率"
+
+msgid "Coverage generated from 802.11s signal strength (IE / nl80211, power fallback)"
+msgstr "已根据 802.11s 信号强度生成覆盖图（IE / nl80211 实测，缺失时回退功率）"
+
+msgid "No paired router power or signal strength data available"
+msgstr "未获取到已配对路由器功率或信号强度数据"
+
+msgid "measured signal strength (nl80211)"
+msgstr "实测信号强度（nl80211）"
+
+msgid "Wi-Fi coverage heat map"
+msgstr "Wi-Fi 覆盖热力图"
+
+msgid "Room signal quality badges"
+msgstr "房间信号质量徽标"
+
+msgid "Mesh backhaul link signal strength"
+msgstr "Mesh 回传链路信号强度"

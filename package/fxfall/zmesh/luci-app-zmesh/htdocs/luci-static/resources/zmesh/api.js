@@ -9,11 +9,56 @@
 
 var SVG_NS = 'http://www.w3.org/2000/svg';
 var XLINK_NS = 'http://www.w3.org/1999/xlink';
-var CSS_ID = 'zmesh-css-v16';
+var CSS_ID = 'zmesh-css-v28';
+/* SVG drop-shadow filters are expensive per paint on embedded CPUs; only
+ * enable them for small topologies where the visual gain outweighs paint cost. */
+var SHADOW_NODE_LIMIT = 8;
 var fpMod = (typeof floorplan !== 'undefined' && floorplan) ? floorplan : {
 	getLayoutMode: function() { return 'topology'; },
 	setLayoutMode: function() {}
 };
+/* Coverage overlay is an optional async enhancement: a missing or broken
+ * zmesh.coverage / zmesh.signal_ie module must never break the main page. */
+var coverage = null;
+var coveragePromise = null;
+function coverageEnabledSync() {
+	try {
+		return window.localStorage.getItem('zmesh.fp.coverage.v1') === '1';
+	} catch (e) {
+		return false;
+	}
+}
+function loadCoverage() {
+	if (coverage)
+		return Promise.resolve(coverage);
+	if (coveragePromise)
+		return coveragePromise;
+	if (typeof L === 'undefined' || !L || typeof L.require !== 'function')
+		return Promise.resolve(null);
+	coveragePromise = L.require('zmesh.coverage').then(function(mod) {
+		coverage = mod || null;
+		return coverage;
+	}).catch(function() {
+		coveragePromise = null;
+		return null;
+	});
+	return coveragePromise;
+}
+function refreshCoverage(svg, plan, list, placements) {
+	if (!svg || svg.isConnected === false)
+		return;
+	/* Do not download coverage.js / signal_ie.js while the overlay is off. */
+	if (!coverage && !coverageEnabledSync())
+		return;
+	if (coverage && typeof coverage.refreshSvg === 'function') {
+		coverage.refreshSvg(svg, plan, list, placements);
+		return;
+	}
+	loadCoverage().then(function() {
+		if (coverage && typeof coverage.refreshSvg === 'function' && svg.isConnected !== false)
+			coverage.refreshSvg(svg, plan, list, placements);
+	});
+}
 var ouiPromise = null;
 var i18nPromise = null;
 
@@ -48,7 +93,7 @@ function ensureI18n() {
 	if (!i18nPromise) {
 		i18nPromise = new Promise(function(resolve) {
 			var script = document.createElement('script');
-			script.src = L.url('admin/translations', lang) + '?zmesh=9&_=' + Date.now();
+			script.src = L.url('admin/translations', lang) + '?zmesh=10&v=1.1.0-r39';
 			script.onload = function() {
 				try {
 					var links = document.querySelectorAll('.tabs a, #tabmenu a, .nav a');
@@ -99,7 +144,16 @@ function ensureOUI() {
 	return ouiPromise;
 }
 
+function safeSvgHref(v) {
+	if (fpMod && typeof fpMod.safeSvgHref === 'function')
+		return fpMod.safeSvgHref(v);
+	var s = String(v == null ? '' : v);
+	return /^(?:\/[^\\"'<>\s\x00-\x1f]*|data:image\/png;base64,[A-Za-z0-9+/=]+)$/.test(s) ? s : '';
+}
+
 function setSvgImageHref(imgEl, src, fallbackSrc) {
+	src = safeSvgHref(src);
+	fallbackSrc = fallbackSrc ? safeSvgHref(fallbackSrc) : '';
 	if (!imgEl || !src)
 		return;
 	if (fallbackSrc) {
@@ -432,7 +486,7 @@ function ensureCss() {
 	var link = document.createElement('link');
 	link.id = CSS_ID;
 	link.rel = 'stylesheet';
-	link.href = L.resource('zmesh/zmesh.css') + '?v=3.1.0-r3';
+	link.href = L.resource('zmesh/zmesh.css') + '?v=1.1.0-r39';
 	document.head.appendChild(link);
 }
 
@@ -1425,6 +1479,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 	var list = Array.isArray(nodes) ? nodes : [];
 	var style = (opts.style === 'modern' || opts.style === 'classic') ? opts.style : getTopoStyle();
 	var modern = (style !== 'classic');
+	var shadowsEnabled = modern && list.length <= SHADOW_NODE_LIMIT;
 	var plan = opts.plan || floorplan.getActivePlan();
 	var W = plan.width || 1000, H = plan.height || 680;
 	var positions = floorplan.getDevicePositions(plan.id);
@@ -1448,7 +1503,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 		'style': '--zmesh-topo-w:100%;aspect-ratio:' + W + '/' + H + ';'
 	});
 
-	if (modern) {
+	if (shadowsEnabled) {
 		var defs = svgEl('defs', {});
 		var filter = svgEl('filter', {
 			'id': 'zmeshFpShadow',
@@ -1830,7 +1885,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 				'stroke': st.color,
 				'stroke-opacity': rOnline ? (modern ? '0.35' : '0.45') : '0.3',
 				'stroke-width': 1.2,
-				'filter': modern ? 'url(#zmeshFpShadow)' : null
+				'filter': shadowsEnabled ? 'url(#zmeshFpShadow)' : null
 			});
 			var pillText = svgEl('text', {
 				'x': 0, 'y': 0,
@@ -1908,6 +1963,17 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 		}
 	});
 	edgeViews.forEach(function(e) { e.layout(); });
+
+	/* ---- Optional Wi-Fi coverage heat map ------------------------------ */
+	function coveragePlacements() {
+		var map = {};
+		routerItems.forEach(function(it) {
+			map[it.key] = { x: it.cx, y: it.cy };
+		});
+		return map;
+	}
+	svg._zmeshCoveragePlacements = coveragePlacements;
+	refreshCoverage(svg, plan, list, svg._zmeshCoveragePlacements());
 
 	/* ---- Room highlight helpers ---------------------------------------- */
 	var roomEls = Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-roomfill, .zmesh-fp-roomhit'));
@@ -2362,8 +2428,10 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					};
 					item.fixed = true;
 					floorplan.saveDevicePositions(positions, plan.id);
-					if (item.kind === 'router')
+					if (item.kind === 'router') {
 						updateRouterRoomText(item);
+						refreshCoverage(svg, plan, list, svg._zmeshCoveragePlacements ? svg._zmeshCoveragePlacements() : {});
+					}
 					window.setTimeout(function() { item.justDragged = false; }, 120);
 				}
 			}
@@ -2417,7 +2485,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 						'stroke': stroke,
 						'stroke-width': isRootNode ? 2.4 : 1.5,
 						'stroke-dasharray': isOnline ? null : '6,4',
-						'filter': 'url(#zmeshFpShadow)'
+						'filter': shadowsEnabled ? 'url(#zmeshFpShadow)' : null
 					}),
 					svgEl('rect', {
 						'x': 11, 'y': 14, 'width': 40, 'height': 40, 'rx': 12,
@@ -2534,7 +2602,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 						'fill': 'var(--zmesh-surface)',
 						'stroke': 'var(--zmesh-border-soft, var(--zmesh-border))',
 						'stroke-width': 1.1,
-						'filter': 'url(#zmeshFpShadow)'
+						'filter': shadowsEnabled ? 'url(#zmeshFpShadow)' : null
 					}),
 					svgEl('rect', {
 						'x': 7, 'y': item.h / 2 - 13, 'width': 26, 'height': 26, 'rx': 8,
@@ -2635,7 +2703,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					'fill': 'var(--zmesh-surface)',
 					'stroke': 'var(--zmesh-accent)', 'stroke-opacity': '0.62',
 					'stroke-width': 1.35,
-					'filter': modern ? 'url(#zmeshFpShadow)' : null
+					'filter': shadowsEnabled ? 'url(#zmeshFpShadow)' : null
 				}),
 				svgEl('rect', {
 					'x': modern ? 7 : 6, 'y': item.h / 2 - (modern ? 13 : 12),
@@ -2737,6 +2805,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 	var list = Array.isArray(nodes) ? nodes : [];
 	var style = (opts.style === 'modern' || opts.style === 'classic') ? opts.style : getTopoStyle();
 	var modern = (style === 'modern');
+	var shadowsEnabled = modern && list.length <= SHADOW_NODE_LIMIT;
 	if (opts.layout === 'floorplan')
 		return renderFloorplanTopologySvg(list, onSelectNode, opts);
 	var positions = loadTopoPositions(style);
@@ -2930,7 +2999,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 		'style': '--zmesh-topo-w:' + width + 'px;aspect-ratio:' + width + '/' + height + ';'
 	});
 
-	if (modern) {
+	if (shadowsEnabled) {
 		var defs = svgEl('defs', {});
 		var filter = svgEl('filter', {
 			'id': 'zmeshTopoShadow',
@@ -3027,7 +3096,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 				'stroke': st.color,
 				'stroke-opacity': isOnline ? (modern ? '0.35' : '0.45') : '0.3',
 				'stroke-width': 1.2,
-				'filter': modern ? 'url(#zmeshTopoShadow)' : null
+				'filter': shadowsEnabled ? 'url(#zmeshTopoShadow)' : null
 			});
 			var pillText = svgEl('text', {
 				'x': 0, 'y': 0,
@@ -3111,7 +3180,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 					'stroke': 'var(--zmesh-border-strong)',
 					'stroke-width': 1,
 					'stroke-opacity': modern ? '0.7' : '1',
-					'filter': modern ? 'url(#zmeshTopoShadow)' : null
+					'filter': shadowsEnabled ? 'url(#zmeshTopoShadow)' : null
 				});
 				cliText = svgEl('text', {
 					'x': 0, 'y': 0,
@@ -3293,7 +3362,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 						'stroke': stroke,
 						'stroke-width': isRoot ? 2.4 : 1.5,
 						'stroke-dasharray': isOnline ? null : '6,4',
-						'filter': 'url(#zmeshTopoShadow)'
+						'filter': shadowsEnabled ? 'url(#zmeshTopoShadow)' : null
 					}),
 					svgEl('rect', {
 						'x': 14, 'y': 35,
@@ -3439,7 +3508,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 						'fill': 'var(--zmesh-surface)',
 						'stroke': 'var(--zmesh-border-soft, var(--zmesh-border))',
 						'stroke-width': 1.2,
-						'filter': 'url(#zmeshTopoShadow)'
+						'filter': shadowsEnabled ? 'url(#zmeshTopoShadow)' : null
 					}),
 					svgEl('rect', {
 						'x': 10, 'y': item.h / 2 - 15,
@@ -4135,6 +4204,9 @@ return baseclass.extend({
 	openClientActionModal: openClientActionModal,
 	openAgentlessAdoptModal: openAgentlessAdoptModal,
 	renderMeshTopologySvg: renderMeshTopologySvg,
+	get coverage() { return coverage; },
+	loadCoverage: loadCoverage,
+	refreshCoverage: refreshCoverage,
 	getTopoStyle: getTopoStyle,
 	setTopoStyle: setTopoStyle,
 	getTopoLayoutMode: fpMod.getLayoutMode,

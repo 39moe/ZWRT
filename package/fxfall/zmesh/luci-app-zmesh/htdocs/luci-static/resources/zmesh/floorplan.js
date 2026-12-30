@@ -1894,7 +1894,128 @@ function buildEditorPreviewSvg(rooms, planId, opts) {
 	return svg;
 }
 
+/* ---- Export / import of locally saved floor plan configuration -------- */
+/* The coverage toggle key is owned by zmesh.coverage; keep this literal in
+ * sync so a backup restores the full visual state of the floor plan. */
+var COVERAGE_KEY = 'zmesh.fp.coverage.v1';
+var EXPORT_FORMAT = 'zmesh-floorplan';
+var EXPORT_VERSION = 1;
+var EXPORT_MAX_LEN = 3500000;
+
+function exportState() {
+	var rawCustom = storeGet(CUSTOM_KEY);
+	var custom = null;
+	if (rawCustom) {
+		try {
+			var co = JSON.parse(rawCustom);
+			var du = sanitizeDataUrl(co && co.dataUrl);
+			if (du) {
+				var asp = Number(co.aspect);
+				custom = {
+					dataUrl: du,
+					name: String(co.name || '').slice(0, 80),
+					aspect: isFinite(asp) && asp > 0 ? clampNum(asp, 0.3, 2.0) : (720 / 1000)
+				};
+			}
+		} catch (e) {}
+	}
+	return {
+		format: EXPORT_FORMAT,
+		version: EXPORT_VERSION,
+		exportedAt: new Date().toISOString(),
+		layoutMode: getLayoutMode() === 'topology' ? 'topology' : 'floorplan',
+		planId: getPlanId(),
+		coverage: storeGet(COVERAGE_KEY) === '1',
+		custom: custom,
+		positions: loadAllPositions(),
+		edits: loadEdits()
+	};
+}
+
+function sanitizeExportedEdits(obj) {
+	var out = {};
+	if (!obj || typeof obj !== 'object' || Array.isArray(obj))
+		return out;
+	Object.keys(obj).slice(0, 40).forEach(function(pid) {
+		if (!/^[A-Za-z0-9_-]{1,64}$/.test(pid))
+			return;
+		var entry = obj[pid];
+		if (!entry || !Array.isArray(entry.rooms) || entry.rooms.length > 60)
+			return;
+		var rooms = entry.rooms.map(function(r, idx) { return normalizeRoom(r, idx); });
+		if (rooms.length)
+			out[pid] = { rooms: rooms };
+	});
+	return out;
+}
+
+function sanitizeExportedPositions(obj) {
+	var out = {};
+	if (!obj || typeof obj !== 'object' || Array.isArray(obj))
+		return out;
+	Object.keys(obj).slice(0, 40).forEach(function(pid) {
+		if (!/^[A-Za-z0-9_-]{1,64}$/.test(pid))
+			return;
+		var clean = sanitizePositionMap(obj[pid]);
+		if (Object.keys(clean).length)
+			out[pid] = clean;
+	});
+	return out;
+}
+
+function importState(obj) {
+	if (!obj || typeof obj !== 'object' || obj.format !== EXPORT_FORMAT || +obj.version !== EXPORT_VERSION)
+		throw new Error(_('Unsupported floor plan configuration file.'));
+	var custom = null;
+	if (obj.custom != null) {
+		if (typeof obj.custom !== 'object' || Array.isArray(obj.custom))
+			throw new Error(_('Invalid custom floor plan image in the configuration file.'));
+		var du = sanitizeDataUrl(obj.custom.dataUrl);
+		if (!du || du.length > MAX_CUSTOM_DATA_LEN)
+			throw new Error(_('Invalid custom floor plan image in the configuration file.'));
+		var asp = Number(obj.custom.aspect);
+		custom = {
+			dataUrl: du,
+			name: String(obj.custom.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 80),
+			aspect: isFinite(asp) && asp > 0 ? clampNum(asp, 0.3, 2.0) : (720 / 1000)
+		};
+	}
+	var validPlans = TEMPLATES.map(function(t) { return t.id; });
+	if (custom)
+		validPlans.push('custom');
+	var planId = validPlans.indexOf(String(obj.planId)) >= 0 ? String(obj.planId) : DEFAULT_TEMPLATE_ID;
+	var positions = sanitizeExportedPositions(obj.positions);
+	var edits = sanitizeExportedEdits(obj.edits);
+	var layoutMode = (obj.layoutMode === 'topology') ? 'topology' : 'floorplan';
+	var coverage = obj.coverage === true;
+	/* Keep the imported custom image within the router-side topology_ui.json
+	 * ceiling (650000 chars for zmesh.fp.custom.v1, 700000 total), matching
+	 * saveCustomPlan() and rpcd/ucode/luci.zmesh. */
+	var customPayload = custom ? JSON.stringify(custom) : '';
+	if (customPayload.length > 650000)
+		throw new Error(_('Could not save the floor plan: browser storage is full. Try a smaller image.'));
+	/* Validate everything before writing so a malformed file never wipes state. */
+	if (custom && !storeSet(CUSTOM_KEY, customPayload))
+		throw new Error(_('Could not save the imported floor plan: browser storage is full.'));
+	if (!custom)
+		storeRemove(CUSTOM_KEY);
+	if (!storeSet(POS_KEY, JSON.stringify(positions)) ||
+	    !storeSet(EDIT_KEY, JSON.stringify(edits)) ||
+	    !storeSet(PLAN_KEY, planId) ||
+	    !storeSet(MODE_KEY, layoutMode))
+		throw new Error(_('Could not save the imported floor plan: browser storage is full.'));
+	return {
+		planId: planId,
+		layoutMode: layoutMode,
+		coverage: coverage,
+		hasCustom: !!custom,
+		rooms: (edits[planId] && edits[planId].rooms) ? edits[planId].rooms.length : 0
+	};
+}
+
 return baseclass.extend({
+	exportState: exportState,
+	importState: importState,
 	listTemplates: listTemplates,
 	getTemplate: getTemplate,
 	safeSvgNode: safeSvgNode,

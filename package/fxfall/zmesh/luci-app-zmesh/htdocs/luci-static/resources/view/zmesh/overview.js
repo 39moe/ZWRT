@@ -7,9 +7,80 @@
 'require zmesh.api as api';
 'require zmesh.floorplan as floorplan';
 
+/* Coverage preference is stored by zmesh.coverage; keep this literal in sync
+ * so the toggle renders even when the optional coverage module is unavailable. */
+var COV_ENABLED_KEY = 'zmesh.fp.coverage.v1';
+var covToggleSeq = 0;
+function covEnabledSync() {
+	try {
+		return window.localStorage.getItem(COV_ENABLED_KEY) === '1';
+	} catch (e) {
+		return false;
+	}
+}
+function covSetEnabledSync(on) {
+	try {
+		if (on)
+			window.localStorage.setItem(COV_ENABLED_KEY, '1');
+		else
+			window.localStorage.removeItem(COV_ENABLED_KEY);
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+/* Poll only rebuilds the DOM when the dashboard payload actually changes.
+ * A deterministic, key-sorted digest avoids both full DOM churn on identical
+ * 5s polls and spurious rebuilds from differing JSON key order. */
+var VOLATILE_KEYS = {
+	timestamp: 1, ts: 1, now: 1, query_time: 1, elapsed: 1, elapsed_ms: 1
+};
+function stableDigest(v, depth, budget) {
+	if (depth > 12 || v === null || v === undefined)
+		return 'n';
+	if (++budget.n > 6000)
+		return '!';
+	var t = typeof v;
+	if (t === 'number' || t === 'boolean')
+		return String(v);
+	if (t === 'string')
+		return v.length + ':' + v;
+	if (Array.isArray(v)) {
+		var parts = [];
+		for (var i = 0; i < v.length; i++)
+			parts.push(stableDigest(v[i], depth + 1, budget));
+		return '[' + v.length + ':' + parts.join(',') + ']';
+	}
+	if (t === 'object') {
+		var keys = Object.keys(v).sort();
+		var fields = [];
+		for (var k = 0; k < keys.length; k++) {
+			var key = keys[k];
+			if (VOLATILE_KEYS[key])
+				continue;
+			fields.push(key.length + ':' + key + '=' + stableDigest(v[key], depth + 1, budget));
+		}
+		return '{' + fields.join(',') + '}';
+	}
+	return 'x';
+}
+function dashboardDigest(d) {
+	try {
+		var s = stableDigest(d, 0, { n: 0 });
+		var h = 5381;
+		for (var i = 0; i < s.length; i++)
+			h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+		return s.length + ':' + h.toString(36);
+	} catch (e) {
+		return '';
+	}
+}
+
 return view.extend({
 	busy: false,
 	refreshSeq: 0,
+	lastDigest: '',
 	pairRemainLocal: 0,
 	clientFilter: 'all',
 	topoScrollTop: 0,
@@ -200,26 +271,37 @@ return view.extend({
 		if (this.topoScrollLeft > 0)
 			wrap.scrollLeft = this.topoScrollLeft;
 		if (typeof ResizeObserver === 'function') {
-			this.topoResizeObserver = new ResizeObserver(function() {
-				if (!wrap.isConnected)
-					return;
-				if (wrap.style.height && wrap.style.height !== self.topoCustomHeight) {
-					self.topoCustomHeight = wrap.style.height;
-					self.topoExpanded = false;
-					self.topoLastResizeAt = Date.now();
-					wrap.classList.remove('zmesh-topo-capped');
-					if (toggleBtn) {
-						toggleBtn.textContent = _('Default Height');
-						toggleBtn.style.display = '';
+			/* Reuse one ResizeObserver instance across DOM refreshes; only the
+			 * observed wrap node changes. */
+			this.topoWrapEl = wrap;
+			this.topoToggleBtn = toggleBtn;
+			if (!this.topoResizeObserver) {
+				this.topoResizeObserver = new ResizeObserver(function() {
+					var w = self.topoWrapEl;
+					if (!w || !w.isConnected)
+						return;
+					if (w.style.height && w.style.height !== self.topoCustomHeight) {
+						self.topoCustomHeight = w.style.height;
+						self.topoExpanded = false;
+						self.topoLastResizeAt = Date.now();
+						w.classList.remove('zmesh-topo-capped');
+						var btn = self.topoToggleBtn;
+						if (btn) {
+							btn.textContent = _('Default Height');
+							btn.style.display = '';
+						}
 					}
-				}
-			});
+				});
+			} else {
+				this.topoResizeObserver.disconnect();
+			}
 			this.topoResizeObserver.observe(wrap);
 		}
 	},
 
-	mountContent: function(container, d) {
+	mountContent: function(container, d, digest) {
 		this.lastDashboard = d;
+		this.lastDigest = digest || dashboardDigest(d);
 		var prevWrap = container ? container.querySelector('.zmesh-topo-wrap') : null;
 		if (prevWrap) {
 			this.topoScrollTop = prevWrap.scrollTop || 0;
@@ -227,12 +309,14 @@ return view.extend({
 			if (prevWrap.style.height)
 				this.topoCustomHeight = prevWrap.style.height;
 		}
-		if (this.topoResizeObserver) {
+		if (this.topoResizeObserver)
 			this.topoResizeObserver.disconnect();
-			this.topoResizeObserver = null;
-		}
 		dom.content(container, this.renderContent(d, container));
 		this.attachTopoWrap(container);
+		if (this.pairRemainLocal > 0)
+			this.startWpsTicker(container);
+		else
+			this.stopWpsTicker();
 	},
 
 	load: function() {
@@ -863,6 +947,76 @@ return view.extend({
 			}
 		}, _('Remove Custom Image')) : '';
 
+		var importInput = E('input', {
+			'type': 'file',
+			'accept': '.json,application/json',
+			'class': 'zmesh-fp-file',
+			'style': 'display:none;'
+		});
+		var exportBtn = E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-export-btn',
+			'title': _('Save the custom floor plan, rooms and device positions to a file'),
+			'click': function() {
+				try {
+					var cfg = floorplan.exportState();
+					var txt = JSON.stringify(cfg, null, 2);
+					var url = URL.createObjectURL(new Blob([ txt ], { 'type': 'application/json;charset=utf-8' }));
+					var a = document.createElement('a');
+					a.href = url;
+					a.download = 'zmesh-floorplan-' + String(cfg.planId).replace(/[^A-Za-z0-9_-]/g, '') + '.json';
+					document.body.appendChild(a);
+					a.click();
+					document.body.removeChild(a);
+					window.setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+					statusEl.textContent = _('Floor plan configuration exported.');
+					statusEl.className = 'zmesh-fp-upload-status';
+				} catch (err) {
+					statusEl.textContent = api.safeErrorText(err, _('Failed to export the floor plan configuration.'));
+					statusEl.className = 'zmesh-fp-upload-status is-error';
+				}
+			}
+		}, _('Export Configuration'));
+		var importBtn = E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-import-btn',
+			'title': _('Restore a previously exported floor plan configuration'),
+			'click': function() { importInput.click(); }
+		}, _('Import Configuration'));
+
+		importInput.addEventListener('change', function() {
+			var f = importInput.files && importInput.files[0];
+			if (!f)
+				return;
+			if (f.size > 3600000) {
+				statusEl.textContent = _('The selected configuration file is too large.');
+				statusEl.className = 'zmesh-fp-upload-status is-error';
+				importInput.value = '';
+				return;
+			}
+			var reader = new FileReader();
+			reader.onerror = function() {
+				statusEl.textContent = _('Unable to read the selected configuration file.');
+				statusEl.className = 'zmesh-fp-upload-status is-error';
+				importInput.value = '';
+			};
+			reader.onload = function() {
+				try {
+					var obj = JSON.parse(String(reader.result || ''));
+					var res = floorplan.importState(obj);
+					covSetEnabledSync(!!res.coverage);
+					ui.hideModal();
+					self.mountContent(container, data);
+					ui.addTimeLimitedNotification(null, E('p', {}, _('Floor plan configuration imported.')), 3000, 'notice');
+				} catch (err) {
+					statusEl.textContent = api.safeErrorText(err, _('Failed to import the selected configuration.'));
+					statusEl.className = 'zmesh-fp-upload-status is-error';
+				}
+				importInput.value = '';
+			};
+			reader.readAsText(f);
+		});
+
 		var body = E('div', { 'class': 'zmesh-modal zmesh-fp-picker' }, [
 			E('div', { 'class': 'zmesh-fp-picker-head' }, [
 				E('div', { 'class': 'zmesh-fp-picker-title' }, _('Built-in Floor Plans')),
@@ -875,9 +1029,10 @@ return view.extend({
 			]),
 			E('div', { 'class': 'zmesh-fp-grid zmesh-fp-grid-custom' }, [ uploadTile ].concat(customCards)),
 			fileInput,
+			importInput,
 			statusEl,
 			E('div', { 'class': 'zmesh-fp-picker-foot' }, [
-				removeBtn,
+				E('div', { 'class': 'zmesh-fp-picker-foot-left' }, [ removeBtn, exportBtn, importBtn ]),
 				E('button', { 'type': 'button', 'class': 'zmesh-btn', 'click': ui.hideModal }, _('Close'))
 			])
 		]);
@@ -1782,6 +1937,75 @@ return view.extend({
 					}
 				});
 				var topoWrap = E('div', { 'class': 'zmesh-topo-wrap' + (topoStyle === 'modern' ? ' zmesh-topo-modern-wrap' : '') + (isFloorplan ? ' zmesh-fp-wrap' : '') }, [ topoSvg ]);
+				var covOn = covEnabledSync();
+				var covHintEl = E('span', { 'class': 'zmesh-fp-cov-hint' });
+				var covToggleId = 'zmesh-fp-cov-toggle-' + (++covToggleSeq);
+				var covCheckbox = E('input', {
+					'type': 'checkbox',
+					'class': 'zmesh-fp-cov-input',
+					'id': covToggleId
+				});
+				covCheckbox.checked = covOn;
+				var covControl = E('label', {
+					'class': 'zmesh-fp-cov-toggle' + (covOn ? ' is-on' : ''),
+					'for': covToggleId,
+					'title': _('Generate a Wi-Fi coverage map from 802.11s signal strength with transmit-power fallback')
+				}, [
+					covCheckbox,
+					E('span', { 'class': 'zmesh-fp-cov-track' }, [ E('span', { 'class': 'zmesh-fp-cov-thumb' }) ]),
+					E('span', { 'class': 'zmesh-fp-cov-label' }, [ _('Coverage Map') ])
+				]);
+				function covSvg() {
+					return topoWrap.querySelector('.zmesh-fp-svg');
+				}
+				function covPlacements() {
+					var svgEl = covSvg();
+					return (svgEl && svgEl._zmeshCoveragePlacements) ? svgEl._zmeshCoveragePlacements() : {};
+				}
+				function covApply() {
+					var svgEl = covSvg();
+					if (!svgEl)
+						return;
+					api.loadCoverage().then(function() {
+						if (svgEl.isConnected === false)
+							return;
+						if (api.coverage && typeof api.coverage.refreshSvg === 'function')
+							api.coverage.refreshSvg(svgEl, activePlan, nodes, covPlacements());
+						updateCovHint();
+					});
+				}
+				function updateCovHint() {
+					/* renderMeshTopologySvg() already called coverage.refreshSvg()
+					 * and stored its prepared state on the SVG; reuse that result
+					 * instead of decoding every client IE a second time on mount. */
+					var svgEl = covSvg();
+					var hasSources = !!(svgEl && svgEl._zmeshCoverage);
+					covHintEl.textContent = covOn ?
+						(hasSources ?
+							_('Coverage generated from 802.11s signal strength (IE / nl80211, power fallback)') :
+							_('No paired router power or signal strength data available')) : '';
+					covHintEl.classList.toggle('is-warn', covOn && !hasSources);
+					covControl.classList.toggle('is-empty', covOn && !hasSources);
+				}
+				updateCovHint();
+				if (covOn && !api.coverage)
+					covApply();
+				covCheckbox.addEventListener('change', function() {
+					var want = !!covCheckbox.checked;
+					if (!covSetEnabledSync(want)) {
+						covCheckbox.checked = covOn;
+						ui.addTimeLimitedNotification(null, E('p', {}, _('Unable to save coverage map preference.')), 4000, 'danger');
+						return;
+					}
+					covOn = want;
+					covControl.classList.toggle('is-on', covOn);
+					covApply();
+					updateCovHint();
+				});
+				var covBar = isFloorplan ? E('div', { 'class': 'zmesh-fp-cov-bar' }, [
+					E('span', { 'class': 'zmesh-fp-cov-count' }, [ _('Placed devices: %d').format(nodes.length) ]),
+					E('span', { 'class': 'zmesh-fp-cov-ctrl' }, [ covControl, covHintEl ])
+				]) : '';
 				var layoutSwitch = E('div', { 'class': 'zmesh-style-switch zmesh-layout-switch', 'role': 'group', 'aria-label': _('Layout Mode') }, [
 					E('button', {
 						'type': 'button',
@@ -1929,6 +2153,7 @@ return view.extend({
 							topoMergeBtn,
 							topoResetBtn
 						]),
+						covBar,
 						E('div', { 'class': 'zmesh-topo-legend' }, legendItems.concat([
 							E('span', { 'class': 'zmesh-topo-legend-hint' },
 								[ isFloorplan ? _('Drag a device or an empty room area; long-press a room to edit, add or remove rooms.') :
@@ -2004,8 +2229,45 @@ return view.extend({
 		]);
 	},
 
+	stopWpsTicker: function() {
+		if (typeof window !== 'undefined' && window.__zmeshWpsTick) {
+			window.clearInterval(window.__zmeshWpsTick);
+			window.__zmeshWpsTick = null;
+		}
+	},
+
+	startWpsTicker: function(container) {
+		var self = this;
+		if (typeof window === 'undefined')
+			return;
+		this.stopWpsTicker();
+		if (this.pairRemainLocal <= 0)
+			return;
+		var tick = function() {
+			if (!document.body || !document.body.contains(container)) {
+				self.stopWpsTicker();
+				if (self.topoResizeObserver) {
+					self.topoResizeObserver.disconnect();
+					self.topoResizeObserver = null;
+				}
+				return;
+			}
+			if (self.pairRemainLocal > 0) {
+				self.pairRemainLocal--;
+				var el = container.querySelector('#zmesh-wps-rem');
+				if (el)
+					el.textContent = String(self.pairRemainLocal);
+			}
+			if (self.pairRemainLocal <= 0)
+				self.stopWpsTicker();
+		};
+		window.__zmeshWpsTick = window.setInterval(tick, 1000);
+	},
+
 	refresh: function(container) {
 		if (this.busy || api.isTopoDragging() || (Date.now() - this.topoLastResizeAt) < 1200)
+			return Promise.resolve();
+		if (typeof document !== 'undefined' && document.hidden)
 			return Promise.resolve();
 		var self = this;
 		var seq = ++this.refreshSeq;
@@ -2017,8 +2279,12 @@ return view.extend({
 			var d = res[0] || {};
 			if (res[1] && typeof res[1] === 'object')
 				d.ac_overview = res[1];
-			if (seq === self.refreshSeq && !self.busy && !api.isTopoDragging() && (Date.now() - self.topoLastResizeAt) >= 1200)
-				self.mountContent(container, d);
+			if (seq === self.refreshSeq && !self.busy && !api.isTopoDragging() && (Date.now() - self.topoLastResizeAt) >= 1200) {
+				var digest = dashboardDigest(d);
+				if (digest && digest === self.lastDigest)
+					return;
+				self.mountContent(container, d, digest);
+			}
 		});
 	},
 
@@ -2027,30 +2293,6 @@ return view.extend({
 		var self = this;
 		this.mountContent(container, data);
 		poll.add(function() { return self.refresh(container); }, 5);
-
-		if (typeof window !== 'undefined') {
-			if (window.__zmeshWpsTick) {
-				window.clearInterval(window.__zmeshWpsTick);
-				window.__zmeshWpsTick = null;
-			}
-			window.__zmeshWpsTick = window.setInterval(function() {
-				if (!document.body || !document.body.contains(container)) {
-					window.clearInterval(window.__zmeshWpsTick);
-					window.__zmeshWpsTick = null;
-					if (self.topoResizeObserver) {
-						self.topoResizeObserver.disconnect();
-						self.topoResizeObserver = null;
-					}
-					return;
-				}
-				if (self.pairRemainLocal > 0) {
-					self.pairRemainLocal--;
-					var el = container.querySelector('#zmesh-wps-rem');
-					if (el)
-						el.textContent = String(self.pairRemainLocal);
-				}
-			}, 1000);
-		}
 
 		return container;
 	},
