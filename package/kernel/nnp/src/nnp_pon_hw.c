@@ -838,7 +838,7 @@ void nnp_pon_set_tx_power(struct nnp_pon_ctx *pon, bool enable)
 static void nnp_pon_hw_set_state(struct nnp_pon_ctx *pon,
 				  u8 state, u16 onu_id)
 {
-	u16 clean_id = (onu_id < 0x3feU) ? onu_id : 0x3ffU;
+	u16 clean_id = onu_id & 0x3ffU;
 	u32 val;
 
 	if (!pon || !pon->pon_base)
@@ -2411,11 +2411,23 @@ static void nnp_pon_poll_xgmac_locked(struct nnp_pon_ctx *pon)
 		pon->ploam_rx_cnt++;
 
 		if (ds48[2] == NNP_PON_PLOAM_DS_BURST_PROF) {
-			nnp_pon_hw_set_profile(pon, ds48);
-			if (pon->ploam_fsm.onu_state <= 3U)
-				nnp_pon_hw_update_sn_mic(pon);
+			u16 prof_onu = (u16)((((u16)ds48[0] << 8) |
+					      ds48[1]) & 0x3ffU);
+
+			/*
+			 * Only apply profiles addressed to this ONU (or
+			 * broadcast); a unicast profile for another ONU must
+			 * not overwrite our PON tag / derived keys.
+			 */
+			if (prof_onu == NNP_PON_ONU_ID_BROADCAST_XGP ||
+			    prof_onu == NNP_PON_ONU_ID_BROADCAST_XGS ||
+			    prof_onu == pon->ploam_fsm.onu_id) {
+				nnp_pon_hw_set_profile(pon, ds48);
+				if (pon->ploam_fsm.onu_state <= 3U)
+					nnp_pon_hw_update_sn_mic(pon);
+			}
 		}
-		if (ds48[2] == NNP_PON_PLOAM_DS_KEY_CONTROL && ds48[5] == 0U)
+		if (ds48[2] == NNP_PON_PLOAM_DS_KEY_CONTROL)
 			get_random_bytes(rand16, sizeof(rand16));
 
 		prev_st = pon->ploam_fsm.onu_state;

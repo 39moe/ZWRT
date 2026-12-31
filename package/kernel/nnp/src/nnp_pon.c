@@ -1206,14 +1206,12 @@ int nnp_pon_ploam_process_ds48(struct nnp_pon_ploam_fsm *fsm,
 
 	switch (msg_id) {
 	case NNP_PON_PLOAM_DS_SYS_PROFILE:
-		if (!nnp_pon_verify_ds_ploam_mic(fsm, ds48, false))
-			return -EBADMSG;
-		if (memcmp(fsm->pon_tag8, ds48 + 4U, 8U) != 0) {
-			memcpy(fsm->pon_tag8, ds48 + 4U, 8U);
-			nnp_pon_recompute_dual_msk(fsm);
-		}
-		if (fsm->onu_state < 3U)
-			fsm->onu_state = 3U;
+		/*
+		 * 0x17 is not a G.987.3 downstream PLOAM message type; the
+		 * legacy npu-pon driver ignored it.  Treating its payload as
+		 * a PON tag corrupts the derived MSK/IK and breaks O5
+		 * registration, so ignore unknown message types.
+		 */
 		return 0;
 
 	case NNP_PON_PLOAM_DS_BURST_PROF:
@@ -1348,7 +1346,7 @@ int nnp_pon_ploam_process_ds48(struct nnp_pon_ploam_fsm *fsm,
 	case NNP_PON_PLOAM_DS_KEY_CONTROL: {
 		uint8_t ctrl_flag = ds48[5];
 		uint8_t key_idx = ds48[6] & 0x03U;
-		uint8_t plain[16];
+		uint8_t name_in[32];
 		size_t k;
 
 		if (fsm->onu_state != 5U || msg_onu != fsm->onu_id)
@@ -1384,15 +1382,30 @@ int nnp_pon_ploam_process_ds48(struct nnp_pon_ploam_fsm *fsm,
 						     fsm->uc_key[key_idx],
 						     out->tx_ploam48 + 8U);
 		} else if (ctrl_flag == 1U) {
-			if (!fsm->uc_key_valid[key_idx])
-				return -ENOENT;
-			for (k = 0U; k < 16U; ++k)
-				plain[k] = fsm->uc_key[key_idx][k] ^ pi_pad[k];
+			/*
+			 * ITU-T G.987.3 §13.3.3.1 key confirmation: the
+			 * Key_Report payload for an existing key is
+			 * AES-CMAC(KEK, UC_key || "3141592653589793").
+			 * A previously unseen key index is generated first.
+			 */
+			if (!fsm->uc_key_valid[key_idx]) {
+				if (opt_rand16) {
+					memcpy(fsm->uc_key[key_idx],
+					       opt_rand16, 16U);
+				} else {
+					for (k = 0U; k < 16U; ++k)
+						fsm->uc_key[key_idx][k] =
+							(uint8_t)(0xa5U ^ seq_no ^ (uint8_t)k);
+				}
+				fsm->uc_key_seq[key_idx] = seq_no;
+				fsm->uc_key_valid[key_idx] = 1U;
+			}
+			memcpy(&name_in[0], fsm->uc_key[key_idx], 16U);
+			memcpy(&name_in[16], pi_pad, 16U);
 			out->tx_ploam48[4] = 1U; /* Confirm existing key */
-			nnp_pon_aes128_encrypt_block(fsm->pri_keys.kek,
-						     plain,
-						     out->tx_ploam48 + 8U);
-			memset(plain, 0, sizeof(plain));
+			nnp_pon_aes_cmac128(fsm->pri_keys.kek, name_in, 32U,
+					    out->tx_ploam48 + 8U);
+			memset(name_in, 0, sizeof(name_in));
 		} else {
 			return -EINVAL;
 		}
