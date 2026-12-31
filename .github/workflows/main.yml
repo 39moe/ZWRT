@@ -38,7 +38,7 @@ on:
         type: boolean
         default: true
       with_initramfs:
-        description: '同时生成 initramfs.itb'
+        description: '同时生成 initramfs.itb（勾选=生成；不勾选=不生成）'
         required: false
         type: boolean
         default: false
@@ -71,7 +71,7 @@ env:
   CCACHE_MAXSIZE: 3G
   CCACHE_COMPRESS: true
   CCACHE_COMPILERCHECK: content
-  # 目标输出目录根据 DEVICE 动态推导（zx279133 平台为默认）
+  # 目标输出目录（zx279133 平台为默认）
   OUT_DIR: bin/targets/zte/zx279133
 
 jobs:
@@ -221,12 +221,12 @@ jobs:
           CONFIG_CCACHE=y
           EOF
 
-          # 修复 initramfs 开关：直接判断 workflow_dispatch 的布尔输入
-          if [ "${INPUT_INITRAMFS}" = "true" ] || [ "${WITH_INITRAMFS}" = "true" ]; then
+          # ★ initramfs 开关：只有勾选（INPUT_INITRAMFS=true）才生成；不勾选（false）不生成
+          if [ "${INPUT_INITRAMFS}" = "true" ]; then
             echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y" >> .config
-            echo "--- 已启用 initramfs.itb 生成 ---"
+            echo "--- 已启用 initramfs.itb 生成（用户勾选了 ramdisk）---"
           else
-            echo "--- 未启用 initramfs.itb 生成 ---"
+            echo "--- 未启用 initramfs.itb 生成（用户未勾选 ramdisk）---"
           fi
 
           add_pkg() { echo "CONFIG_PACKAGE_$1=y" >> .config; }
@@ -295,20 +295,27 @@ jobs:
           make defconfig
 
           # ★ 关键：defconfig 之后再强制写入并校验 initramfs，确保开关真正生效
-          if [ "${INPUT_INITRAMFS}" = "true" ] || [ "${WITH_INITRAMFS}" = "true" ]; then
+          if [ "${INPUT_INITRAMFS}" = "true" ]; then
             echo "CONFIG_TARGET_ROOTFS_INITRAMFS=y" >> .config
             # 部分 target 需要配套的 SQUASHFS initramfs 选项
             echo "CONFIG_TARGET_ROOTFS_INITRAMFS_SQUASHFS=y" >> .config 2>/dev/null || true
             make defconfig
             if ! grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config; then
               echo "::error::该 target 不支持独立 initramfs（CONFIG_TARGET_ROOTFS_INITRAMFS 被 defconfig 丢弃）"
+              echo "---- .config (tail 200) ----"
+              tail -n 200 .config
               exit 1
             fi
             echo "--- initramfs 开关已确认开启 ---"
+          else
+            echo "--- initramfs 开关未勾选，确保不会生成 initramfs.itb ---"
+            # 如果 defconfig 意外打开了 initramfs，强制关闭
+            sed -i '/^CONFIG_TARGET_ROOTFS_INITRAMFS=y$/d' .config
+            sed -i '/^CONFIG_TARGET_ROOTFS_INITRAMFS_SQUASHFS=y$/d' .config
           fi
 
           grep -q "CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y" .config \
-            || { echo "::error::机型 ${DEVICE} 未生效"; exit 1; }
+            || { echo "::error::机型 ${DEVICE} 未生效"; tail -n 200 .config; exit 1; }
 
           pkg_selected() {
             local name="$1" real
@@ -334,9 +341,12 @@ jobs:
 
           printf 'CONFIG_VERSION_NUMBER="25.12.1-latest-%s"\n' "${BUILD_DATE}" >> .config
           grep -q '^CONFIG_VERSION_NUMBER="25.12.1-latest-'"${BUILD_DATE}"'"' .config \
-            || { echo "::error::版本号写入失败"; exit 1; }
+            || { echo "::error::版本号写入失败"; tail -n 200 .config; exit 1; }
           echo "--- 固件版本号 ---"
           grep '^CONFIG_VERSION_NUMBER=' .config
+
+          # 保存一份 .config 副本，供失败时查看
+          cp .config "${GITHUB_WORKSPACE}/config.used"
 
           rm -f "${GITHUB_WORKSPACE}/skipped-packages.txt"
           if [ -n "${SKIPPED}" ]; then
@@ -380,6 +390,9 @@ jobs:
             echo "::warning::并行编译失败，单线程 V=s 重试"
             make -j1 V=s 2>&1 | tee -a build.log || {
               echo "::error::单线程编译也失败，请查看 build.log"
+              echo "==================== .config (tail 300) ===================="
+              tail -n 300 .config || true
+              echo "==================== 结束 .config ===================="
               exit 1
             }
           }
@@ -442,6 +455,27 @@ jobs:
           path: build-tail.log
           if-no-files-found: ignore
           retention-days: 7
+
+      # ★ 新增：无论成功失败，都上传实际使用的 .config（失败时最重要）
+      - name: Upload .config artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: config-latest-${{ env.DEVICE }}-${{ steps.date.outputs.date }}
+          path: |
+            config.used
+            .config
+            skipped-packages.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # ★ 新增：仅在失败时，把 .config 尾部打印到日志方便一眼查看
+      - name: Dump .config on failure
+        if: failure()
+        run: |
+          echo "==================== 失败时 .config 内容（tail 300）===================="
+          tail -n 300 config.used 2>/dev/null || tail -n 300 .config 2>/dev/null || echo "(无 .config)"
+          echo "==================== .config 结束 ===================="
 
       - name: Create GitHub Release
         env:
