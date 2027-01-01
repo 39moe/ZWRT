@@ -3360,14 +3360,27 @@ msgstr "参考对照"
 msgid "Current Floor"
 msgstr "当前层"
 
-msgid "Could not save the floor plan: image is too large for router storage. Try a smaller image."
-msgstr "无法保存户型图：图片超过路由器存储上限，请尝试更小的图片。"
+msgid "3D View Controls"
+msgstr "3D 视角控制"
 
-msgid "Zoom out rooms (keep device size)"
-msgstr "缩小房间（保持设备大小不变）"
+msgid "Rotate 3D view left 45 degrees"
+msgstr "3D 视角向左旋转 45°"
 
-msgid "Reset room zoom"
-msgstr "重置房间缩放"
+msgid "Rotate 3D view right 45 degrees"
+msgstr "3D 视角向右旋转 45°"
 
-msgid "Zoom in rooms (keep device size)"
-msgstr "放大房间（保持设备大小不变）"
+msgid "Tilt 3D view more overhead"
+msgstr "抬高 3D 俯视角（更接近上帝视角）"
+
+msgid "Tilt 3D view lower for stronger depth"
+msgstr "降低 3D 俯视角（增强立体层次）"
+
+msgid "Zoom in 3D view"
+msgstr "放大 3D 视图"
+
+msgid "Zoom out 3D view"
+msgstr "缩小 3D 视图"
+
+msgid "Reset 3D view to default isometric angle"
+msgstr "复位到默认 30° 等距视角"
+

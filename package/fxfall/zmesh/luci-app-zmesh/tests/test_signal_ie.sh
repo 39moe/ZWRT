@@ -42,7 +42,7 @@ fi
 # 3. Offline unit / adversarial / perf / merge / entry regression suites.
 #    Each suite runs in its own node process for isolation; any failure exits non-zero.
 PASS_SUITES=0
-TOTAL_SUITES=16
+TOTAL_SUITES=17
 
 run_suite() {
 	_name="$1"
@@ -60,6 +60,7 @@ run_suite test_coverage_security.js "$DIR/test_coverage_security.js"
 run_suite test_perf_regressions.js "$DIR/test_perf_regressions.js"
 run_suite test_material_propagation.js "$DIR/test_material_propagation.js"
 run_suite floor_editor_iso_test.js "$DIR/floor_editor_iso_test.js"
+run_suite floorplan_orbit_camera_test.js "$DIR/floorplan_orbit_camera_test.js"
 run_suite test_security_r39.js "$DIR/test_security_r39.js"
 run_suite floorplan_drag_test.js "$DIR/floorplan_drag_test.js"
 run_suite test_floor_import_state.js "$DIR/test_floor_import_state.js"

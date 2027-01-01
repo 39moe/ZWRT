@@ -3364,3 +3364,28 @@ msgstr ""
 
 msgid "Zoom in rooms (keep device size)"
 msgstr ""
+
+msgid "3D View Controls"
+msgstr ""
+
+msgid "Rotate 3D view left 45 degrees"
+msgstr ""
+
+msgid "Rotate 3D view right 45 degrees"
+msgstr ""
+
+msgid "Tilt 3D view more overhead"
+msgstr ""
+
+msgid "Tilt 3D view lower for stronger depth"
+msgstr ""
+
+msgid "Zoom in 3D view"
+msgstr ""
+
+msgid "Zoom out 3D view"
+msgstr ""
+
+msgid "Reset 3D view to default isometric angle"
+msgstr ""
+

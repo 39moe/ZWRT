@@ -1941,6 +1941,25 @@ body.dark .zmesh-modal {
 	white-space: nowrap;
 }
 
+.zmesh-fp-cam-bar {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+	margin-left: 4px;
+}
+.zmesh-fp-cam-btn {
+	min-width: 30px;
+	min-height: 30px;
+	padding: 2px 7px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 14px;
+	line-height: 1;
+	border-radius: 6px;
+}
+
 .zmesh-fp-cov-ctrl {
 	display: inline-flex;
 	align-items: center;
@@ -2192,7 +2211,7 @@ body.dark .zmesh-fp-merge-src-label { fill: #93c5fd; stroke: rgba(15,23,42,0.85)
 
 @media (max-width: 760px) {
 	.zmesh-fp-floor-bar .zmesh-btn, .zmesh-fp-floor-bar .zmesh-btn-sm,
-	.zmesh-fp-floor-btn, .zmesh-fp-view-btn, .zmesh-fp-floor-select,
+	.zmesh-fp-floor-btn, .zmesh-fp-view-btn, .zmesh-fp-cam-btn, .zmesh-fp-floor-select,
 	.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn {
 		min-height: 40px; box-sizing: border-box;
 	}
@@ -2205,7 +2224,8 @@ body.dark .zmesh-fp-merge-src-label { fill: #93c5fd; stroke: rgba(15,23,42,0.85)
 
 @media (pointer: coarse) {
 	.zmesh-fp-floor-bar .zmesh-btn, .zmesh-fp-floor-select, .zmesh-fp-floor-btn,
-	.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn, .zmesh-fp-merge-chip, .zmesh-fp-cov-toggle {
+	.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn, .zmesh-fp-merge-chip, .zmesh-fp-cov-toggle,
+	.zmesh-fp-cam-btn {
 		min-height: 40px;
 	}
 }

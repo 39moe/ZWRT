@@ -1964,21 +1964,125 @@ function setView3D(on) {
 	}
 }
 
-/* 30-degree isometric linear map from plan pixels to screen pixels. */
-function isoMatrix(plan) {
+/* CAD-style orthographic 3D camera: yaw azimuth, pitch elevation, zoom and
+ * screen-space pan. When no custom camera is stored, isoMatrix() returns the
+ * original fixed 30-degree isometric map so existing behaviour stays identical. */
+var VIEW3D_CAM_KEY = 'zmesh.fp.view3d.camera.v1';
+var CAM_MIN_PITCH = 5, CAM_MAX_PITCH = 89, CAM_MIN_ZOOM = 0.4, CAM_MAX_ZOOM = 3;
+var CAM_MAX_PAN = 900;
+var CAM_DEFAULT = { yaw: 30, pitch: 30, zoom: 1, panX: 0, panY: 0 };
+
+function normalizeView3DCamera(o) {
+	if (!o || typeof o !== 'object')
+		return null;
+	var yaw = Number(o.yaw), pitch = Number(o.pitch), zoom = Number(o.zoom);
+	var panX = (o.panX === undefined || o.panX === null) ? 0 : Number(o.panX);
+	var panY = (o.panY === undefined || o.panY === null) ? 0 : Number(o.panY);
+	if (!isFinite(yaw) || !isFinite(pitch) || !isFinite(zoom) ||
+		!isFinite(panX) || !isFinite(panY))
+		return null;
+	return {
+		yaw: ((yaw % 360) + 360) % 360,
+		pitch: Math.max(CAM_MIN_PITCH, Math.min(CAM_MAX_PITCH, pitch)),
+		zoom: Math.max(CAM_MIN_ZOOM, Math.min(CAM_MAX_ZOOM, zoom)),
+		panX: Math.max(-CAM_MAX_PAN, Math.min(CAM_MAX_PAN, panX)),
+		panY: Math.max(-CAM_MAX_PAN, Math.min(CAM_MAX_PAN, panY))
+	};
+}
+
+function getView3DCamera() {
+	try {
+		return normalizeView3DCamera(JSON.parse(window.localStorage.getItem(VIEW3D_CAM_KEY) || 'null'));
+	} catch (e) {
+		return null;
+	}
+}
+
+function setView3DCamera(cam) {
+	if (!cam || typeof cam !== 'object')
+		return false;
+	var cur = getView3DCamera() || CAM_DEFAULT;
+	var next = normalizeView3DCamera({
+		yaw: (cam.yaw === undefined || cam.yaw === null) ? cur.yaw : cam.yaw,
+		pitch: (cam.pitch === undefined || cam.pitch === null) ? cur.pitch : cam.pitch,
+		zoom: (cam.zoom === undefined || cam.zoom === null) ? cur.zoom : cam.zoom,
+		panX: (cam.panX === undefined || cam.panX === null) ? cur.panX : cam.panX,
+		panY: (cam.panY === undefined || cam.panY === null) ? cur.panY : cam.panY
+	});
+	if (!next)
+		return false;
+	try {
+		window.localStorage.setItem(VIEW3D_CAM_KEY, JSON.stringify(next));
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+function resetView3DCamera() {
+	try {
+		window.localStorage.removeItem(VIEW3D_CAM_KEY);
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+/* Isometric linear map from plan pixels to screen pixels, driven by the
+ * optional CAD-style orbit camera; falls back to the classic fixed 30-degree map.
+ * Fit is solved at zoom=1 so zoom scales linearly and predictably. */
+function computeIsoMatrix(plan, cam) {
 	var W = Number(plan && plan.width) || 1000, H = Number(plan && plan.height) || 680;
 	var c30 = 0.8660254, s30 = 0.5;
 	var uSpan = (W + H) * c30, vSpan = (W + H) * s30;
 	var wallH = 28;
 	var scale = Math.min((W * 0.94) / uSpan, (H * 0.82) / vSpan);
 	var f = Math.max(wallH + 14, (H - vSpan * scale) * 0.5 + wallH * 0.35);
+	if (!cam) {
+		return {
+			a: c30 * scale, b: s30 * scale,
+			c: -c30 * scale, d: s30 * scale,
+			e: W / 2 - ((W - H) * c30 * 0.5) * scale,
+			f: f,
+			wallH: wallH
+		};
+	}
+	var baseScale = scale;
+	var rad = Math.PI / 180;
+	var cy = Math.cos(cam.yaw * rad), sy = Math.sin(cam.yaw * rad);
+	var sp = Math.sin(cam.pitch * rad), cp = Math.cos(cam.pitch * rad);
+	var a0 = cy * baseScale, b0 = sy * sp * baseScale;
+	var c0 = -sy * baseScale, d0 = cy * sp * baseScale;
+	var corners = [ [ 0, 0 ], [ W, 0 ], [ W, H ], [ 0, H ] ];
+	function bounds(ma, mb, mc, md) {
+		var minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+		for (var i = 0; i < corners.length; i++) {
+			var u = ma * corners[i][0] + mc * corners[i][1];
+			var v = mb * corners[i][0] + md * corners[i][1];
+			if (u < minU) minU = u;
+			if (u > maxU) maxU = u;
+			if (v < minV) minV = v;
+			if (v > maxV) maxV = v;
+		}
+		return { minU: minU, maxU: maxU, minV: minV, maxV: maxV };
+	}
+	var b0b = bounds(a0, b0, c0, d0);
+	var fit = Math.min((W * 0.92) / Math.max(b0b.maxU - b0b.minU, 1),
+		(H * 0.72) / Math.max(b0b.maxV - b0b.minV, 1), 1.35);
+	var a = a0 * fit * cam.zoom, b = b0 * fit * cam.zoom;
+	var c = c0 * fit * cam.zoom, d = d0 * fit * cam.zoom;
+	var b2 = bounds(a, b, c, d);
 	return {
-		a: c30 * scale, b: s30 * scale,
-		c: -c30 * scale, d: s30 * scale,
-		e: W / 2 - ((W - H) * c30 * 0.5) * scale,
-		f: f,
-		wallH: wallH
+		a: a, b: b, c: c, d: d,
+		e: W / 2 - (b2.minU + b2.maxU) / 2 + (cam.panX || 0),
+		f: H / 2 - (b2.minV + b2.maxV) / 2 + H * 0.04 + (cam.panY || 0),
+		wallH: Math.max(6, Math.min(52, 28 * cp / c30)),
+		cam: cam
 	};
+}
+
+function isoMatrix(plan) {
+	return computeIsoMatrix(plan, getView3DCamera());
 }
 
 function isoMatrixStr(m) {
@@ -3109,6 +3213,10 @@ return baseclass.extend({
 	exportState: exportState,
 	getView3D: getView3D,
 	setView3D: setView3D,
+	getView3DCamera: getView3DCamera,
+	setView3DCamera: setView3DCamera,
+	resetView3DCamera: resetView3DCamera,
+	computeIsoMatrix: computeIsoMatrix,
 	isoMatrix: isoMatrix,
 	isoMatrixStr: isoMatrixStr,
 	projectPoint: projectPoint,
