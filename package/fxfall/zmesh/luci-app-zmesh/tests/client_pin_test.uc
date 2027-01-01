@@ -7,7 +7,10 @@
 import { readfile, writefile, unlink } from 'fs';
 
 const SRC = ARGV[0] || 'luci-app-zmesh/root/usr/share/rpcd/ucode/luci.zmesh';
-const TMP = '/tmp/zmesh_client_pin_harness_' + time() + '.uc';
+const self_stat = readfile('/proc/self/stat') || '';
+const self_pid = split(self_stat, ' ')[0] || '0';
+const rnd = trim(readfile('/proc/sys/kernel/random/uuid') || '');
+const TMP = '/tmp/zmesh_client_pin_harness_' + self_pid + '_' + (rnd || ('' + time())) + '.uc';
 
 let code = readfile(SRC);
 if (!code) {
