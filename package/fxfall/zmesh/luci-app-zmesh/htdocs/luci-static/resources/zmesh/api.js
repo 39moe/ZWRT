@@ -432,7 +432,7 @@ function ensureCss() {
 	var link = document.createElement('link');
 	link.id = CSS_ID;
 	link.rel = 'stylesheet';
-	link.href = L.resource('zmesh/zmesh.css') + '?v=3.1.0-r2';
+	link.href = L.resource('zmesh/zmesh.css') + '?v=3.1.0-r3';
 	document.head.appendChild(link);
 }
 
@@ -1868,6 +1868,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 	 * the upper node layer, so grabbing a room never moves a device and vice
 	 * versa.  A short long-press opens the room actions menu. */
 	var LONG_PRESS_MS = 420;
+	var LONG_PRESS_TOUCH_MS = 560;
 	function r1(v) { return Math.round(v * 10) / 10; }
 	function attachRoomInteractions(hit) {
 		var rid = hit.getAttribute('data-room-id');
@@ -1875,7 +1876,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			return;
 		var startClientX = 0, startClientY = 0, startPt = null, startRect = null;
 		var moved = false, active = false, timer = null, ghost = null;
-		var pointerId = null;
+		var pointerId = null, touchId = null, moveThreshold = 4, touchMode = false;
 		hit.style.cursor = 'grab';
 		hit.style.touchAction = 'none';
 		function cancelTimer() {
@@ -1898,22 +1899,28 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 		function cleanup() {
 			active = false;
 			cancelTimer();
-			window.removeEventListener('pointerdown', onExtraTouch, { capture: true });
-			window.removeEventListener('pointermove', onMove);
-			window.removeEventListener('pointerup', onUp);
-			window.removeEventListener('pointercancel', onUp);
+			if (pointerId != null) {
+				try { hit.releasePointerCapture(pointerId); } catch (e) {}
+				pointerId = null;
+			}
+			window.removeEventListener('pointermove', onPointerMove);
+			window.removeEventListener('pointerup', onPointerUp);
+			window.removeEventListener('pointercancel', onPointerUp);
+			window.removeEventListener('touchstart', onExtraTouch, true);
+			window.removeEventListener('touchmove', onTouchMove);
+			window.removeEventListener('touchend', onTouchEnd);
+			window.removeEventListener('touchcancel', onTouchEnd);
 			hit.classList.remove('is-dragging', 'is-longpress');
 			svg.classList.remove('is-room-dragging');
 			removeGhost();
 		}
-		function onDown(ev) {
-			if (active || activeTopoDrag || ev.isPrimary === false || (ev.button !== undefined && ev.button !== 0))
-				return;
+		function begin(clientX, clientY, isTouch) {
 			active = true;
-			pointerId = ev.pointerId;
-			startClientX = ev.clientX;
-			startClientY = ev.clientY;
-			startPt = toSvg(ev.clientX, ev.clientY);
+			touchMode = !!isTouch;
+			moveThreshold = isTouch ? 8 : 4;
+			startClientX = clientX;
+			startClientY = clientY;
+			startPt = toSvg(clientX, clientY);
 			startRect = {
 				x: Number(hit.getAttribute('x')),
 				y: Number(hit.getAttribute('y')),
@@ -1929,26 +1936,14 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 						cleanup();
 						opts.onRoomAction(rid, startPt.x / W, startPt.y / H);
 					}
-				}, LONG_PRESS_MS);
+				}, isTouch ? LONG_PRESS_TOUCH_MS : LONG_PRESS_MS);
 			}
-			if (ev.pointerType === 'touch')
-				window.addEventListener('pointerdown', onExtraTouch, { capture: true });
-			window.addEventListener('pointermove', onMove, { passive: false });
-			window.addEventListener('pointerup', onUp);
-			window.addEventListener('pointercancel', onUp);
-			if (ev.cancelable)
-				ev.preventDefault();
 		}
-		/* A second finger anywhere ends the single-touch room gesture. */
-		function onExtraTouch(ev) {
-			if (ev.pointerType === 'touch' && ev.pointerId !== pointerId)
-				finish(false);
-		}
-		function onMove(ev2) {
-			if (!active || ev2.pointerId !== pointerId)
+		function move(clientX, clientY) {
+			if (!active)
 				return;
-			var dClient = Math.abs(ev2.clientX - startClientX) + Math.abs(ev2.clientY - startClientY);
-			if (!moved && dClient < 4)
+			var dClient = Math.abs(clientX - startClientX) + Math.abs(clientY - startClientY);
+			if (!moved && dClient < moveThreshold)
 				return;
 			if (!moved) {
 				moved = true;
@@ -1963,19 +1958,13 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 				});
 				svg.appendChild(ghost);
 			}
-			var cur = toSvg(ev2.clientX, ev2.clientY);
+			var cur = toSvg(clientX, clientY);
 			var nx = r1(startRect.x + (cur.x - startPt.x));
 			var ny = r1(startRect.y + (cur.y - startPt.y));
 			hit.setAttribute('x', String(nx));
 			hit.setAttribute('y', String(ny));
 			ghost.setAttribute('x', String(nx));
 			ghost.setAttribute('y', String(ny));
-			if (ev2.cancelable)
-				ev2.preventDefault();
-		}
-		function onUp(ev) {
-			if (ev.pointerId === pointerId)
-				finish(ev.type === 'pointerup');
 		}
 		function finish(commit) {
 			if (!active)
@@ -1990,7 +1979,75 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			if (commit && moved && typeof opts.onRoomMoved === 'function' && (Math.abs(dx) > 1 || Math.abs(dy) > 1))
 				opts.onRoomMoved(rid, dx, dy);
 		}
+		function onPointerMove(ev) {
+			if (!active || touchMode || (pointerId != null && ev.pointerId != null && ev.pointerId !== pointerId))
+				return;
+			move(ev.clientX, ev.clientY);
+			if (ev.cancelable)
+				ev.preventDefault();
+		}
+		function onPointerUp(ev) {
+			if (!active || touchMode || (ev.pointerId != null && pointerId != null && ev.pointerId !== pointerId))
+				return;
+			finish(ev.type === 'pointerup');
+		}
+		function onDown(ev) {
+			/* Chromium ignores touch-action on SVG child shapes, so touch drags
+			 * are handled by non-passive touch listeners to stop scroll takeover. */
+			if (ev.pointerType === 'touch')
+				return;
+			if (active || activeTopoDrag || (ev.button !== undefined && ev.button !== 0))
+				return;
+			pointerId = ev.pointerId != null ? ev.pointerId : null;
+			begin(ev.clientX, ev.clientY, false);
+			if (pointerId != null) {
+				try { hit.setPointerCapture(pointerId); } catch (e) {}
+			}
+			window.addEventListener('pointermove', onPointerMove, { passive: false });
+			window.addEventListener('pointerup', onPointerUp);
+			window.addEventListener('pointercancel', onPointerUp);
+			if (ev.cancelable)
+				ev.preventDefault();
+		}
+		/* A second finger anywhere cancels this single-touch gesture. A
+		 * touchcancel or a different contact must never save the preview. */
+		function onExtraTouch(ev) {
+			if (ev.touches.length > 1)
+				finish(false);
+		}
+		function onTouchStart(ev) {
+			if (active || activeTopoDrag || !ev.touches || ev.touches.length !== 1)
+				return;
+			var t = ev.touches[0];
+			touchId = t.identifier;
+			begin(t.clientX, t.clientY, true);
+			window.addEventListener('touchstart', onExtraTouch, true);
+			window.addEventListener('touchmove', onTouchMove, { passive: false });
+			window.addEventListener('touchend', onTouchEnd);
+			window.addEventListener('touchcancel', onTouchEnd);
+			if (ev.cancelable)
+				ev.preventDefault();
+		}
+		function onTouchMove(ev) {
+			if (!active || !touchMode)
+				return;
+			if (ev.touches.length !== 1 || ev.touches[0].identifier !== touchId) {
+				finish(false);
+				return;
+			}
+			var t = ev.touches[0];
+			move(t.clientX, t.clientY);
+			if (ev.cancelable)
+				ev.preventDefault();
+		}
+		function onTouchEnd(ev) {
+			if (!active || !touchMode)
+				return;
+			finish(ev.type === 'touchend' && ev.touches.length === 0 &&
+				ev.changedTouches.length === 1 && ev.changedTouches[0].identifier === touchId);
+		}
 		hit.addEventListener('pointerdown', onDown);
+		hit.addEventListener('touchstart', onTouchStart, { passive: false });
 		hit.addEventListener('dragstart', function(ev) { ev.preventDefault(); });
 	}
 	Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-roomhit')).forEach(attachRoomInteractions);

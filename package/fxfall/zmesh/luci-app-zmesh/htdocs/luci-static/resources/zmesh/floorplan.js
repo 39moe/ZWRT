@@ -1254,6 +1254,43 @@ function sideShared(rooms, rm, side) {
 	return false;
 }
 
+/* Assign one of six original pastel tones so rooms sharing a wall never
+ * receive the same fill.  Purely procedural colouring of our own schematic
+ * rectangles; no external floor plan image or tracing data is used. */
+function roomsShareWall(a, b) {
+	var eps = 2;
+	var horiz = (Math.abs((a.y + a.h) - b.y) < eps || Math.abs(a.y - (b.y + b.h)) < eps) &&
+		(Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 8);
+	var vert = (Math.abs((a.x + a.w) - b.x) < eps || Math.abs(a.x - (b.x + b.w)) < eps) &&
+		(Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 8);
+	return horiz || vert;
+}
+
+function assignRoomTones(rooms) {
+	var list = Array.isArray(rooms) ? rooms : [];
+	var tones = [];
+	list.forEach(function(rm, i) {
+		var use = {};
+		list.forEach(function(o, j) {
+			if (j !== i && roomsShareWall(rm, o))
+				use[tones[j]] = (use[tones[j]] || 0) + 1;
+		});
+		var pick = i % 6, best = 7;
+		for (var k = 0; k < 6; k++) {
+			var cand = (pick + k) % 6;
+			var cost = use[cand] || 0;
+			if (cost < best) {
+				best = cost;
+				pick = cand;
+			}
+			if (cost === 0)
+				break;
+		}
+		tones.push(pick);
+	});
+	return tones;
+}
+
 function addRoomFurniture(rm, out) {
 	var x = rm.x, y = rm.y, w = rm.w, h = rm.h;
 	if (w < 80 || h < 70)
@@ -1446,9 +1483,10 @@ function buildTemplateArtwork(tpl) {
 			out.push(svgNode('rect', { 'class': 'zmesh-fp-floor', x: o.x, y: o.y, width: o.w, height: o.h, rx: 12 }));
 		});
 	}
+	var tones = assignRoomTones(tpl.rooms);
 	tpl.rooms.forEach(function(rm, i) {
 		out.push(svgNode('rect', {
-			'class': 'zmesh-fp-roomfill zmesh-fp-tone' + (i % 4),
+			'class': 'zmesh-fp-roomfill zmesh-fp-tone' + tones[i],
 			x: rm.x, y: rm.y, width: rm.w, height: rm.h, rx: 4,
 			'data-room-id': rm.id
 		}));
@@ -1556,9 +1594,10 @@ function buildCustomArtwork(plan) {
 		svgNode('rect', { 'class': 'zmesh-fp-outline', x: 8, y: 8, width: W - 16, height: H - 16, rx: 14 })
 	];
 	if (Array.isArray(plan.rooms) && plan.rooms.length) {
+		var tones = assignRoomTones(plan.rooms);
 		plan.rooms.forEach(function(rm, idx) {
 			out.push(svgNode('rect', {
-				'class': 'zmesh-fp-roomfill zmesh-fp-overlay-room zmesh-fp-tone' + (idx % 4),
+				'class': 'zmesh-fp-roomfill zmesh-fp-overlay-room zmesh-fp-tone' + tones[idx],
 				'data-room-id': rm.id,
 				x: rm.x, y: rm.y, width: rm.w, height: rm.h, rx: 8
 			}, [ svgNode('title', {}, [ roomDisplayName(rm) ]) ]));
@@ -1656,33 +1695,63 @@ function attachEditorRoomDrag(svg, opts) {
 	var hits = svg.querySelectorAll('.zmesh-fp-editor-hit');
 	if (!hits || !hits.length)
 		return;
+	/* The stage stays mounted while the preview SVG is rebuilt on each move.
+	 * Capturing the pointer here keeps touch pointers alive across rebuilds
+	 * instead of losing implicit capture on the removed hit rect. */
+	var stage = svg.parentElement || svg;
 	var active = null;
+	var rafId = 0;
+
+	function liveSvg() {
+		return stage.querySelector && stage.querySelector('svg') || svg;
+	}
 	function screenScale() {
-		var vb = String(svg.getAttribute('viewBox') || '0 0 1000 680').trim().split(/\s+/);
+		var el = liveSvg();
+		var vb = String(el.getAttribute('viewBox') || '0 0 1000 680').trim().split(/\s+/);
 		var vw = Number(vb[2]) > 0 ? Number(vb[2]) : 1000;
-		var rect = svg.getBoundingClientRect();
+		var rect = el.getBoundingClientRect();
 		return rect.width > 0 ? (rect.width / vw) : 1;
 	}
-	function onMove(ev) {
-		if (!active)
+	function flushMove() {
+		rafId = 0;
+		if (!active || !active.pending)
 			return;
-		var dx = (ev.clientX - active.clientX) / active.scale;
-		var dy = (ev.clientY - active.clientY) / active.scale;
+		var p = active.pending;
+		active.pending = null;
+		var dx = (p.clientX - active.clientX) / active.scale;
+		var dy = (p.clientY - active.clientY) / active.scale;
 		if (!active.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3)
 			return;
 		active.moved = true;
 		opts.onMove(active.rid, dx, dy);
+	}
+	function onMove(ev) {
+		if (!active || (active.pointerId != null && ev.pointerId !== active.pointerId))
+			return;
+		active.pending = { clientX: ev.clientX, clientY: ev.clientY };
+		if (!rafId)
+			rafId = window.requestAnimationFrame(flushMove);
 		if (ev.cancelable)
 			ev.preventDefault();
 	}
-	function onUp() {
-		if (!active)
+	function onUp(ev) {
+		if (!active || (ev && ev.pointerId != null && ev.pointerId !== active.pointerId))
 			return;
+		if (rafId) {
+			window.cancelAnimationFrame(rafId);
+			rafId = 0;
+		}
+		flushMove();
 		var cur = active;
 		active = null;
+		stage.classList.remove('is-room-dragging');
+		if (cur.pointerId != null) {
+			try { stage.releasePointerCapture(cur.pointerId); } catch (e) {}
+		}
 		window.removeEventListener('pointermove', onMove);
 		window.removeEventListener('pointerup', onUp);
 		window.removeEventListener('pointercancel', onUp);
+		stage.removeEventListener('lostpointercapture', onUp);
 		if (typeof opts.onEnd === 'function')
 			opts.onEnd(cur.rid, cur.moved);
 	}
@@ -1701,14 +1770,22 @@ function attachEditorRoomDrag(svg, opts) {
 				clientX: ev.clientX,
 				clientY: ev.clientY,
 				scale: sc,
+				pointerId: ev.pointerId != null ? ev.pointerId : null,
+				pending: null,
 				moved: false
 			};
+			stage.classList.add('is-room-dragging');
+			if (active.pointerId != null) {
+				try { stage.setPointerCapture(active.pointerId); } catch (e) {}
+			}
 			window.addEventListener('pointermove', onMove, { passive: false });
 			window.addEventListener('pointerup', onUp);
 			window.addEventListener('pointercancel', onUp);
+			stage.addEventListener('lostpointercapture', onUp);
 			if (ev.cancelable)
 				ev.preventDefault();
 		});
+		hit.addEventListener('dragstart', function(ev) { ev.preventDefault(); });
 	});
 }
 

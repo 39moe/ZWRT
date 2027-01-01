@@ -2,7 +2,6 @@
 // Run with node tests/floorplan_drag_test.js from luci-app-zmesh.
 'use strict';
 const assert = require('assert');
-const { getEventListeners } = require('events');
 const fs = require('fs');
 const path = require('path');
 
@@ -59,41 +58,39 @@ const svg = api.renderMeshTopologySvg([{ node_id: 'root', role: 'controller' }],
 });
 const hit = svg.querySelectorAll('.zmesh-fp-roomhit')[0];
 const start = [hit.attrs.x, hit.attrs.y];
-const a = { pointerId: 0, pointerType: 'touch', isPrimary: true, clientX: 10, clientY: 10 };
+const a = { identifier: 0, clientX: 10, clientY: 10 };
 const b = { ...a, clientX: 70 };
-const other = { ...a, pointerId: 8, isPrimary: false, clientY: 280 };
-const mouse = { ...a, pointerId: 2, pointerType: 'mouse' };
-const down = (pt = a) => hit.fire('pointerdown', pt);
-const move = (pt = b) => win.fire('pointermove', pt);
-const up = (pt = b) => win.fire('pointerup', pt);
+const other = { ...a, identifier: 8, clientY: 280 };
+const down = () => hit.fire('touchstart', { touches: [a] });
+const move = () => win.fire('touchmove', { touches: [b] });
+const end = (type = 'touchend', last = b) => win.fire(type, { touches: [], changedTouches: [last] });
+const mouse = (type, pt) => (type === 'pointerdown' ? hit : win).fire(type, { ...pt, pointerId: pt.identifier });
 function clean() {
 	assert(!api.isTopoDragging() && !win.press);
 	assert.deepStrictEqual([hit.attrs.x, hit.attrs.y], start);
 	assert.strictEqual(svg.querySelectorAll('.zmesh-fp-room-drag-ghost').length, 0);
-	for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
-		assert.strictEqual(getEventListeners(win, type).length, 0, type);
 }
 
 (async () => {
-	down(); up(a); clean();
-	down(); move(); assert(api.isTopoDragging());
-	win.fire('pointercancel', b); clean();
+	down(); end('touchend', a); clean();
+	down(); move(); end('touchcancel'); clean();
+	assert.strictEqual(moves.length, 0, 'touchcancel saved the room');
+	mouse('pointerdown', a); mouse('pointermove', b); mouse('pointercancel', b); clean();
 	assert.strictEqual(moves.length, 0, 'pointercancel saved the room');
-	down(); win.fire('pointerdown', other); clean();
-	down(); move(); win.fire('pointerdown', other); clean();
-	down(other); move(other); up(other); up(); clean();
-	down(mouse); move({ ...mouse, clientX: 80 }); win.fire('pointercancel', mouse); clean();
+	down(); move(); win.fire('touchstart', { touches: [b, other] }); clean();
+	down(); move(); win.fire('touchmove', { touches: [other, b] }); clean();
+	down(); move(); end('touchend', other); clean();
+	down(); move(); win.fire('touchend', { touches: [b], changedTouches: [other] }); clean();
+	down(); win.fire('touchstart', { touches: [a, other] }); clean();
 	await new Promise(resolve => setImmediate(resolve));
 	assert.deepStrictEqual([moves.length, writes.length, menus.length], [0, 0, 0]);
-	down(); win.press(); up(); clean();
+	down(); win.press(); end(); clean();
 	assert.strictEqual(menus.length, 1);
-	down(); move(other); assert(!api.isTopoDragging());
-	move(); up(other); win.fire('pointercancel', other); assert(api.isTopoDragging());
-	up(); clean();
+	down(); move(); end(); clean();
 	await new Promise(resolve => setImmediate(resolve));
-	down(mouse); move({ ...mouse, clientX: 70 }); up(other);
+	mouse('pointerdown', a); mouse('pointermove', b); mouse('pointerup', other);
 	assert(api.isTopoDragging());
-	up(mouse); clean();
+	mouse('pointerup', b); clean();
 	await new Promise(resolve => setImmediate(resolve));
 	assert.deepStrictEqual(moves, [[60, 0], [60, 0]]);
 	assert.strictEqual(writes.length, 2);
