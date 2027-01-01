@@ -467,13 +467,13 @@ function buildLegend(W, H, gradId) {
 			'x': lx, 'y': ly, 'width': lw, 'height': lh, 'rx': 13,
 			'class': 'zmesh-fp-cov-legend-bg'
 		}),
-		textNode(_('Weak'), { 'x': lx + 10, 'y': ly + 16.5, 'class': 'zmesh-fp-cov-legend-text', 'font-size': 9.5 }),
+		textNode(_('Strong'), { 'x': lx + 10, 'y': ly + 16.5, 'class': 'zmesh-fp-cov-legend-text', 'font-size': 9.5 }),
 		svgNode('rect', {
 			'x': lx + 34, 'y': ly + 9, 'width': 74, 'height': 8, 'rx': 4,
 			'data-cov-swatch': '1',
 			'fill': 'url(#' + gradId + ')'
 		}),
-		textNode(_('Strong'), { 'x': lx + 114, 'y': ly + 16.5, 'class': 'zmesh-fp-cov-legend-text', 'font-size': 9.5 })
+		textNode(_('Weak'), { 'x': lx + 114, 'y': ly + 16.5, 'class': 'zmesh-fp-cov-legend-text', 'font-size': 9.5 })
 	]);
 	return g;
 }
