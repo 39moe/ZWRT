@@ -31,8 +31,7 @@
 		},
 		"write": {
 			"uci": [
-				"zmesh",
-				"wireless"
+				"zmesh"
 			],
 			"file": {
 				"/tmp/zmesh_fw_upload.bin": [
