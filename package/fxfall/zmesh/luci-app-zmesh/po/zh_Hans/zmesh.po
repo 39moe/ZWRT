@@ -2311,8 +2311,8 @@ msgstr "内置户型图"
 msgid "Original templates drawn by ZMesh. Click a plan to apply it and place devices into rooms automatically; drag devices afterwards to fine-tune."
 msgstr "由 ZMesh 原创绘制的户型模板。点击即可一键应用并自动将设备放入各房间，之后可拖动微调。"
 
-msgid "Upload your own floor plan image. It is resized in this browser and kept only in this browser (never uploaded to the router). Please make sure you have the right to use the image."
-msgstr "上传您自己的户型图。图片仅在当前浏览器内压缩并保存（不会上传到路由器），请确保您有权使用该图片。"
+msgid "Upload your own floor plan image. It is resized in this browser and saved in this router configuration (shared with ZMesh admins), never uploaded to external servers. Please make sure you have the right to use the image."
+msgstr "上传您自己的户型图。图片在本浏览器压缩后保存到本路由器配置中（与有权访问 ZMesh 的管理员共享），不会上传到外部服务器。请确保您有权使用该图片。"
 
 msgid "Replace Custom Image"
 msgstr "更换自定义图片"
@@ -2320,8 +2320,8 @@ msgstr "更换自定义图片"
 msgid "Upload Custom Floor Plan"
 msgstr "上传自定义户型图"
 
-msgid "PNG / JPEG / WebP · kept only in this browser"
-msgstr "支持 PNG / JPEG / WebP · 仅保存在本机浏览器"
+msgid "PNG / JPEG / WebP · saved on this router"
+msgstr "支持 PNG / JPEG / WebP · 仅保存在本路由器配置中"
 
 msgid "Processing image..."
 msgstr "正在处理图片..."
@@ -2329,8 +2329,8 @@ msgstr "正在处理图片..."
 msgid "Failed to import the selected image."
 msgstr "导入所选图片失败。"
 
-msgid "Custom image · stored locally"
-msgstr "自定义图片 · 仅保存在本机"
+msgid "Custom image · saved on this router"
+msgstr "自定义图片 · 保存在本路由器中"
 
 msgid "Remove Custom Image"
 msgstr "移除自定义图片"
@@ -3093,3 +3093,269 @@ msgstr "local 或受管供电交换机 MAC（选填）"
 
 msgid "zmeshd daemon is offline; start Mesh service to compute live RRM channel plan."
 msgstr "zmeshd 守护进程未运行；请先启动 Mesh 服务再计算实时 RRM 信道规划。"
+
+msgid "Operation failed. Please try again."
+msgstr "操作失败，请重试。"
+msgid "Coverage Map"
+msgstr "覆盖图显示"
+
+msgid "Generate a Wi-Fi coverage map from paired router transmit power"
+msgstr "依据已配对路由器的发射功率生成 Wi-Fi 覆盖图"
+
+msgid "Coverage generated from paired router transmit power"
+msgstr "已根据已配对路由器功率生成覆盖图"
+
+msgid "No paired router power data available"
+msgstr "未获取到已配对路由器功率数据"
+
+msgid "Placed devices: %d"
+msgstr "已放置设备 %d 台"
+
+msgid "Strong"
+msgstr "强"
+
+msgid "Weak"
+msgstr "弱"
+
+msgid "Excellent"
+msgstr "优"
+
+msgid "Good"
+msgstr "良"
+
+msgid "Poor"
+msgstr "差"
+
+msgid "Unable to save coverage map preference."
+msgstr "无法保存覆盖图显示设置。"
+
+msgid "Export Configuration"
+msgstr "导出配置"
+
+msgid "Import Configuration"
+msgstr "导入配置"
+
+msgid "Save the custom floor plan, rooms and device positions to a file"
+msgstr "将自定义户型图、房间与设备位置保存到文件"
+
+msgid "Restore a previously exported floor plan configuration"
+msgstr "恢复此前导出的户型配置"
+
+msgid "Floor plan configuration exported."
+msgstr "户型配置已导出。"
+
+msgid "Failed to export the floor plan configuration."
+msgstr "导出户型配置失败。"
+
+msgid "The selected configuration file is too large."
+msgstr "所选配置文件过大。"
+
+msgid "Unable to read the selected configuration file."
+msgstr "无法读取所选配置文件。"
+
+msgid "Floor plan configuration imported."
+msgstr "户型配置已导入。"
+
+msgid "Failed to import the selected configuration."
+msgstr "导入所选配置失败。"
+
+msgid "Unsupported floor plan configuration file."
+msgstr "不支持的户型配置文件。"
+
+msgid "Invalid custom floor plan image in the configuration file."
+msgstr "配置文件中的自定义户型图片无效。"
+
+msgid "Could not save the imported floor plan: browser storage is full."
+msgstr "无法保存导入的户型：浏览器存储空间不足。"
+
+msgid "Generate a Wi-Fi coverage map from 802.11s IE SNR with transmit-power fallback"
+msgstr "依据 802.11s IE 信噪比生成 Wi-Fi 覆盖图，缺失时回退到发射功率"
+
+msgid "Coverage generated from 802.11s IE SNR (power fallback)"
+msgstr "已根据 802.11s IE 信噪比生成覆盖图（缺失时回退功率）"
+
+msgid "Signal Strength IE"
+msgstr "信号强度 IE"
+
+msgid "power fallback"
+msgstr "功率回退"
+
+msgid "Generate a Wi-Fi coverage map from 802.11s signal strength with transmit-power fallback"
+msgstr "依据 802.11s 信号强度（IE SNR / nl80211 实测）生成 Wi-Fi 覆盖图，缺失时回退到发射功率"
+
+msgid "Coverage generated from 802.11s signal strength (IE / nl80211, power fallback)"
+msgstr "已根据 802.11s 信号强度生成覆盖图（IE / nl80211 实测，缺失时回退功率）"
+
+msgid "No paired router power or signal strength data available"
+msgstr "未获取到已配对路由器功率或信号强度数据"
+
+msgid "measured signal strength (nl80211)"
+msgstr "实测信号强度（nl80211）"
+
+msgid "Wi-Fi coverage heat map"
+msgstr "Wi-Fi 覆盖热力图"
+
+msgid "Room signal quality badges"
+msgstr "房间信号质量徽标"
+
+msgid "Mesh backhaul link signal strength"
+msgstr "Mesh 回传链路信号强度"
+
+msgid "Concrete slab"
+msgstr "混凝土楼板"
+
+msgid "Timber slab"
+msgstr "木楼板"
+
+msgid "Open void (no slab)"
+msgstr "挑空（无楼板）"
+
+msgid "cross-floor AP sources"
+msgstr "跨层 AP 信号源"
+
+msgid "Floor"
+msgstr "楼层"
+
+msgid "Floor height"
+msgstr "层高"
+
+msgid "Floor Settings"
+msgstr "楼层设置"
+
+msgid "Floor Name"
+msgstr "楼层名称"
+
+msgid "Floor Slab"
+msgstr "楼板材质"
+
+msgid "Floor Plan Template"
+msgstr "绑定户型"
+
+msgid "Add Floor"
+msgstr "新增楼层"
+
+msgid "Remove Floor"
+msgstr "删除本层"
+
+msgid "Metres (2.2 – 6.0)"
+msgstr "单位：米（2.2 – 6.0）"
+
+msgid "Glass partition"
+msgstr "普通玻璃隔断"
+
+msgid "Timber / gypsum wall"
+msgstr "木头 / 石膏隔墙"
+
+msgid "Brick wall"
+msgstr "砖墙"
+
+msgid "Low-E coated glass"
+msgstr "Low-E 镀膜玻璃"
+
+msgid "Concrete / load-bearing wall"
+msgstr "混凝土 / 承重墙"
+
+msgid "Propagation model reference (ITU-R P.1238 style)"
+msgstr "室内传播模型参考（ITU-R P.1238 室内传播模型）"
+
+msgid "Cross-floor APs placed on other floors join this floor coverage with floor-slab attenuation. Wall penetration reference:"
+msgstr "其它楼层已放置的 AP 将按楼板衰减计入本层覆盖热力图。常见墙体穿透衰减参考："
+
+msgid "Changing plan template binds this floor to its own room edits and device positions."
+msgstr "每层绑定独立户型模板时，房间编辑与设备位置按户型独立保存。"
+
+msgid "3D Isometric View"
+msgstr "立体 3D 视角"
+
+msgid "2D Flat View"
+msgstr "平面 2D 视角"
+
+msgid "Switch to 2D flat view"
+msgstr "切换到平面 2D 视角（适合拖拽编辑）"
+
+msgid "Switch to 3D isometric view"
+msgstr "切换到现代 2.5D 立体等距视角"
+
+msgid "Glass window (4-6 mm)"
+msgstr "普通玻璃窗（4–6 mm）"
+
+msgid "Timber door / gypsum board"
+msgstr "木门 / 轻钢龙骨石膏板"
+
+msgid "Brick / block masonry wall"
+msgstr "红砖 / 砌块隔墙"
+
+msgid "Low-E double glazing"
+msgstr "Low-E 中空玻璃"
+
+msgid "Reinforced concrete shear wall"
+msgstr "钢筋混凝土承重墙"
+
+msgid "Steel security door"
+msgstr "金属防盗门"
+
+msgid "Low loss"
+msgstr "低衰减"
+
+msgid "Moderate loss"
+msgstr "中衰减"
+
+msgid "High loss"
+msgstr "高衰减"
+
+msgid "Household wall & door attenuation reference (2.4 GHz / 5 GHz)"
+msgstr "常见材质 Wi-Fi 衰减参考（2.4 GHz / 5 GHz）"
+
+msgid "Floor Count"
+msgstr "楼层总数"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Set as current view floor"
+msgstr "设为当前显示的楼层"
+
+msgid "1 – 16 floors supported"
+msgstr "支持 1 – 16 层自定义"
+
+msgid "Each floor can be named and given its own height, slab material and plan template. Radio selects which floor is shown now."
+msgstr "每层可单独命名并设置层高、楼板材质与绑定户型；左侧单选按钮决定当前显示的楼层。"
+
+msgid "Name / Height / Slab / Plan"
+msgstr "名称 / 层高(米) / 楼板材质 / 绑定户型"
+
+msgid "Save All"
+msgstr "保存全部"
+
+msgid "Merge floors requires at least 2 floors"
+msgstr "需要至少 2 个楼层才能启用合并视图"
+
+msgid "Merge Floors"
+msgstr "合并显示楼层"
+
+msgid "Merge Floors: On"
+msgstr "合并显示：已开启"
+
+msgid "跨层源"
+msgstr "跨层源"
+
+msgid "View multiple floors together with cross-floor router coverage"
+msgstr "同时查看多个楼层，路由器穿楼板覆盖上下楼信号"
+
+msgid "编辑房间"
+msgstr "编辑房间"
+
+msgid "单看此层"
+msgstr "单看此层"
+
+msgid "Merge Floors Preview"
+msgstr "合并楼层预览"
+
+msgid "Editing floor"
+msgstr "正在编辑"
+
+msgid "Reference"
+msgstr "参考对照"
+
+msgid "Current Floor"
+msgstr "当前层"

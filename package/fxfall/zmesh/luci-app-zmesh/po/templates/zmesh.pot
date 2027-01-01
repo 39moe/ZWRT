@@ -2650,3 +2650,6 @@ msgstr ""
 
 msgid "zmeshd daemon is offline; start Mesh service to compute live RRM channel plan."
 msgstr ""
+
+msgid "Operation failed. Please try again."
+msgstr ""

@@ -22,40 +22,40 @@ return view.extend({
 
 		var enInput = E('input', { 'type': 'checkbox', 'checked': cfg.enabled ? 'checked' : null });
 		var archSel = E('select', { 'class': 'zmesh-select' }, [
-			E('option', { 'value': 'zmesh_hybrid', 'selected': cfg.arch_mode === 'zmesh_hybrid' || cfg.arch_mode === 'zwrt_hybrid' || !cfg.arch_mode ? 'selected' : null }, _('Hybrid Mode (Default; supports local nodes, EasyMesh, ZTE, and TP-Link Mesh+)')),
-			E('option', { 'value': 'zte_oem_1905', 'selected': cfg.arch_mode === 'zte_oem_1905' ? 'selected' : null }, _('ZTE Mesh Compatibility Mode')),
-			E('option', { 'value': 'easymesh_std', 'selected': cfg.arch_mode === 'easymesh_std' ? 'selected' : null }, _('Standard EasyMesh Mode')),
+			E('option', { 'value': 'zmesh_hybrid', 'selected': cfg.arch_mode === 'zmesh_hybrid' || cfg.arch_mode === 'zwrt_hybrid' || !cfg.arch_mode ? 'selected' : null }, [ _('Hybrid Mode (Default; supports local nodes, EasyMesh, ZTE, and TP-Link Mesh+)') ]),
+			E('option', { 'value': 'zte_oem_1905', 'selected': cfg.arch_mode === 'zte_oem_1905' ? 'selected' : null }, [ _('ZTE Mesh Compatibility Mode') ]),
+			E('option', { 'value': 'easymesh_std', 'selected': cfg.arch_mode === 'easymesh_std' ? 'selected' : null }, [ _('Standard EasyMesh Mode') ]),
 			E('option', { 'value': 'openwrt_batman', 'selected': cfg.arch_mode === 'openwrt_batman' ? 'selected' : null }, 'B.A.T.M.A.N. Advanced (bat0)'),
-			E('option', { 'value': 'openwrt_roam', 'selected': cfg.arch_mode === 'openwrt_roam' ? 'selected' : null }, _('usteer / DAWN Coordinated Mode'))
+			E('option', { 'value': 'openwrt_roam', 'selected': cfg.arch_mode === 'openwrt_roam' ? 'selected' : null }, [ _('usteer / DAWN Coordinated Mode') ])
 		]);
 
 		var roleSel = E('select', { 'class': 'zmesh-select' }, [
-			E('option', { 'value': 'auto', 'selected': cfg.role === 'auto' ? 'selected' : null }, _('Auto Detect')),
-			E('option', { 'value': 'controller', 'selected': cfg.role === 'controller' ? 'selected' : null }, _('Controller (with local Wi-Fi)')),
-			E('option', { 'value': 'master', 'selected': cfg.role === 'master' ? 'selected' : null }, _('Wired Controller (manage agents only; keep local Wi-Fi unchanged)')),
-			E('option', { 'value': 'agent', 'selected': cfg.role === 'agent' ? 'selected' : null }, _('Agent Node'))
+			E('option', { 'value': 'auto', 'selected': cfg.role === 'auto' ? 'selected' : null }, [ _('Auto Detect') ]),
+			E('option', { 'value': 'controller', 'selected': cfg.role === 'controller' ? 'selected' : null }, [ _('Controller (with local Wi-Fi)') ]),
+			E('option', { 'value': 'master', 'selected': cfg.role === 'master' ? 'selected' : null }, [ _('Wired Controller (manage agents only; keep local Wi-Fi unchanged)') ]),
+			E('option', { 'value': 'agent', 'selected': cfg.role === 'agent' ? 'selected' : null }, [ _('Agent Node') ])
 		]);
 
 		var fttrCascadeChk = E('input', { 'type': 'checkbox', 'checked': cfg.fttr_cascade === true ? 'checked' : null });
 		var disabledHint = E('div', { 'class': 'zmesh-banner zmesh-banner-warn', 'style': cfg.enabled ? 'display:none;' : '' }, [
-			E('span', {}, _('Mesh is currently disabled: saving will stop all Mesh daemon processes (zmeshd), using no resources and leaving native Wi-Fi/WPS untouched. Check “Enable Mesh” and save to start.'))
+			E('span', {}, [ _('Mesh is currently disabled: saving will stop all Mesh daemon processes (zmeshd), using no resources and leaving native Wi-Fi/WPS untouched. Check “Enable Mesh” and save to start.') ])
 		]);
 		var masterHint = E('div', { 'class': 'zmesh-banner zmesh-banner-warn', 'style': (cfg.enabled && cfg.role === 'master') ? '' : 'display:none;' }, [
-			E('span', {}, _('Wired Controller mode selected: this device only dispatches Mesh config to agents without altering its own wireless interfaces. Connect new agents to a LAN port via Ethernet to pair.'))
+			E('span', {}, [ _('Wired Controller mode selected: this device only dispatches Mesh config to agents without altering its own wireless interfaces. Connect new agents to a LAN port via Ethernet to pair.') ])
 		]);
 
 		var scInput = E('input', { 'type': 'checkbox', 'checked': cfg.smart_connect !== false ? 'checked' : null });
-		var ssidLabel = E('label', {}, (cfg.smart_connect !== false) ? _('Main Wi-Fi SSID') : _('2.4G Wi-Fi SSID'));
-		var keyLabel = E('label', {}, (cfg.smart_connect !== false) ? _('Main Wi-Fi Passphrase') : _('2.4G Wi-Fi Passphrase'));
-		var encLabel = E('label', {}, (cfg.smart_connect !== false) ? _('Security Encryption') : _('2.4G Security Encryption'));
+		var ssidLabel = E('label', {}, [ (cfg.smart_connect !== false) ? _('Main Wi-Fi SSID') : _('2.4G Wi-Fi SSID') ]);
+		var keyLabel = E('label', {}, [ (cfg.smart_connect !== false) ? _('Main Wi-Fi Passphrase') : _('2.4G Wi-Fi Passphrase') ]);
+		var encLabel = E('label', {}, [ (cfg.smart_connect !== false) ? _('Security Encryption') : _('2.4G Security Encryption') ]);
 		var ssidInput = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': cfg.ssid || 'ZMesh' });
 		var keyInput = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.key || '', 'placeholder': _('8-63 character passphrase (leave empty for Open)') });
 		var showPwd = E('input', { 'type': 'checkbox', 'change': function() { keyInput.type = this.checked ? 'text' : 'password'; } });
 		var encSel = E('select', { 'class': 'zmesh-select' }, [
-			E('option', { 'value': 'sae-mixed', 'selected': cfg.encryption === 'sae-mixed' ? 'selected' : null }, _('WPA2-PSK / WPA3-SAE Mixed (Recommended for modern phones & smart home)')),
-			E('option', { 'value': 'sae', 'selected': cfg.encryption === 'sae' ? 'selected' : null }, _('WPA3-SAE Personal Only')),
-			E('option', { 'value': 'psk2', 'selected': cfg.encryption === 'psk2' ? 'selected' : null }, _('WPA2-PSK (AES) Compatibility Mode (for legacy vendor agents)')),
-			E('option', { 'value': 'none', 'selected': cfg.encryption === 'none' ? 'selected' : null }, _('Open (No Encryption)'))
+			E('option', { 'value': 'sae-mixed', 'selected': cfg.encryption === 'sae-mixed' ? 'selected' : null }, [ _('WPA2-PSK / WPA3-SAE Mixed (Recommended for modern phones & smart home)') ]),
+			E('option', { 'value': 'sae', 'selected': cfg.encryption === 'sae' ? 'selected' : null }, [ _('WPA3-SAE Personal Only') ]),
+			E('option', { 'value': 'psk2', 'selected': cfg.encryption === 'psk2' ? 'selected' : null }, [ _('WPA2-PSK (AES) Compatibility Mode (for legacy vendor agents)') ]),
+			E('option', { 'value': 'none', 'selected': cfg.encryption === 'none' ? 'selected' : null }, [ _('Open (No Encryption)') ])
 		]);
 
 		var default5gSsid = cfg.ssid_5g || ((cfg.ssid || 'ZMesh') + (cfg.essid_suffix || '-5G')).slice(0, 32);
@@ -65,10 +65,10 @@ return view.extend({
 		var key5gInput = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': default5gKey, 'placeholder': _('8-63 character 5G passphrase (leave empty for Open)') });
 		var showPwd5g = E('input', { 'type': 'checkbox', 'change': function() { key5gInput.type = this.checked ? 'text' : 'password'; } });
 		var enc5gSel = E('select', { 'class': 'zmesh-select' }, [
-			E('option', { 'value': 'sae-mixed', 'selected': default5gEnc === 'sae-mixed' ? 'selected' : null }, _('WPA2-PSK / WPA3-SAE Mixed (Recommended)')),
-			E('option', { 'value': 'sae', 'selected': default5gEnc === 'sae' ? 'selected' : null }, _('WPA3-SAE Personal Only')),
-			E('option', { 'value': 'psk2', 'selected': default5gEnc === 'psk2' ? 'selected' : null }, _('WPA2-PSK (AES) Compatible')),
-			E('option', { 'value': 'none', 'selected': default5gEnc === 'none' ? 'selected' : null }, _('Open (No Encryption)'))
+			E('option', { 'value': 'sae-mixed', 'selected': default5gEnc === 'sae-mixed' ? 'selected' : null }, [ _('WPA2-PSK / WPA3-SAE Mixed (Recommended)') ]),
+			E('option', { 'value': 'sae', 'selected': default5gEnc === 'sae' ? 'selected' : null }, [ _('WPA3-SAE Personal Only') ]),
+			E('option', { 'value': 'psk2', 'selected': default5gEnc === 'psk2' ? 'selected' : null }, [ _('WPA2-PSK (AES) Compatible') ]),
+			E('option', { 'value': 'none', 'selected': default5gEnc === 'none' ? 'selected' : null }, [ _('Open (No Encryption)') ])
 		]);
 
 		var default5ghSsid = cfg.ssid_5gh || '';
@@ -78,38 +78,38 @@ return view.extend({
 		var key5ghInput = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': default5ghKey, 'placeholder': _('8-63 character 5G-High passphrase') });
 		var showPwd5gh = E('input', { 'type': 'checkbox', 'change': function() { key5ghInput.type = this.checked ? 'text' : 'password'; } });
 		var enc5ghSel = E('select', { 'class': 'zmesh-select' }, [
-			E('option', { 'value': 'sae-mixed', 'selected': default5ghEnc === 'sae-mixed' ? 'selected' : null }, _('WPA2-PSK / WPA3-SAE Mixed (Recommended)')),
-			E('option', { 'value': 'sae', 'selected': default5ghEnc === 'sae' ? 'selected' : null }, _('WPA3-SAE Personal Only')),
-			E('option', { 'value': 'psk2', 'selected': default5ghEnc === 'psk2' ? 'selected' : null }, _('WPA2-PSK (AES) Compatible')),
-			E('option', { 'value': 'none', 'selected': default5ghEnc === 'none' ? 'selected' : null }, _('Open (No Encryption)'))
+			E('option', { 'value': 'sae-mixed', 'selected': default5ghEnc === 'sae-mixed' ? 'selected' : null }, [ _('WPA2-PSK / WPA3-SAE Mixed (Recommended)') ]),
+			E('option', { 'value': 'sae', 'selected': default5ghEnc === 'sae' ? 'selected' : null }, [ _('WPA3-SAE Personal Only') ]),
+			E('option', { 'value': 'psk2', 'selected': default5ghEnc === 'psk2' ? 'selected' : null }, [ _('WPA2-PSK (AES) Compatible') ]),
+			E('option', { 'value': 'none', 'selected': default5ghEnc === 'none' ? 'selected' : null }, [ _('Open (No Encryption)') ])
 		]);
 
 		var band5ghBox = E('div', {
 			'style': 'display:' + ((cfg.smart_connect === false && showTriband5gh) ? 'flex' : 'none') + ';flex-direction:column;gap:12px;padding-top:10px;border-top:1px dashed var(--zmesh-border,#d8e0ea);'
 		}, [
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G-High Wi-Fi SSID')), ssid5ghInput ]),
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('5G-High Wi-Fi SSID') ]), ssid5ghInput ]),
 			E('div', { 'class': 'zmesh-row' }, [
-				E('label', {}, _('5G-High Wi-Fi Passphrase')),
+				E('label', {}, [ _('5G-High Wi-Fi Passphrase') ]),
 				E('div', { 'style': 'display:flex;flex-direction:column;gap:6px;' }, [
 					key5ghInput,
 					E('label', { 'style': 'font-size:12px;color:var(--zmesh-muted);display:inline-flex;align-items:center;gap:6px;cursor:pointer;' }, [ showPwd5gh, _('Show passphrase') ])
 				])
 			]),
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G-High Security Encryption')), enc5ghSel ])
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('5G-High Security Encryption') ]), enc5ghSel ])
 		]);
 
 		var band5gBox = E('div', {
 			'style': 'display:' + ((cfg.smart_connect !== false) ? 'none' : 'flex') + ';flex-direction:column;gap:12px;padding-top:10px;border-top:1px dashed var(--zmesh-border,#d8e0ea);'
 		}, [
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Wi-Fi SSID')), ssid5gInput ]),
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('5G Wi-Fi SSID') ]), ssid5gInput ]),
 			E('div', { 'class': 'zmesh-row' }, [
-				E('label', {}, _('5G Wi-Fi Passphrase')),
+				E('label', {}, [ _('5G Wi-Fi Passphrase') ]),
 				E('div', { 'style': 'display:flex;flex-direction:column;gap:6px;' }, [
 					key5gInput,
 					E('label', { 'style': 'font-size:12px;color:var(--zmesh-muted);display:inline-flex;align-items:center;gap:6px;cursor:pointer;' }, [ showPwd5g, _('Show passphrase') ])
 				])
 			]),
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Security Encryption')), enc5gSel ]),
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('5G Security Encryption') ]), enc5gSel ]),
 			band5ghBox
 		]);
 
@@ -150,7 +150,7 @@ return view.extend({
 				[ 'EHT320', '320 MHz (Wi-Fi 7 / EHT320)' ]
 			];
 			var sel = E('select', { 'class': 'zmesh-select' }, opts.map(function(o) {
-				return E('option', { 'value': o[0], 'selected': (curVal === o[0]) ? 'selected' : null }, o[1]);
+				return E('option', { 'value': o[0], 'selected': (curVal === o[0]) ? 'selected' : null }, [ o[1] ]);
 			}));
 			return sel;
 		}
@@ -164,8 +164,8 @@ return view.extend({
 		var iotSsid = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': cfg.iot_ssid || ((cfg.ssid || 'ZMesh') + '-IoT') });
 		var iotKey = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.iot_key || '', 'placeholder': _('8-63 character WPA2-PSK passphrase (empty for Open)') });
 		var iotBox = E('div', { 'style': 'display:' + (cfg.iot_enabled ? 'flex' : 'none') + ';flex-direction:column;gap:12px;' }, [
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('2.4G IoT SSID')), iotSsid ]),
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('2.4G IoT Passphrase')), iotKey ])
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('2.4G IoT SSID') ]), iotSsid ]),
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('2.4G IoT Passphrase') ]), iotKey ])
 		]);
 		iotEn.addEventListener('change', function() {
 			iotBox.style.display = iotEn.checked ? 'flex' : 'none';
@@ -176,16 +176,16 @@ return view.extend({
 		var guestSsid = E('input', { 'class': 'zmesh-input', 'type': 'text', 'value': cfg.guest_ssid || 'ZMesh-Guest' });
 		var guestKey = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.guest_key || '', 'placeholder': _('Leave empty for Open Guest Wi-Fi, or enter an 8~63 char passphrase') });
 		var guestDurSel = E('select', { 'class': 'zmesh-select' }, [
-			E('option', { 'value': '0', 'selected': Number(cfg.guest_duration_hours || 0) === 0 ? 'selected' : null }, _('Always On (No Auto-Off)')),
-			E('option', { 'value': '2', 'selected': Number(cfg.guest_duration_hours) === 2 ? 'selected' : null }, _('Auto-off after 2 hours')),
-			E('option', { 'value': '4', 'selected': Number(cfg.guest_duration_hours) === 4 ? 'selected' : null }, _('Auto-off after 4 hours')),
-			E('option', { 'value': '8', 'selected': Number(cfg.guest_duration_hours) === 8 ? 'selected' : null }, _('Auto-off after 8 hours')),
-			E('option', { 'value': '24', 'selected': Number(cfg.guest_duration_hours) === 24 ? 'selected' : null }, _('Auto-off after 24 hours'))
+			E('option', { 'value': '0', 'selected': Number(cfg.guest_duration_hours || 0) === 0 ? 'selected' : null }, [ _('Always On (No Auto-Off)') ]),
+			E('option', { 'value': '2', 'selected': Number(cfg.guest_duration_hours) === 2 ? 'selected' : null }, [ _('Auto-off after 2 hours') ]),
+			E('option', { 'value': '4', 'selected': Number(cfg.guest_duration_hours) === 4 ? 'selected' : null }, [ _('Auto-off after 4 hours') ]),
+			E('option', { 'value': '8', 'selected': Number(cfg.guest_duration_hours) === 8 ? 'selected' : null }, [ _('Auto-off after 8 hours') ]),
+			E('option', { 'value': '24', 'selected': Number(cfg.guest_duration_hours) === 24 ? 'selected' : null }, [ _('Auto-off after 24 hours') ])
 		]);
 		var guestBox = E('div', { 'style': 'display:' + (guestEn.checked ? 'flex' : 'none') + ';flex-direction:column;gap:12px;' }, [
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Guest Wi-Fi SSID')), guestSsid ]),
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Guest Wi-Fi Passphrase')), guestKey ]),
-			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Guest Auto-Off Timer')), guestDurSel ])
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('Guest Wi-Fi SSID') ]), guestSsid ]),
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('Guest Wi-Fi Passphrase') ]), guestKey ]),
+			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('Guest Auto-Off Timer') ]), guestDurSel ])
 		]);
 		guestEn.addEventListener('change', function() {
 			guestBox.style.display = guestEn.checked ? 'flex' : 'none';
@@ -215,7 +215,7 @@ return view.extend({
 				if (isFormLocked())
 					return;
 				if (extraBssState.length >= 4) {
-					ui.addTimeLimitedNotification(null, E('p', {}, _('Up to 4 extra multi-SSID slots supported')), 3500, 'warning');
+					ui.addTimeLimitedNotification(null, E('p', {}, [ _('Up to 4 extra multi-SSID slots supported') ]), 3500, 'warning');
 					return;
 				}
 				extraBssState.push({
@@ -235,24 +235,28 @@ return view.extend({
 			var locked = isFormLocked();
 			var dis = locked ? 'disabled' : null;
 			if (!extraBssState.length) {
-				dom.content(bssTableHost, E('div', { 'class': 'zmesh-sub' },
-					_('No additional wireless networks configured. Click the button at top right to add a dedicated 2.4G smart-home or auxiliary SSID.')));
+				dom.content(bssTableHost, E('div', { 'class': 'zmesh-sub' }, [ _('No additional wireless networks configured. Click the button at top right to add a dedicated 2.4G smart-home or auxiliary SSID.') ]));
 				return;
 			}
 			var rows = extraBssState.map(function(item, idx) {
 				var enChk = E('input', { 'type': 'checkbox', 'checked': item.enabled ? 'checked' : null, 'disabled': dis, 'change': function() { item.enabled = this.checked; } });
 				var bandSel = E('select', { 'class': 'zmesh-select zmesh-select-sm', 'disabled': dis, 'change': function() { item.band = this.value; } }, [
-					E('option', { 'value': 'both', 'selected': item.band === 'both' ? 'selected' : null }, _('Dual-Band')),
-					E('option', { 'value': '2g', 'selected': item.band === '2g' ? 'selected' : null }, _('2.4G Only')),
-					E('option', { 'value': '5g', 'selected': item.band === '5g' ? 'selected' : null }, _('5G Only'))
+					E('option', { 'value': 'both', 'selected': item.band === 'both' ? 'selected' : null }, [ _('Dual-Band') ]),
+					E('option', { 'value': '2g', 'selected': item.band === '2g' ? 'selected' : null }, [ _('2.4G Only') ]),
+					E('option', { 'value': '5g', 'selected': item.band === '5g' ? 'selected' : null }, [ _('5G Only') ])
 				]);
 				var sIn = E('input', { 'class': 'zmesh-input zmesh-input-sm', 'value': item.ssid, 'disabled': dis, 'placeholder': _('SSID'), 'input': function() { item.ssid = this.value; } });
 				var eSel = E('select', { 'class': 'zmesh-select zmesh-select-sm', 'disabled': dis, 'change': function() { item.encryption = this.value; } }, [
 					E('option', { 'value': 'psk2', 'selected': item.encryption === 'psk2' ? 'selected' : null }, 'WPA2-PSK'),
 					E('option', { 'value': 'sae-mixed', 'selected': item.encryption === 'sae-mixed' ? 'selected' : null }, 'WPA2/WPA3'),
-					E('option', { 'value': 'none', 'selected': item.encryption === 'none' ? 'selected' : null }, _('Open'))
+					E('option', { 'value': 'none', 'selected': item.encryption === 'none' ? 'selected' : null }, [ _('Open') ])
 				]);
-				var kIn = E('input', { 'class': 'zmesh-input zmesh-input-sm', 'type': 'password', 'value': item.key, 'disabled': dis, 'placeholder': _('8-63 chars'), 'focus': function() { this.type = 'text'; }, 'blur': function() { this.type = 'password'; }, 'input': function() { item.key = this.value; } });
+				var kIn = E('input', { 'class': 'zmesh-input zmesh-input-sm', 'type': 'password', 'value': item.key, 'disabled': dis, 'placeholder': _('8-63 chars'), 'input': function() { item.key = this.value; } });
+				var showBssPwd = E('input', { 'type': 'checkbox', 'disabled': dis, 'change': function() { kIn.type = this.checked ? 'text' : 'password'; } });
+				var kCell = E('div', { 'style': 'display:flex;align-items:center;gap:6px;' }, [
+					kIn,
+					E('label', { 'style': 'font-size:11px;color:var(--zmesh-muted);display:inline-flex;align-items:center;gap:3px;cursor:pointer;white-space:nowrap;' }, [ showBssPwd, _('Show passphrase') ])
+				]);
 				var isoChk = E('input', { 'type': 'checkbox', 'checked': item.isolate ? 'checked' : null, 'disabled': dis, 'change': function() { item.isolate = this.checked; } });
 				var delBtn = E('button', { 'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-danger', 'type': 'button', 'disabled': dis, 'click': function() { extraBssState.splice(idx, 1); renderBssSlots(); } }, _('Remove'));
 				return E('tr', {}, [
@@ -260,7 +264,7 @@ return view.extend({
 					E('td', {}, bandSel),
 					E('td', {}, sIn),
 					E('td', {}, eSel),
-					E('td', {}, kIn),
+					E('td', {}, kCell),
 					E('td', {}, isoChk),
 					E('td', {}, delBtn)
 				]);
@@ -268,13 +272,13 @@ return view.extend({
 			dom.content(bssTableHost, E('div', { 'class': 'zmesh-table-wrap' }, [
 				E('table', { 'class': 'zmesh-table' }, [
 					E('thead', {}, E('tr', {}, [
-						E('th', {}, _('Enable')),
-						E('th', {}, _('Band')),
-						E('th', {}, _('SSID')),
-						E('th', {}, _('Encryption')),
-						E('th', {}, _('Passphrase')),
-						E('th', { 'title': _('Devices on this network cannot reach each other over Wi-Fi') }, _('Isolate')),
-						E('th', {}, _('Action'))
+						E('th', {}, [ _('Enable') ]),
+						E('th', {}, [ _('Band') ]),
+						E('th', {}, [ _('SSID') ]),
+						E('th', {}, [ _('Encryption') ]),
+						E('th', {}, [ _('Passphrase') ]),
+						E('th', { 'title': _('Devices on this network cannot reach each other over Wi-Fi') }, [ _('Isolate') ]),
+						E('th', {}, [ _('Action') ])
 					])),
 					E('tbody', {}, rows)
 				])
@@ -379,18 +383,18 @@ return view.extend({
 					} else
 						updateProfileHint();
 					if (r.warning)
-						ui.addTimeLimitedNotification(null, E('p', {}, _('Partly applied:') + ' ' + r.warning), 6000, 'warning');
+						ui.addTimeLimitedNotification(null, E('p', {}, [ _('Partly applied:') + ' ' + r.warning ]), 6000, 'warning');
 					else if (!wantOn)
-						ui.addTimeLimitedNotification(null, E('p', {}, _('Mesh service disabled; background daemon stopped')), 3000, 'notice');
+						ui.addTimeLimitedNotification(null, E('p', {}, [ _('Mesh service disabled; background daemon stopped') ]), 3000, 'notice');
 					else if (profileSource === 'default' && profileHint.style.display !== 'none')
-						ui.addTimeLimitedNotification(null, E('p', {}, profileHint.textContent), 6000, 'warning');
+						ui.addTimeLimitedNotification(null, E('p', {}, [ profileHint.textContent ]), 6000, 'warning');
 					else
-						ui.addTimeLimitedNotification(null, E('p', {}, _('Mesh settings saved. Check each node on the Nodes page.')), 3000, 'notice');
+						ui.addTimeLimitedNotification(null, E('p', {}, [ _('Mesh settings saved. Check each node on the Nodes page.') ]), 3000, 'notice');
 				}).catch(function() {
-					ui.addTimeLimitedNotification(null, E('p', {}, _('Could not confirm that the Mesh settings were saved. Reload this page to check.')), 4000, 'danger');
+					ui.addTimeLimitedNotification(null, E('p', {}, [ _('Could not confirm that the Mesh settings were saved. Reload this page to check.') ]), 4000, 'danger');
 				}).finally(function() { saveBtn.removeAttribute('disabled'); });
 			}
-		}, cfg.enabled ? _('Save & Sync Mesh') : _('Save (Stop Mesh Service)'));
+		}, [ cfg.enabled ? _('Save & Sync Mesh') : _('Save (Stop Mesh Service)') ]);
 
 		if (!writable)
 			[ enInput, fttrCascadeChk, saveBtn ].forEach(function(el) { el.setAttribute('disabled', 'disabled'); });
@@ -401,22 +405,22 @@ return view.extend({
 		return E('div', { 'class': 'zmesh-root' }, [
 			disabledHint,
 			(isAgent && cfg.enabled) ? E('div', { 'class': 'zmesh-banner' }, [
-				E('span', {}, _('Currently in Agent mode; wireless settings are synced by the controller. To switch to Controller, change “Node Role” and save.'))
+				E('span', {}, [ _('Currently in Agent mode; wireless settings are synced by the controller. To switch to Controller, change “Node Role” and save.') ])
 			]) : '',
 			masterHint,
 			E('div', { 'class': 'zmesh-card' }, [
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('General Settings')),
-						E('div', { 'class': 'zmesh-sub' }, _('Configure Mesh toggle, protocol mode, and node role'))
+						E('div', { 'class': 'zmesh-sub' }, [ _('Configure Mesh toggle, protocol mode, and node role') ])
 					])
 				]),
 				E('div', { 'class': 'zmesh-form' }, [
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Enable Mesh')), enInput ]),
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Mesh Architecture')), archSel ]),
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Node Role')), roleSel ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('Enable Mesh') ]), enInput ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('Mesh Architecture') ]), archSel ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('Node Role') ]), roleSel ]),
 					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('FTTR Optical Cascade (Daisy-Chain)')),
+						E('label', {}, [ _('FTTR Optical Cascade (Daisy-Chain)') ]),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							fttrCascadeChk,
 							(' ' + _('Allow this FTTR node to join an upstream ZWRT FTTR Master while serving downstream sub-ONTs (enables bridge STP loop protection)'))
@@ -428,25 +432,25 @@ return view.extend({
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('Wireless Network Settings')),
-						E('div', { 'class': 'zmesh-sub' }, _('The main Wi-Fi name, passphrase and encryption are shared Mesh settings. Hidden SSID, IoT and guest networks apply to this device only.')),
+						E('div', { 'class': 'zmesh-sub' }, [ _('The main Wi-Fi name, passphrase and encryption are shared Mesh settings. Hidden SSID, IoT and guest networks apply to this device only.') ]),
 						profileHint
 					])
 				]),
 				E('div', { 'class': 'zmesh-form' }, [
 					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('Wi-Fi Bands')),
+						E('label', {}, [ _('Wi-Fi Bands') ]),
 						E('div', { 'style': 'display:flex;flex-direction:column;gap:6px;' }, [
 							E('div', { 'style': 'display:flex;gap:18px;' }, [
 								E('label', { 'style': 'display:inline-flex;align-items:center;gap:6px;' }, [ band2gChk, '2.4G' ]),
 								E('label', { 'style': 'display:inline-flex;align-items:center;gap:6px;' }, [ band5gChk, '5G' ])
 							]),
-							E('div', { 'class': 'zmesh-sub' }, _('Applies to this unit and all nodes. To switch a band off on one node only, use the Nodes page.'))
+							E('div', { 'class': 'zmesh-sub' }, [ _('Applies to this unit and all nodes. To switch a band off on one node only, use the Nodes page.') ])
 						])
 					]),
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('2.4G Default Channel Width')), ht2Sel ]),
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('5G Default Channel Width')), ht5Sel ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('2.4G Default Channel Width') ]), ht2Sel ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('5G Default Channel Width') ]), ht5Sel ]),
 					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('Smart Connect (Dual-Band Merge)')),
+						E('label', {}, [ _('Smart Connect (Dual-Band Merge)') ]),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							scInput,
 							(' ' + _('When disabled, you can configure 2.4G and 5G')) + (showTriband5gh ? ' / 5G-High' : '') + (' ' + _('with separate Wi-Fi SSIDs and passphrases'))
@@ -462,16 +466,16 @@ return view.extend({
 					]),
 					E('div', { 'class': 'zmesh-row' }, [ encLabel, encSel ]),
 					band5gBox,
-					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Hide Main Wi-Fi SSID')), hiddenChk ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, [ _('Hide Main Wi-Fi SSID') ]), hiddenChk ]),
 					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('Wi-Fi 5 Compatibility Mode')),
+						E('label', {}, [ _('Wi-Fi 5 Compatibility Mode') ]),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							wifi5CompatChk,
 							(' ' + _('For old printers and cameras: no Wi-Fi 6/7 on the IoT network and the additional networks. The main Wi-Fi is not changed'))
 						])
 					]),
 					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('2.4G IoT Network')),
+						E('label', {}, [ _('2.4G IoT Network') ]),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							iotEn,
 							(' ' + _('Separate 2.4G WPA2-PSK network name for smart home devices without 5G. They are in the home network like all others'))
@@ -479,7 +483,7 @@ return view.extend({
 					]),
 					iotBox,
 					E('div', { 'class': 'zmesh-row' }, [
-						E('label', {}, _('Guest Wi-Fi')),
+						E('label', {}, [ _('Guest Wi-Fi') ]),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
 							guestEn,
 							(' ' + (guestOk ? _('Guests reach the Internet only, not the home network. Runs on this unit only, not on the nodes')
@@ -493,7 +497,7 @@ return view.extend({
 				E('div', { 'class': 'zmesh-head' }, [
 					E('div', {}, [
 						E('h3', { 'class': 'zmesh-title' }, _('Additional Wireless Networks (Multi-SSID)')),
-						E('div', { 'class': 'zmesh-sub' }, _('Up to 4 more network names in the home network, on this unit only'))
+						E('div', { 'class': 'zmesh-sub' }, [ _('Up to 4 more network names in the home network, on this unit only') ])
 					]),
 					addBssBtn
 				]),

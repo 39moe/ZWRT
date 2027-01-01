@@ -20,24 +20,42 @@
 	--zmesh-cyan-soft: rgba(2, 132, 199, 0.12);
 	--zmesh-radius: 12px;
 	--zmesh-radius-sm: 8px;
-	--zmesh-fp-board: #e8eef6;
-	--zmesh-fp-floor: #ffffff;
-	--zmesh-fp-wall: #cbd5e1;
 	--zmesh-fp-outline: #94a3b8;
+	--zmesh-fp-room-edge: rgba(51, 65, 85, 0.34);
 	--zmesh-fp-window: #bae6fd;
-	--zmesh-fp-window-line: #38bdf8;
-	--zmesh-fp-door: #94a3b8;
+	--zmesh-fp-window-line: #0284c7;
+	--zmesh-fp-door: #64748b;
 	--zmesh-fp-door-gap: #ffffff;
-	--zmesh-fp-furn: rgba(100, 116, 139, 0.14);
-	--zmesh-fp-furn-soft: rgba(100, 116, 139, 0.10);
-	--zmesh-fp-furn-line: rgba(100, 116, 139, 0.32);
-	--zmesh-fp-label: #334155;
-	--zmesh-fp-area: #94a3b8;
-	--zmesh-fp-level: #64748b;
-	--zmesh-fp-tint0: rgba(59, 130, 246, 0.055);
-	--zmesh-fp-tint1: rgba(16, 185, 129, 0.055);
-	--zmesh-fp-tint2: rgba(245, 158, 11, 0.065);
-	--zmesh-fp-tint3: rgba(139, 92, 246, 0.055);
+	--zmesh-fp-furn: rgba(100, 116, 139, 0.16);
+	--zmesh-fp-furn-soft: rgba(100, 116, 139, 0.11);
+	--zmesh-fp-furn-line: rgba(71, 85, 105, 0.38);
+	--zmesh-fp-label: #0f172a;
+	--zmesh-fp-area: #475569;
+	--zmesh-fp-level: #475569;
+	--zmesh-fp-board: #dde5f0;
+	--zmesh-fp-floor: #f7f9fc;
+	--zmesh-fp-wall: #cbd5e1;
+	--zmesh-fp-door-gap: #f7f9fc;
+	--zmesh-fp-furn: rgba(71, 85, 105, 0.085);
+	--zmesh-fp-furn-soft: rgba(71, 85, 105, 0.065);
+	--zmesh-fp-furn-line: rgba(71, 85, 105, 0.22);
+	--zmesh-fp-label: #1f2937;
+	--zmesh-fp-area: #4b5563;
+	--zmesh-fp-halo: rgba(255, 255, 255, 0.72);
+	--zmesh-fp-chip-bg: rgba(255, 255, 255, 0.86);
+	--zmesh-fp-chip-border: rgba(15, 23, 42, 0.10);
+	--zmesh-fp-grain: rgba(122, 84, 44, 0.055);
+	--zmesh-fp-walltop: #f7f4ee;
+	--zmesh-fp-walls1: #b5ad9f;
+	--zmesh-fp-walls2: #cfc7ba;
+	--zmesh-fp-tint0: #f5dfb8;
+	--zmesh-fp-tint1: #ead8c2;
+	--zmesh-fp-tint2: #d2e5c9;
+	--zmesh-fp-tint3: #f1d3d6;
+	--zmesh-fp-tint4: #d3e1f2;
+	--zmesh-fp-tint5: #e4daf2;
+	--zmesh-fp-tint6: #e9cfaf;
+	--zmesh-fp-tint7: #cbe7df;
 	--zmesh-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	color: var(--zmesh-text);
 }
@@ -68,22 +86,43 @@ body.dark .zmesh-modal {
 	--zmesh-cyan-soft: rgba(56, 189, 248, 0.16);
 	--zmesh-fp-board: #0b1220;
 	--zmesh-fp-floor: #111827;
-	--zmesh-fp-wall: #334155;
-	--zmesh-fp-outline: #475569;
+	--zmesh-fp-wall: #94a3b8;
+	--zmesh-fp-outline: #cbd5e1;
+	--zmesh-fp-room-edge: rgba(203, 213, 225, 0.32);
 	--zmesh-fp-window: #0c4a6e;
 	--zmesh-fp-window-line: #38bdf8;
-	--zmesh-fp-door: #64748b;
+	--zmesh-fp-door: #94a3b8;
 	--zmesh-fp-door-gap: #111827;
-	--zmesh-fp-furn: rgba(148, 163, 184, 0.14);
-	--zmesh-fp-furn-soft: rgba(148, 163, 184, 0.09);
-	--zmesh-fp-furn-line: rgba(148, 163, 184, 0.28);
-	--zmesh-fp-label: #e2e8f0;
-	--zmesh-fp-area: #94a3b8;
-	--zmesh-fp-level: #94a3b8;
-	--zmesh-fp-tint0: rgba(96, 165, 250, 0.10);
-	--zmesh-fp-tint1: rgba(52, 211, 153, 0.09);
-	--zmesh-fp-tint2: rgba(251, 191, 36, 0.09);
-	--zmesh-fp-tint3: rgba(192, 132, 252, 0.10);
+	--zmesh-fp-furn: rgba(148, 163, 184, 0.16);
+	--zmesh-fp-furn-soft: rgba(148, 163, 184, 0.11);
+	--zmesh-fp-furn-line: rgba(203, 213, 225, 0.35);
+	--zmesh-fp-label: #f8fafc;
+	--zmesh-fp-area: #cbd5e1;
+	--zmesh-fp-level: #cbd5e1;
+	--zmesh-fp-board: #0d1422;
+	--zmesh-fp-floor: #172033;
+	--zmesh-fp-wall: #334155;
+	--zmesh-fp-door-gap: #172033;
+	--zmesh-fp-furn: rgba(203, 213, 225, 0.07);
+	--zmesh-fp-furn-soft: rgba(203, 213, 225, 0.05);
+	--zmesh-fp-furn-line: rgba(203, 213, 225, 0.22);
+	--zmesh-fp-label: #f1f5f9;
+	--zmesh-fp-area: #cbd5e1;
+	--zmesh-fp-halo: rgba(15, 23, 42, 0.72);
+	--zmesh-fp-chip-bg: rgba(15, 23, 42, 0.78);
+	--zmesh-fp-chip-border: rgba(255, 255, 255, 0.16);
+	--zmesh-fp-grain: rgba(255, 255, 255, 0.03);
+	--zmesh-fp-walltop: #e2e8f0;
+	--zmesh-fp-walls1: #64748b;
+	--zmesh-fp-walls2: #475569;
+	--zmesh-fp-tint0: #4b3e2c;
+	--zmesh-fp-tint1: #453b32;
+	--zmesh-fp-tint2: #2f4539;
+	--zmesh-fp-tint3: #4c353c;
+	--zmesh-fp-tint4: #2d4057;
+	--zmesh-fp-tint5: #3b3350;
+	--zmesh-fp-tint6: #4d3e2d;
+	--zmesh-fp-tint7: #29473f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -109,22 +148,43 @@ body.dark .zmesh-modal {
 		--zmesh-cyan-soft: rgba(56, 189, 248, 0.16);
 		--zmesh-fp-board: #0b1220;
 		--zmesh-fp-floor: #111827;
-		--zmesh-fp-wall: #334155;
-		--zmesh-fp-outline: #475569;
+		--zmesh-fp-wall: #94a3b8;
+		--zmesh-fp-outline: #cbd5e1;
+		--zmesh-fp-room-edge: rgba(203, 213, 225, 0.32);
 		--zmesh-fp-window: #0c4a6e;
 		--zmesh-fp-window-line: #38bdf8;
-		--zmesh-fp-door: #64748b;
+		--zmesh-fp-door: #94a3b8;
 		--zmesh-fp-door-gap: #111827;
-		--zmesh-fp-furn: rgba(148, 163, 184, 0.14);
-		--zmesh-fp-furn-soft: rgba(148, 163, 184, 0.09);
-		--zmesh-fp-furn-line: rgba(148, 163, 184, 0.28);
-		--zmesh-fp-label: #e2e8f0;
-		--zmesh-fp-area: #94a3b8;
-		--zmesh-fp-level: #94a3b8;
-		--zmesh-fp-tint0: rgba(96, 165, 250, 0.10);
-		--zmesh-fp-tint1: rgba(52, 211, 153, 0.09);
-		--zmesh-fp-tint2: rgba(251, 191, 36, 0.09);
-		--zmesh-fp-tint3: rgba(192, 132, 252, 0.10);
+		--zmesh-fp-furn: rgba(148, 163, 184, 0.16);
+		--zmesh-fp-furn-soft: rgba(148, 163, 184, 0.11);
+		--zmesh-fp-furn-line: rgba(203, 213, 225, 0.35);
+		--zmesh-fp-label: #f8fafc;
+		--zmesh-fp-area: #cbd5e1;
+		--zmesh-fp-level: #cbd5e1;
+		--zmesh-fp-board: #0d1422;
+		--zmesh-fp-floor: #172033;
+		--zmesh-fp-wall: #334155;
+		--zmesh-fp-door-gap: #172033;
+		--zmesh-fp-furn: rgba(203, 213, 225, 0.07);
+		--zmesh-fp-furn-soft: rgba(203, 213, 225, 0.05);
+		--zmesh-fp-furn-line: rgba(203, 213, 225, 0.22);
+		--zmesh-fp-label: #f1f5f9;
+		--zmesh-fp-area: #cbd5e1;
+		--zmesh-fp-halo: rgba(15, 23, 42, 0.72);
+		--zmesh-fp-chip-bg: rgba(15, 23, 42, 0.78);
+		--zmesh-fp-chip-border: rgba(255, 255, 255, 0.16);
+		--zmesh-fp-grain: rgba(255, 255, 255, 0.03);
+		--zmesh-fp-walltop: #e2e8f0;
+		--zmesh-fp-walls1: #64748b;
+		--zmesh-fp-walls2: #475569;
+		--zmesh-fp-tint0: #4b3e2c;
+		--zmesh-fp-tint1: #453b32;
+		--zmesh-fp-tint2: #2f4539;
+		--zmesh-fp-tint3: #4c353c;
+		--zmesh-fp-tint4: #2d4057;
+		--zmesh-fp-tint5: #3b3350;
+		--zmesh-fp-tint6: #4d3e2d;
+		--zmesh-fp-tint7: #29473f;
 	}
 }
 
@@ -921,7 +981,7 @@ body.dark .zmesh-modal {
 }
 
 
-/* ---- Topology modernization & floor plans (v1.1.0-r25) ---- */
+/* ---- Topology modernization & floor plans (v1.1.0-r32) ---- */
 .zmesh-topo-toolbar {
 	display: flex;
 	flex-direction: column;
@@ -1075,15 +1135,14 @@ body.dark .zmesh-modal {
 
 .zmesh-fp-wall {
 	fill: none;
-	stroke: var(--zmesh-fp-wall);
-	stroke-width: 7;
-	stroke-linejoin: round;
+	stroke: none;
 }
 
 .zmesh-fp-outline {
 	fill: none;
 	stroke: var(--zmesh-fp-outline);
-	stroke-width: 10;
+	stroke-width: 2;
+	stroke-opacity: 0.45;
 	stroke-linejoin: round;
 }
 
@@ -1091,6 +1150,10 @@ body.dark .zmesh-modal {
 .zmesh-fp-tone1 { fill: var(--zmesh-fp-tint1); }
 .zmesh-fp-tone2 { fill: var(--zmesh-fp-tint2); }
 .zmesh-fp-tone3 { fill: var(--zmesh-fp-tint3); }
+.zmesh-fp-tone4 { fill: var(--zmesh-fp-tint4); }
+.zmesh-fp-tone5 { fill: var(--zmesh-fp-tint5); }
+.zmesh-fp-tone6 { fill: var(--zmesh-fp-tint6); }
+.zmesh-fp-tone7 { fill: var(--zmesh-fp-tint7); }
 
 .zmesh-fp-window {
 	fill: var(--zmesh-fp-window);
@@ -1109,9 +1172,9 @@ body.dark .zmesh-modal {
 .zmesh-fp-door {
 	fill: none;
 	stroke: var(--zmesh-fp-door);
-	stroke-width: 1.6;
+	stroke-width: 1.5;
 	stroke-linecap: round;
-	opacity: 0.75;
+	opacity: 0.45;
 }
 
 .zmesh-fp-furn {
@@ -1133,27 +1196,37 @@ body.dark .zmesh-modal {
 	opacity: 0.7;
 }
 
+.zmesh-fp-label-chip {
+	fill: var(--zmesh-fp-chip-bg);
+	stroke: var(--zmesh-fp-chip-border);
+	stroke-width: 1;
+}
+
 .zmesh-fp-label {
 	fill: var(--zmesh-fp-label);
-	font-weight: 700;
+	font-weight: 650;
+	letter-spacing: 0.3px;
 	pointer-events: none;
-	paint-order: stroke;
-	stroke: var(--zmesh-fp-floor);
-	stroke-width: 3px;
+	paint-order: stroke fill;
+	stroke: var(--zmesh-fp-halo);
+	stroke-width: 4px;
 	stroke-linejoin: round;
 }
 
 .zmesh-fp-area {
 	fill: var(--zmesh-fp-area);
+	font-weight: 500;
 	pointer-events: none;
-	paint-order: stroke;
-	stroke: var(--zmesh-fp-floor);
-	stroke-width: 2.5px;
+	paint-order: stroke fill;
+	stroke: var(--zmesh-fp-halo);
+	stroke-width: 3px;
 	stroke-linejoin: round;
 }
 
 .zmesh-fp-overlay-room {
-	fill-opacity: 0.52;
+	fill-opacity: 0.46;
+	stroke: var(--zmesh-fp-room-edge);
+	stroke-width: 1.6;
 }
 
 .zmesh-fp-overlay-room.is-drop-target {
@@ -1191,6 +1264,8 @@ body.dark .zmesh-modal {
 }
 
 .zmesh-fp-roomfill {
+	stroke: var(--zmesh-fp-room-edge);
+	stroke-width: 1.6;
 	transition: fill 0.16s ease;
 }
 
@@ -1410,6 +1485,13 @@ body.dark .zmesh-modal {
 	color: var(--zmesh-err);
 }
 
+.zmesh-fp-picker-foot-left {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
 .zmesh-fp-picker-foot {
 	display: flex;
 	justify-content: space-between;
@@ -1432,18 +1514,39 @@ body.dark .zmesh-modal {
 
 @media (max-width: 640px) {
 	.zmesh-topo-legend-hint { margin-left: 0; flex-basis: 100%; }
-	.zmesh-fp-wrap { padding: 10px; }
-	.zmesh-fp-wrap .zmesh-fp-svg { --zmesh-topo-w: 780px !important; max-width: none; }
-	.zmesh-fp-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px; }
+	.zmesh-fp-wrap { padding: 10px; resize: none; max-width: 100%; }
+	.zmesh-fp-wrap .zmesh-fp-svg { --zmesh-topo-w: 100% !important; width: 100%; max-width: 100%; height: auto; }
+	.zmesh-fp-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 9px; }
 	.zmesh-fp-card-sub { white-space: normal; }
 	.zmesh-fp-upload-card { min-height: 140px; }
+}
+
+#modal_overlay > .modal.zmesh-floor-settings-modal {
+	width: min(880px, 96vw);
+	max-width: 96vw;
+	margin: min(3vh, 24px) auto;
+	max-height: 92vh;
+	overflow-y: auto;
+	box-sizing: border-box;
+}
+
+.zmesh-fp-floor-modal { max-width: 100%; box-sizing: border-box; }
+.zmesh-fp-modal-foot {
+	position: sticky; bottom: 0; z-index: 5;
+	padding: 10px 0 6px;
+	background: var(--zmesh-surface, #fff);
+	border-top: 1px solid var(--zmesh-border);
 }
 
 
 /* ---- Floor plan room editor ---- */
 #modal_overlay > .modal.zmesh-fp-editor-modal {
 	width: min(1060px, 96vw);
-	max-width: 1060px;
+	max-width: 96vw;
+	max-height: 92vh;
+	overflow-y: auto;
+	margin: min(3vh, 24px) auto;
+	box-sizing: border-box;
 }
 
 .zmesh-fp-editor {
@@ -1485,6 +1588,15 @@ body.dark .zmesh-modal {
 	align-items: center;
 	justify-content: center;
 	min-height: 220px;
+	touch-action: none;
+	overscroll-behavior: contain;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.zmesh-fp-editor-stage.is-room-dragging {
+	border-color: var(--zmesh-accent);
+	box-shadow: 0 0 0 2px var(--zmesh-accent-soft);
 }
 
 .zmesh-fp-editor-stage .zmesh-fp-preview-svg {
@@ -1653,8 +1765,13 @@ body.dark .zmesh-modal {
 	gap: 8px;
 	flex-wrap: wrap;
 	margin-top: 2px;
-	padding-top: 12px;
+	padding: 10px 0 4px;
 	border-top: 1px solid var(--zmesh-border);
+	position: sticky;
+	bottom: 0;
+	z-index: 5;
+	background: var(--zmesh-surface, #fff);
+	flex-shrink: 0;
 }
 
 .zmesh-fp-editor-foot-left,
@@ -1769,3 +1886,306 @@ body.dark .zmesh-modal {
 	border-left: 4px solid #dc2626;
 }
 
+
+/* ---- Optional Wi-Fi coverage heat map (v1.1.0-r29) ---- */
+
+/* ---- Optional Wi-Fi coverage heat map (v1.1.0-r30) ---- */
+
+/* ---- Optional Wi-Fi coverage heat map (v1.1.0-r31) ---- */
+
+/* ---- Optional Wi-Fi coverage heat map (v1.1.0-r32) ---- */
+.zmesh-fp-cov-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 7px 12px;
+	border: 1px solid var(--zmesh-border);
+	border-radius: var(--zmesh-radius-sm);
+	background: var(--zmesh-surface-alt);
+}
+
+.zmesh-fp-cov-count {
+	font-size: 12.5px;
+	font-weight: 700;
+	color: var(--zmesh-accent);
+	white-space: nowrap;
+}
+
+.zmesh-fp-cov-ctrl {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.zmesh-fp-cov-toggle {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 9px;
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+}
+
+.zmesh-fp-cov-input {
+	position: absolute;
+	opacity: 0;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+}
+
+.zmesh-fp-cov-track {
+	width: 44px;
+	height: 24px;
+	border-radius: 999px;
+	background: var(--zmesh-border-strong);
+	position: relative;
+	transition: background 0.18s ease;
+	flex: 0 0 44px;
+}
+
+.zmesh-fp-cov-thumb {
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: #ffffff;
+	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
+	transition: transform 0.18s ease;
+}
+
+.zmesh-fp-cov-toggle.is-on .zmesh-fp-cov-track {
+	background: var(--zmesh-accent);
+}
+
+.zmesh-fp-cov-toggle.is-on .zmesh-fp-cov-thumb {
+	transform: translateX(20px);
+}
+
+.zmesh-fp-cov-toggle.is-empty .zmesh-fp-cov-track {
+	background: var(--zmesh-warn);
+}
+
+.zmesh-fp-cov-input:focus-visible + .zmesh-fp-cov-track {
+	outline: 2px solid var(--zmesh-accent);
+	outline-offset: 2px;
+}
+
+.zmesh-fp-cov-label {
+	font-size: 12.5px;
+	font-weight: 600;
+	color: var(--zmesh-text);
+}
+
+.zmesh-fp-cov-hint {
+	font-size: 11px;
+	color: var(--zmesh-muted);
+}
+
+.zmesh-fp-cov-hint.is-warn {
+	color: #92400e;
+	font-weight: 600;
+}
+body.dark .zmesh-fp-cov-hint.is-warn,
+:root[data-darkmode="true"] .zmesh-fp-cov-hint.is-warn { color: var(--zmesh-warn); }
+
+.zmesh-fp-coverage-heat image {
+	image-rendering: auto;
+}
+
+.zmesh-fp-svg.has-coverage .zmesh-fp-label,
+.zmesh-fp-svg.has-coverage .zmesh-fp-area {
+	paint-order: stroke;
+	stroke: var(--zmesh-fp-floor);
+	stroke-opacity: 0.75;
+	stroke-width: 2.6px;
+	stroke-linejoin: round;
+}
+
+.zmesh-fp-cov-badge-bg {
+	fill: var(--zmesh-surface);
+	fill-opacity: 0.92;
+	stroke: var(--zmesh-border);
+	stroke-width: 1;
+}
+
+.zmesh-fp-cov-badge-text {
+	fill: var(--zmesh-text);
+}
+
+.zmesh-fp-cov-legend-bg {
+	fill: var(--zmesh-surface);
+	fill-opacity: 0.92;
+	stroke: var(--zmesh-border);
+	stroke-width: 1;
+}
+
+.zmesh-fp-cov-legend-text {
+	fill: var(--zmesh-muted);
+	font-weight: 600;
+}
+
+@media (max-width: 760px) {
+	.zmesh-fp-cov-bar {
+		justify-content: flex-start;
+	}
+}
+
+/* 802.11s Signal Strength IE link overlay */
+.zmesh-fp-coverage-links line {
+	filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.28));
+}
+
+.zmesh-fp-cov-link-badge text {
+	paint-order: stroke;
+	stroke: rgba(15, 23, 42, 0.5);
+	stroke-width: 0.4px;
+}
+
+.zmesh-fp-grain-line { stroke: var(--zmesh-fp-grain); }
+.zmesh-fp-room-grain { opacity: 1; }
+.zmesh-fp-top-bars { display: flex; flex-direction: column; gap: 6px; }
+.zmesh-fp-floor-bar {
+	display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+	font-size: 12px; color: var(--zmesh-text);
+}
+.zmesh-fp-floor-lbl { font-weight: 600; color: var(--zmesh-muted); }
+.zmesh-fp-floor-select {
+	padding: 4px 10px; border-radius: 8px; font-weight: 600;
+	border: 1px solid var(--zmesh-border); background: var(--zmesh-surface); color: var(--zmesh-text);
+}
+.zmesh-fp-floor-meta { font-size: 11.5px; color: var(--zmesh-muted); }
+.zmesh-fp-floor-row { display: flex; align-items: flex-start; gap: 12px; margin: 8px 0; }
+.zmesh-fp-floor-label { flex: 0 0 118px; font-weight: 600; font-size: 13px; padding-top: 6px; color: var(--zmesh-text); }
+.zmesh-fp-floor-ctl { flex: 1; min-width: 0; }
+.zmesh-fp-floor-ctl .zmesh-input { width: 100%; }
+.zmesh-fp-atten-card {
+	background: var(--zmesh-surface-alt); border: 1px solid var(--zmesh-border);
+	border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--zmesh-text); margin-top: 10px;
+}
+.zmesh-fp-atten-list { margin: 6px 0 0 16px; padding: 0; color: var(--zmesh-muted); font-size: 12px; line-height: 1.6; }
+
+/* Isometric 3D walls, slab platform and wall shading (all vector polygons) */
+.zmesh-fp-iso-wall-top { fill: var(--zmesh-fp-walltop); stroke: rgba(100,116,139,0.35); stroke-width: 0.8; }
+.zmesh-fp-iso-wall-side { fill: var(--zmesh-fp-walls1); }
+.zmesh-fp-iso-wall-inner { fill: var(--zmesh-fp-walls2); }
+.zmesh-fp-iso-base-side { fill: #64748b; opacity: 0.45; }
+.zmesh-fp-iso-base-side2 { fill: #334155; opacity: 0.35; }
+body.dark .zmesh-fp-iso-wall-top { fill: #cbd5e1; }
+
+/* Wall material shading in isometric view */
+.zmesh-fp-iso-wall[data-mat="concrete"] .zmesh-fp-iso-wall-top { fill: #e2e8f0; }
+.zmesh-fp-iso-wall[data-mat="concrete"] .zmesh-fp-iso-wall-side { fill: #94a3b8; }
+.zmesh-fp-iso-wall[data-mat="concrete"] .zmesh-fp-iso-wall-inner { fill: #cbd5e1; }
+.zmesh-fp-iso-wall[data-mat="brick"] .zmesh-fp-iso-wall-top { fill: #f3ddd2; }
+.zmesh-fp-iso-wall[data-mat="brick"] .zmesh-fp-iso-wall-side { fill: #c58d75; }
+.zmesh-fp-iso-wall[data-mat="brick"] .zmesh-fp-iso-wall-inner { fill: #ddb39f; }
+.zmesh-fp-iso-wall[data-mat="wood"] .zmesh-fp-iso-wall-top { fill: #f7efdf; }
+.zmesh-fp-iso-wall[data-mat="wood"] .zmesh-fp-iso-wall-side { fill: #c7ab80; }
+.zmesh-fp-iso-wall[data-mat="wood"] .zmesh-fp-iso-wall-inner { fill: #e6d3b3; }
+.zmesh-fp-iso-wall[data-mat="glass"] .zmesh-fp-iso-wall-top { fill: #e0f2fe; fill-opacity: 0.85; }
+.zmesh-fp-iso-wall[data-mat="glass"] .zmesh-fp-iso-wall-side { fill: #7dd3fc; fill-opacity: 0.6; }
+.zmesh-fp-iso-wall[data-mat="glass"] .zmesh-fp-iso-wall-inner { fill: #bae6fd; fill-opacity: 0.55; }
+body.dark .zmesh-fp-iso-wall[data-mat="brick"] .zmesh-fp-iso-wall-top { fill: #7c5848; }
+body.dark .zmesh-fp-iso-wall[data-mat="brick"] .zmesh-fp-iso-wall-side { fill: #5a3e33; }
+body.dark .zmesh-fp-iso-wall[data-mat="wood"] .zmesh-fp-iso-wall-top { fill: #cbb185; }
+body.dark .zmesh-fp-iso-wall[data-mat="wood"] .zmesh-fp-iso-wall-side { fill: #7d6645; }
+
+/* Material cards (own layout, badges rather than bar charts) */
+.zmesh-fp-mat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.zmesh-fp-mat-card { background: var(--zmesh-surface); border: 1px solid var(--zmesh-border); border-radius: 10px; padding: 8px 10px; }
+.zmesh-fp-mat-name { font-weight: 600; font-size: 12px; color: var(--zmesh-text); margin-bottom: 6px; }
+.zmesh-fp-mat-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.zmesh-fp-mat-badge { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--zmesh-accent-soft); color: var(--zmesh-accent); }
+.zmesh-fp-mat-level { font-size: 10.5px; padding: 2px 7px; border-radius: 999px; }
+.zmesh-fp-mat-level.l-low { background: rgba(16,185,129,0.14); color: #059669; }
+.zmesh-fp-mat-level.l-mid { background: rgba(245,158,11,0.16); color: #b45309; }
+.zmesh-fp-mat-level.l-high { background: rgba(239,68,68,0.14); color: #dc2626; }
+body.dark .zmesh-fp-mat-level.l-low { color: #6ee7b7; }
+body.dark .zmesh-fp-mat-level.l-mid { color: #fcd34d; }
+body.dark .zmesh-fp-mat-level.l-high { color: #fca5a5; }
+
+.zmesh-fp-count-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.zmesh-fp-count-input { width: 72px; }
+.zmesh-fp-floor-rows { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
+.zmesh-fp-floor-rowitem { background: var(--zmesh-surface); border: 1px solid var(--zmesh-border); border-radius: 10px; padding: 8px 10px; }
+.zmesh-fp-floor-idx { font-weight: 700; font-size: 12px; color: var(--zmesh-accent); margin-bottom: 6px; }
+.zmesh-fp-active-lbl { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.zmesh-fp-row-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.zmesh-fp-mini-input { flex: 1 1 110px; min-width: 88px; font-size: 12px; padding: 4px 8px; box-sizing: border-box; }
+.zmesh-fp-mini-input[data-f="name"] { flex: 1.2 1 120px; }
+.zmesh-fp-mini-input[data-f="h"] { flex: 0 1 84px; min-width: 72px; }
+select.zmesh-fp-mini-input { flex: 1 1 138px; min-width: 136px; max-width: 100%; }
+.zmesh-fp-editor-view-btn.is-on { background: var(--zmesh-accent); color: #fff; }
+
+/* Multi-floor merge view */
+.zmesh-fp-merge-btn.is-on, .zmesh-fp-editor-merge-btn.is-on { background: var(--zmesh-accent); color: #fff; border-color: var(--zmesh-accent); }
+.zmesh-fp-merge-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.zmesh-fp-merge-chips:empty { display: none; }
+.zmesh-fp-merge-chip {
+	padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+	border: 1px solid var(--zmesh-border); background: var(--zmesh-surface); color: var(--zmesh-muted);
+	white-space: nowrap;
+}
+.zmesh-fp-merge-chip.is-sel { background: var(--zmesh-accent-soft); color: var(--zmesh-accent); border-color: var(--zmesh-accent); }
+.zmesh-fp-merge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 14px; margin-top: 10px; max-width: 100%; }
+@media (max-width: 760px) { .zmesh-fp-merge-grid { grid-template-columns: minmax(0, 1fr); } }
+.zmesh-fp-merge-panel { background: var(--zmesh-surface); border: 1px solid var(--zmesh-border); border-radius: 14px; padding: 10px 12px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.zmesh-fp-merge-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.zmesh-fp-merge-panel-head strong { font-size: 15px; color: var(--zmesh-text); }
+.zmesh-fp-merge-panel-btns { margin-left: auto; display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.zmesh-fp-merge-panel-svg { background: var(--zmesh-fp-board); border-radius: 10px; overflow: hidden; max-width: 100%; }
+.zmesh-fp-merge-panel-svg svg { display: block; width: 100%; height: auto; }
+.zmesh-fp-merge-src-label { fill: #1d4ed8; paint-order: stroke fill; stroke: rgba(255,255,255,0.85); stroke-width: 3px; }
+body.dark .zmesh-fp-merge-src-label { fill: #93c5fd; stroke: rgba(15,23,42,0.85); }
+.zmesh-fp-editor-merge-wrap { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; align-items: start; }
+@media (max-width: 960px) { .zmesh-fp-editor-merge-wrap { grid-template-columns: 1fr; } }
+.zmesh-fp-editor-merge-main { min-width: 0; }
+.zmesh-fp-editor-merge-main svg, .zmesh-fp-editor-merge-side .zmesh-fp-editor-mini-floor svg { display: block; width: 100%; height: auto; }
+.zmesh-fp-editor-merge-side { display: flex; flex-direction: column; gap: 8px; max-height: 520px; overflow-y: auto; }
+.zmesh-fp-editor-merge-side .zmesh-fp-editor-mini-floor { border: 1px solid var(--zmesh-border); border-radius: 10px; padding: 6px; background: var(--zmesh-surface); }
+.zmesh-fp-merge-current-tag { font-size: 12px; font-weight: 700; color: var(--zmesh-accent); margin-bottom: 6px; }
+.zmesh-fp-merge-mini-title { font-size: 12px; font-weight: 600; color: var(--zmesh-text); margin-bottom: 4px; }
+.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn, .zmesh-fp-merge-chip { cursor: pointer; user-select: none; }
+.zmesh-fp-merge-btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.zmesh-fp-merge-chip:focus-visible, .zmesh-fp-merge-btn:focus-visible, .zmesh-fp-merge-device-btn:focus-visible, .zmesh-fp-editor-merge-btn:focus-visible { outline: 2px solid var(--zmesh-accent); outline-offset: 1px; }
+.zmesh-fp-editor-mini-floor svg { width: 100%; height: auto; display: block; }
+
+@media (max-width: 960px) {
+	.zmesh-fp-editor-grid { grid-template-columns: minmax(0, 1fr); }
+	.zmesh-fp-editor-left { position: static; }
+}
+
+@media (max-width: 760px) {
+	.zmesh-fp-floor-bar .zmesh-btn, .zmesh-fp-floor-bar .zmesh-btn-sm,
+	.zmesh-fp-floor-btn, .zmesh-fp-view-btn, .zmesh-fp-floor-select,
+	.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn {
+		min-height: 40px; box-sizing: border-box;
+	}
+	.zmesh-fp-merge-chip { min-height: 40px; padding: 7px 12px; font-size: 13px; }
+	.zmesh-fp-cov-toggle { min-height: 40px; }
+	.zmesh-fp-floor-modal .zmesh-btn, .zmesh-fp-editor .zmesh-btn, .zmesh-fp-editor-foot .zmesh-btn { min-height: 36px; }
+	.zmesh-fp-floor-rows { max-height: none; overflow: visible; }
+	.zmesh-fp-merge-chips { flex-basis: 100%; display: flex; max-height: 88px; overflow-y: auto; }
+}
+
+@media (pointer: coarse) {
+	.zmesh-fp-floor-bar .zmesh-btn, .zmesh-fp-floor-select, .zmesh-fp-floor-btn,
+	.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn, .zmesh-fp-merge-chip, .zmesh-fp-cov-toggle {
+		min-height: 40px;
+	}
+}
+
+@media (max-width: 560px) {
+	.zmesh-fp-mat-grid { grid-template-columns: 1fr; }
+	.zmesh-fp-row-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.zmesh-fp-row-fields [data-f="name"] { grid-column: 1 / -1; width: 100%; }
+	.zmesh-fp-row-fields select.zmesh-fp-mini-input { width: 100%; min-width: 136px; max-width: 100%; }
+	.zmesh-fp-row-fields .zmesh-fp-del-row { justify-self: end; min-height: 36px; }
+}
