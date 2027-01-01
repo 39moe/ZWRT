@@ -20,10 +20,7 @@
 	--zmesh-cyan-soft: rgba(2, 132, 199, 0.12);
 	--zmesh-radius: 12px;
 	--zmesh-radius-sm: 8px;
-	--zmesh-fp-board: #e8eef6;
-	--zmesh-fp-floor: #ffffff;
-	--zmesh-fp-wall: #64748b;
-	--zmesh-fp-outline: #475569;
+	--zmesh-fp-outline: #94a3b8;
 	--zmesh-fp-room-edge: rgba(51, 65, 85, 0.34);
 	--zmesh-fp-window: #bae6fd;
 	--zmesh-fp-window-line: #0284c7;
@@ -35,12 +32,24 @@
 	--zmesh-fp-label: #0f172a;
 	--zmesh-fp-area: #475569;
 	--zmesh-fp-level: #475569;
-	--zmesh-fp-tint0: rgba(37, 99, 235, 0.20);
-	--zmesh-fp-tint1: rgba(22, 163, 74, 0.18);
-	--zmesh-fp-tint2: rgba(234, 88, 12, 0.18);
-	--zmesh-fp-tint3: rgba(147, 51, 234, 0.17);
-	--zmesh-fp-tint4: rgba(219, 39, 119, 0.16);
-	--zmesh-fp-tint5: rgba(6, 182, 212, 0.18);
+	--zmesh-fp-board: #dde5f0;
+	--zmesh-fp-floor: #f7f9fc;
+	--zmesh-fp-wall: #cbd5e1;
+	--zmesh-fp-door-gap: #f7f9fc;
+	--zmesh-fp-furn: rgba(71, 85, 105, 0.085);
+	--zmesh-fp-furn-soft: rgba(71, 85, 105, 0.065);
+	--zmesh-fp-furn-line: rgba(71, 85, 105, 0.22);
+	--zmesh-fp-label: #1f2937;
+	--zmesh-fp-area: #4b5563;
+	--zmesh-fp-halo: rgba(255, 255, 255, 0.72);
+	--zmesh-fp-tint0: #f5dfb8;
+	--zmesh-fp-tint1: #ead8c2;
+	--zmesh-fp-tint2: #d2e5c9;
+	--zmesh-fp-tint3: #f1d3d6;
+	--zmesh-fp-tint4: #d3e1f2;
+	--zmesh-fp-tint5: #e4daf2;
+	--zmesh-fp-tint6: #e9cfaf;
+	--zmesh-fp-tint7: #cbe7df;
 	--zmesh-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	color: var(--zmesh-text);
 }
@@ -84,12 +93,24 @@ body.dark .zmesh-modal {
 	--zmesh-fp-label: #f8fafc;
 	--zmesh-fp-area: #cbd5e1;
 	--zmesh-fp-level: #cbd5e1;
-	--zmesh-fp-tint0: rgba(96, 165, 250, 0.22);
-	--zmesh-fp-tint1: rgba(74, 222, 128, 0.20);
-	--zmesh-fp-tint2: rgba(251, 146, 60, 0.20);
-	--zmesh-fp-tint3: rgba(192, 132, 252, 0.20);
-	--zmesh-fp-tint4: rgba(251, 113, 133, 0.20);
-	--zmesh-fp-tint5: rgba(34, 211, 238, 0.19);
+	--zmesh-fp-board: #0d1422;
+	--zmesh-fp-floor: #172033;
+	--zmesh-fp-wall: #334155;
+	--zmesh-fp-door-gap: #172033;
+	--zmesh-fp-furn: rgba(203, 213, 225, 0.07);
+	--zmesh-fp-furn-soft: rgba(203, 213, 225, 0.05);
+	--zmesh-fp-furn-line: rgba(203, 213, 225, 0.22);
+	--zmesh-fp-label: #f1f5f9;
+	--zmesh-fp-area: #cbd5e1;
+	--zmesh-fp-halo: rgba(15, 23, 42, 0.72);
+	--zmesh-fp-tint0: #4b3e2c;
+	--zmesh-fp-tint1: #453b32;
+	--zmesh-fp-tint2: #2f4539;
+	--zmesh-fp-tint3: #4c353c;
+	--zmesh-fp-tint4: #2d4057;
+	--zmesh-fp-tint5: #3b3350;
+	--zmesh-fp-tint6: #4d3e2d;
+	--zmesh-fp-tint7: #29473f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -128,12 +149,24 @@ body.dark .zmesh-modal {
 		--zmesh-fp-label: #f8fafc;
 		--zmesh-fp-area: #cbd5e1;
 		--zmesh-fp-level: #cbd5e1;
-		--zmesh-fp-tint0: rgba(96, 165, 250, 0.22);
-		--zmesh-fp-tint1: rgba(52, 211, 153, 0.20);
-		--zmesh-fp-tint2: rgba(251, 191, 36, 0.20);
-		--zmesh-fp-tint3: rgba(192, 132, 252, 0.22);
-		--zmesh-fp-tint4: rgba(251, 113, 133, 0.20);
-		--zmesh-fp-tint5: rgba(34, 211, 238, 0.20);
+		--zmesh-fp-board: #0d1422;
+		--zmesh-fp-floor: #172033;
+		--zmesh-fp-wall: #334155;
+		--zmesh-fp-door-gap: #172033;
+		--zmesh-fp-furn: rgba(203, 213, 225, 0.07);
+		--zmesh-fp-furn-soft: rgba(203, 213, 225, 0.05);
+		--zmesh-fp-furn-line: rgba(203, 213, 225, 0.22);
+		--zmesh-fp-label: #f1f5f9;
+		--zmesh-fp-area: #cbd5e1;
+		--zmesh-fp-halo: rgba(15, 23, 42, 0.72);
+		--zmesh-fp-tint0: #4b3e2c;
+		--zmesh-fp-tint1: #453b32;
+		--zmesh-fp-tint2: #2f4539;
+		--zmesh-fp-tint3: #4c353c;
+		--zmesh-fp-tint4: #2d4057;
+		--zmesh-fp-tint5: #3b3350;
+		--zmesh-fp-tint6: #4d3e2d;
+		--zmesh-fp-tint7: #29473f;
 	}
 }
 
@@ -1084,15 +1117,14 @@ body.dark .zmesh-modal {
 
 .zmesh-fp-wall {
 	fill: none;
-	stroke: var(--zmesh-fp-wall);
-	stroke-width: 9;
-	stroke-linejoin: round;
+	stroke: none;
 }
 
 .zmesh-fp-outline {
 	fill: none;
 	stroke: var(--zmesh-fp-outline);
-	stroke-width: 11;
+	stroke-width: 2;
+	stroke-opacity: 0.45;
 	stroke-linejoin: round;
 }
 
@@ -1102,6 +1134,8 @@ body.dark .zmesh-modal {
 .zmesh-fp-tone3 { fill: var(--zmesh-fp-tint3); }
 .zmesh-fp-tone4 { fill: var(--zmesh-fp-tint4); }
 .zmesh-fp-tone5 { fill: var(--zmesh-fp-tint5); }
+.zmesh-fp-tone6 { fill: var(--zmesh-fp-tint6); }
+.zmesh-fp-tone7 { fill: var(--zmesh-fp-tint7); }
 
 .zmesh-fp-window {
 	fill: var(--zmesh-fp-window);
@@ -1120,9 +1154,9 @@ body.dark .zmesh-modal {
 .zmesh-fp-door {
 	fill: none;
 	stroke: var(--zmesh-fp-door);
-	stroke-width: 1.6;
+	stroke-width: 1.5;
 	stroke-linecap: round;
-	opacity: 0.75;
+	opacity: 0.45;
 }
 
 .zmesh-fp-furn {
@@ -1146,20 +1180,22 @@ body.dark .zmesh-modal {
 
 .zmesh-fp-label {
 	fill: var(--zmesh-fp-label);
-	font-weight: 700;
+	font-weight: 650;
+	letter-spacing: 0.3px;
 	pointer-events: none;
-	paint-order: stroke;
-	stroke: var(--zmesh-fp-floor);
-	stroke-width: 3px;
+	paint-order: stroke fill;
+	stroke: var(--zmesh-fp-halo);
+	stroke-width: 4px;
 	stroke-linejoin: round;
 }
 
 .zmesh-fp-area {
 	fill: var(--zmesh-fp-area);
+	font-weight: 500;
 	pointer-events: none;
-	paint-order: stroke;
-	stroke: var(--zmesh-fp-floor);
-	stroke-width: 2.5px;
+	paint-order: stroke fill;
+	stroke: var(--zmesh-fp-halo);
+	stroke-width: 3px;
 	stroke-linejoin: round;
 }
 
