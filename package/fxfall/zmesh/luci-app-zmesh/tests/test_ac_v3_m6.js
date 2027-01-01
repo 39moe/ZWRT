@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // M6 Counter-Proof Suite: Enterprise AC views (networks.js, groups.js, nodes.js,
 // security.js, overview.js) + strict LuCI 25.12 modal/button/DOM compliance scan
-// across ALL 10 JS files in luci-app-zmesh.
+// across ALL 12 production JS files in luci-app-zmesh.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -11,6 +11,8 @@ const resDir = path.join(pkgDir, 'htdocs', 'luci-static', 'resources');
 const jsFiles = [
 	path.join(resDir, 'zmesh', 'api.js'),
 	path.join(resDir, 'zmesh', 'floorplan.js'),
+	path.join(resDir, 'zmesh', 'signal_ie.js'),
+	path.join(resDir, 'zmesh', 'coverage.js'),
 	path.join(resDir, 'view', 'zmesh', 'overview.js'),
 	path.join(resDir, 'view', 'zmesh', 'quick.js'),
 	path.join(resDir, 'view', 'zmesh', 'networks.js'),
@@ -27,19 +29,76 @@ function assertOk(cond, msg) {
 	if (!cond) fails++;
 }
 
-// 1. Strict LuCI 25.12 compliance scan across all 10 JS files in luci-app-zmesh
+/* Strip JS comments without eating '//' inside string/template literals. */
+function stripJsComments(src) {
+	let out = '', i = 0;
+	while (i < src.length) {
+		const ch = src[i], nx = src[i + 1];
+		if (ch === "'" || ch === '"' || ch === '`') {
+			const q = ch;
+			out += ch; i++;
+			while (i < src.length) {
+				const c = src[i];
+				out += c; i++;
+				if (c === '\\') { if (i < src.length) { out += src[i]; i++; } continue; }
+				if (c === q) break;
+			}
+			continue;
+		}
+		if (ch === '/' && nx === '/') {
+			while (i < src.length && src[i] !== '\n') i++;
+			continue;
+		}
+		if (ch === '/' && nx === '*') {
+			i += 2;
+			while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) i++;
+			i = Math.min(src.length, i + 2);
+			out += ' ';
+			continue;
+		}
+		out += ch; i++;
+	}
+	return out;
+}
+
+/* .childNodes is considered wrapped when read inside Array.from(...) or
+ * Array.prototype.<forEach|slice|map>.call(...) on the same statement.
+ * Bare `.childNodes` loops/indexing or for-of over raw NodeList stay flagged. */
+function countUnwrappedChildNodes(noComments) {
+	let count = 0;
+	const re = /\.childNodes\b/g;
+	let m;
+	while ((m = re.exec(noComments))) {
+		const prefix = noComments.slice(Math.max(0, m.index - 140), m.index);
+		const wrapped = /(?:Array\.from|Array\.prototype\.(?:forEach|slice|map)\.call)\([^;{}\n]*$/.test(prefix);
+		if (!wrapped) count++;
+	}
+	return count;
+}
+
+// Counter-proof self-tests of the lint rules themselves (strictness retained).
+assertOk(countUnwrappedChildNodes('Array.from(labelLayer.childNodes || []).forEach(fn);') === 0,
+	'childNodes lint accepts Array.from wrapper');
+assertOk(countUnwrappedChildNodes('Array.prototype.forEach.call(labelLayer.childNodes || labelLayer.children || [], function(lg) {});') === 0,
+	'childNodes lint accepts Array.prototype.forEach.call NodeList wrapper');
+assertOk(countUnwrappedChildNodes('for (const n of el.childNodes) fn(n);') === 1,
+	'childNodes lint still rejects raw for-of over childNodes');
+assertOk(countUnwrappedChildNodes('var first = el.childNodes[0];') === 1,
+	'childNodes lint still rejects raw childNodes indexing');
+assertOk(stripJsComments("const u = 'http://example/x'; // comment\n/* block */ const v = 1;").indexOf('http://example/x') >= 0 &&
+	stripJsComments("// only comment\n").trim() === '', 'comment stripper preserves http:// strings and removes comments');
+
+// 1. Strict LuCI 25.12 compliance scan across all 12 JS files in luci-app-zmesh
 for (const f of jsFiles) {
 	const name = path.basename(f);
 	const raw = fs.readFileSync(f, 'utf8');
-	const noComments = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+	const noComments = stripJsComments(raw);
 
 	assertOk(!/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(noComments), `${name}: 0 confirm/alert/prompt`);
 	assertOk(!/\bnew\s+XHR\b|\bXHR\.poll\b/.test(noComments), `${name}: 0 legacy XHR`);
 	assertOk(!/_\(\s*['"`]['"`]\s*\)/.test(noComments), `${name}: 0 empty _('')`);
 	assertOk(!/['"]cbi-modal\s+[^'"]+['"]/.test(noComments), `${name}: 0 whitespace-joined cbi-modal token`);
-	const rawChildNodes = (noComments.match(/\.childNodes\b/g) || []).length;
-	const wrappedChildNodes = (noComments.match(/Array\.from\([^)]*\.childNodes\)/g) || []).length;
-	assertOk(rawChildNodes === wrappedChildNodes, `${name}: 0 raw .childNodes without Array.from`);
+	assertOk(countUnwrappedChildNodes(noComments) === 0, `${name}: 0 unwrapped .childNodes without Array.from/forEach.call`);
 }
 
 // 2. Render & counter-proof nodes.js uplink anti-lockout port VLAN matrix + offline pre-provision
