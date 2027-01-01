@@ -772,7 +772,7 @@ function prepare(plan, nodes, placements, gradId) {
 			'x': 0, 'y': 0, 'width': W, 'height': H,
 			'preserveAspectRatio': 'none',
 			'href': dataUrl,
-			'opacity': 0.88
+			'opacity': 0.58
 		})
 	]);
 	var badges = svgNode('g', {
