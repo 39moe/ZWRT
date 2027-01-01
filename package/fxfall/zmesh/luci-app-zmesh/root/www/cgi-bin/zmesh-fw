@@ -4,13 +4,15 @@
 # Token record: /tmp/zmesh_fw_serve_<32hex>.json written by luci.zmesh node_upgrade.
 
 QS="${QUERY_STRING:-}"
-tok=""
-case "&${QS}&" in
-	*"&token="*)
-		tok="${QS#*token=}"
-		tok="${tok%%&*}"
-		;;
-esac
+tok="${HTTP_X_ZMESH_TOKEN:-}"
+if [ -z "$tok" ]; then
+	case "&${QS}&" in
+		*"&token="*)
+			tok="${QS#*token=}"
+			tok="${tok%%&*}"
+			;;
+	esac
+fi
 case "$tok" in
 	""|*[!0-9a-f]*) tok="" ;;
 esac
@@ -19,7 +21,7 @@ if [ "${#tok}" -ne 32 ]; then
 fi
 
 forbid() {
-	printf 'Status: 403 Forbidden\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nForbidden\n'
+	printf 'Status: 403 Forbidden\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\nForbidden\n'
 	exit 0
 }
 
@@ -42,7 +44,7 @@ if [ -n "$ip" ] && [ "$ip" != "$REMOTE_ADDR" ]; then
 	forbid
 fi
 
-printf 'Content-Type: application/octet-stream\r\nContent-Length: %s\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n' "$size"
+printf 'Content-Type: application/octet-stream\r\nContent-Length: %s\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n' "$size"
 if cat "$src"; then
 	rm -f "$rec"
 	[ "$src" = "/tmp/zmesh_fw_upload.bin" ] && rm -f "$src"
