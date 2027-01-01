@@ -9,11 +9,46 @@
 
 var SVG_NS = 'http://www.w3.org/2000/svg';
 var XLINK_NS = 'http://www.w3.org/1999/xlink';
-var CSS_ID = 'zmesh-css-v16';
+var CSS_ID = 'zmesh-css-v28';
+/* SVG drop-shadow filters are expensive per paint on embedded CPUs; only
+ * enable them for small topologies where the visual gain outweighs paint cost. */
+var SHADOW_NODE_LIMIT = 8;
 var fpMod = (typeof floorplan !== 'undefined' && floorplan) ? floorplan : {
 	getLayoutMode: function() { return 'topology'; },
 	setLayoutMode: function() {}
 };
+/* Coverage overlay is an optional async enhancement: a missing or broken
+ * zmesh.coverage / zmesh.signal_ie module must never break the main page. */
+var coverage = null;
+var coveragePromise = null;
+function loadCoverage() {
+	if (coverage)
+		return Promise.resolve(coverage);
+	if (coveragePromise)
+		return coveragePromise;
+	if (typeof L === 'undefined' || !L || typeof L.require !== 'function')
+		return Promise.resolve(null);
+	coveragePromise = L.require('zmesh.coverage').then(function(mod) {
+		coverage = mod || null;
+		return coverage;
+	}).catch(function() {
+		coveragePromise = null;
+		return null;
+	});
+	return coveragePromise;
+}
+function refreshCoverage(svg, plan, list, placements) {
+	if (!svg || svg.isConnected === false || (!coverage && !(fpMod.coverageEnabled && fpMod.coverageEnabled())))
+		return Promise.resolve(false);
+	/* LuCI copies baseclass members when defining the class. Use the module
+	 * returned by the loader, not an accessor evaluated before it loaded. */
+	return loadCoverage().then(function(mod) {
+		if (!mod || typeof mod.refreshSvg !== 'function' || svg.isConnected === false)
+			return false;
+		mod.refreshSvg(svg, plan, list, placements);
+		return !!svg._zmeshCoverage;
+	});
+}
 var ouiPromise = null;
 var i18nPromise = null;
 
@@ -42,13 +77,15 @@ function meshIconUrl(file) {
 function ensureI18n() {
 	if (typeof window === 'undefined' || typeof document === 'undefined')
 		return Promise.resolve();
-	var lang = (L && L.env && L.env.lang) ? String(L.env.lang) : 'en';
+	var lang = (typeof L !== 'undefined' && L && L.env && L.env.lang) ? String(L.env.lang) : 'en';
+	if (!/^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?$/.test(lang))
+		lang = 'en';
 	if (!lang || lang === 'en' || _('Mesh Network Overview') !== 'Mesh Network Overview')
 		return Promise.resolve();
 	if (!i18nPromise) {
 		i18nPromise = new Promise(function(resolve) {
 			var script = document.createElement('script');
-			script.src = L.url('admin/translations', lang) + '?zmesh=9&_=' + Date.now();
+			script.src = L.url('admin/translations', lang) + '?zmesh=10&v=1.1.0-r38';
 			script.onload = function() {
 				try {
 					var links = document.querySelectorAll('.tabs a, #tabmenu a, .nav a');
@@ -99,7 +136,57 @@ function ensureOUI() {
 	return ouiPromise;
 }
 
+var SAFE_SVG_HREF_FALLBACK = /^(?:\/(?:[^/\\"'<>\s\x00-\x1f][^\\"'<>\s\x00-\x1f]*)?|data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+)$/i;
+
+function safeSvgHref(v) {
+	if (fpMod && typeof fpMod.safeSvgHref === 'function')
+		return fpMod.safeSvgHref(v);
+	var s = String(v == null ? '' : v);
+	return SAFE_SVG_HREF_FALLBACK.test(s) ? s : '';
+}
+
+/* Strip control, bidi-override and zero-width characters from UI-carried text.
+ * Combined with array-wrapped E() children this keeps device/user labels as
+ * plain text even when the backend or localStorage has been tampered with. */
+function cleanUiText(v, maxLen) {
+	var s = String(v == null ? '' : v)
+		.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+		.trim();
+	return maxLen > 0 ? s.slice(0, maxLen) : s;
+}
+
+function safeMac(v) {
+	var s = cleanUiText(v, 17).toLowerCase();
+	return /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(s) ? s : '';
+}
+
+/* Keep daemon stderr, filesystem paths and stack traces out of the UI.
+ * Localised backend error messages pass through unchanged; details are logged
+ * to the browser console for debugging. */
+function safeErrorText(err, fallback) {
+	var msg = (err && err.message) ? String(err.message) : (typeof err === 'string' ? String(err) : '');
+	var generic = fallback || _('Operation failed. Please try again.');
+	if (!msg)
+		return generic;
+	if (msg.length > 320 || /(\/(?:etc|tmp|usr|var|root|www|proc|sys|run|lib|sbin|bin)\/|No such file|Permission denied|\bHTTP\s+\d{3}\b|\bat\s+\S+\s*\(|\buci:\b|\bssh:)/i.test(msg)) {
+		try { console.warn('[zmesh] suppressed error detail:', err); } catch (e) {}
+		return generic;
+	}
+	return cleanUiText(msg, 320);
+}
+
+/* Built-in geometric fallback icons are module constants, not user input;
+ * browsers never run scripts inside <image> SVG data URLs anyway. Keep them
+ * usable while still filtering arbitrary external data URLs via safeSvgHref. */
+function isBuiltinFallbackIcon(v) {
+	return !!v && (v === FALLBACK_ROUTER_SVG || v === FALLBACK_CLIENT_SVG || v === FALLBACK_GROUP_SVG);
+}
+
 function setSvgImageHref(imgEl, src, fallbackSrc) {
+	if (!isBuiltinFallbackIcon(src))
+		src = safeSvgHref(src);
+	if (fallbackSrc)
+		fallbackSrc = isBuiltinFallbackIcon(fallbackSrc) ? fallbackSrc : safeSvgHref(fallbackSrc);
 	if (!imgEl || !src)
 		return;
 	if (fallbackSrc) {
@@ -432,15 +519,28 @@ function ensureCss() {
 	var link = document.createElement('link');
 	link.id = CSS_ID;
 	link.rel = 'stylesheet';
-	link.href = L.resource('zmesh/zmesh.css') + '?v=3.1.0-r2';
+	link.href = L.resource('zmesh/zmesh.css') + '?v=1.1.0-r38';
 	document.head.appendChild(link);
 }
 
+var SAFE_SVG_HREF_FALLBACK = /^(?:\/(?:[^/\\"'<>\s\x00-\x1f][^\\"'<>\s\x00-\x1f]*)?|data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+)$/i;
+
 function svgEl(tag, attrs, children) {
-	var el = document.createElementNS(SVG_NS, tag);
+	if (fpMod && typeof fpMod.safeSvgNode === 'function' && fpMod.safeSvgNode === fpMod.safeSvgNode)
+		return fpMod.safeSvgNode(tag, attrs, children, document);
+	if (!/^[a-zA-Z][a-zA-Z0-9:_-]*$/.test(String(tag || '')))
+		return null;
+	var el = document.createElementNS(SVG_NS, String(tag));
 	Object.keys(attrs || {}).forEach(function(k) {
-		if (attrs[k] !== null && attrs[k] !== undefined)
-			el.setAttribute(k, String(attrs[k]));
+		if (attrs[k] === null || attrs[k] === undefined || !/^[a-zA-Z][a-zA-Z0-9:_-]*$/.test(k) || /^on/i.test(k))
+			return;
+		var s = String(attrs[k]);
+		if (k === 'href' || k === 'xlink:href') {
+			var okHref = (fpMod && typeof fpMod.safeSvgHref === 'function') ? !!fpMod.safeSvgHref(s) : SAFE_SVG_HREF_FALLBACK.test(s);
+			if (!okHref)
+				return;
+		}
+		el.setAttribute(k, s);
 	});
 	(children || []).forEach(function(c) {
 		if (typeof c === 'string')
@@ -746,6 +846,8 @@ function topoStorageGet(key) {
 }
 
 function topoStorageSet(key, val) {
+	if (typeof val !== 'string' || /(?:password|passwd|secret|token|private[_-]?key)/i.test(key))
+		return;
 	if (typeof fpMod.storeSet === 'function')
 		fpMod.storeSet(key, val);
 }
@@ -797,6 +899,20 @@ function clampNum(v, lo, hi) {
 	if (hi < lo)
 		return lo;
 	return Math.min(hi, Math.max(lo, v));
+}
+
+function scheduleFrame(cb) {
+	if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function')
+		return window.requestAnimationFrame(cb);
+	return window.setTimeout(cb, 16);
+}
+function cancelFrame(id) {
+	if (id == null || typeof window === 'undefined')
+		return;
+	if (typeof window.cancelAnimationFrame === 'function')
+		window.cancelAnimationFrame(id);
+	else if (typeof window.clearTimeout === 'function')
+		window.clearTimeout(id);
 }
 
 /* Free-form floor plan topology: devices are placed at normalised positions
@@ -995,21 +1111,51 @@ function loadFpGroupsAll() {
 	}
 }
 
+/* Strip control, bidi-override and zero-width characters from UI-carried text.
+ * Combined with array-wrapped E() children this keeps device/user labels as
+ * plain text even when the backend or localStorage has been tampered with. */
+function cleanUiText(v, maxLen) {
+	var s = String(v == null ? '' : v)
+		.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+		.trim();
+	return maxLen > 0 ? s.slice(0, maxLen) : s;
+}
+
+function safeMac(v) {
+	var s = cleanUiText(v, 17).toLowerCase();
+	return /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(s) ? s : '';
+}
+
+/* Keep daemon stderr, filesystem paths and stack traces out of the UI.
+ * Localised backend error messages pass through unchanged; details are logged
+ * to the browser console for debugging. */
+function safeErrorText(err, fallback) {
+	var msg = (err && err.message) ? String(err.message) : (typeof err === 'string' ? String(err) : '');
+	var generic = fallback || _('Operation failed. Please try again.');
+	if (!msg)
+		return generic;
+	if (msg.length > 320 || /(\/(?:etc|tmp|usr|var|root|www|proc|sys|run|lib|sbin|bin)\/|No such file|Permission denied|\bHTTP\s+\d{3}\b|\bat\s+\S+\s*\(|\buci:\b|\bssh:)/i.test(msg)) {
+		try { console.warn('[zmesh] suppressed error detail:', err); } catch (e) {}
+		return generic;
+	}
+	return cleanUiText(msg, 320);
+}
+
 function sanitizeFpGroups(list) {
 	if (!Array.isArray(list))
 		return [];
 	var out = [];
-	var seenId = {};
-	var seenMem = {};
+	var seenId = Object.create(null);
+	var seenMem = Object.create(null);
 	list.forEach(function(g) {
 		if (!g || typeof g !== 'object')
 			return;
-		var id = String(g.id || '').trim();
-		if (!id || seenId[id])
+		var id = cleanUiText(g.id, 48);
+		if (!/^[A-Za-z0-9_.:-]+$/.test(id) || seenId[id])
 			return;
 		var mems = [];
 		(Array.isArray(g.members) ? g.members : []).forEach(function(m) {
-			var cid = String(m || '').trim().toLowerCase();
+			var cid = cleanUiText(m, 64).toLowerCase();
 			if (cid && !seenMem[cid] && mems.indexOf(cid) === -1)
 				mems.push(cid);
 		});
@@ -1017,7 +1163,7 @@ function sanitizeFpGroups(list) {
 			return;
 		seenId[id] = true;
 		mems.forEach(function(c) { seenMem[c] = true; });
-		out.push({ id: id, name: String(g.name || '').trim(), members: mems });
+		out.push({ id: id, name: cleanUiText(g.name, 40), members: mems });
 	});
 	return out;
 }
@@ -1093,6 +1239,8 @@ function fpSnapshotOtherPositions(planId, snap, opts) {
 			return;
 		if (!pos[it.key]) {
 			pos[it.key] = fpNormPos(it.cx, it.cy, snap.W, snap.H);
+			if (it.kind === 'client')
+				pos[it.key].auto = true;
 			changed = true;
 		}
 	});
@@ -1119,15 +1267,16 @@ function upsertFpGroup(planId, group, container) {
 	var rawM = Array.isArray(group && group.members) ? group.members : [];
 	var mems = [];
 	rawM.forEach(function(m) {
-		var cid = String(m || '').trim().toLowerCase();
+		var cid = cleanUiText(m, 64).toLowerCase();
 		if (cid && mems.indexOf(cid) === -1)
 			mems.push(cid);
 	});
 	if (mems.length < 2)
 		return null;
-	var id = String((group && group.id) || '').trim() ||
+	var rawId = cleanUiText(group && group.id, 48);
+	var id = /^[A-Za-z0-9_.:-]+$/.test(rawId) ? rawId :
 		('g_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6));
-	var name = String((group && group.name) || '').trim() || fpNextDefaultGroupName(pid);
+	var name = cleanUiText(group && group.name, 40) || fpNextDefaultGroupName(pid);
 	var memSet = {};
 	mems.forEach(function(c) { memSet[c] = true; });
 	var next = [];
@@ -1368,6 +1517,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 	var list = Array.isArray(nodes) ? nodes : [];
 	var style = (opts.style === 'modern' || opts.style === 'classic') ? opts.style : getTopoStyle();
 	var modern = (style !== 'classic');
+	var shadowsEnabled = false;
 	var plan = opts.plan || floorplan.getActivePlan();
 	var W = plan.width || 1000, H = plan.height || 680;
 	var positions = floorplan.getDevicePositions(plan.id);
@@ -1391,23 +1541,17 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 		'style': '--zmesh-topo-w:100%;aspect-ratio:' + W + '/' + H + ';'
 	});
 
-	if (modern) {
-		var defs = svgEl('defs', {});
-		var filter = svgEl('filter', {
-			'id': 'zmeshFpShadow',
-			'x': '-25%', 'y': '-25%', 'width': '150%', 'height': '170%',
-			'color-interpolation-filters': 'sRGB'
-		});
-		filter.appendChild(svgEl('feDropShadow', {
-			'dx': '0', 'dy': '5', 'stdDeviation': '7',
-			'flood-color': '#0f172a', 'flood-opacity': '0.16'
-		}));
-		defs.appendChild(filter);
-		svg.appendChild(defs);
-	}
 
-	svg.appendChild(floorplan.buildBackgroundGroup(plan));
-	svg.appendChild(floorplan.buildRoomOverlayGroup(plan));
+	var isoMode = !!(floorplan.getView3D && floorplan.getView3D());
+	var isoM = isoMode ? floorplan.isoMatrix(plan) : null;
+	svg._zmeshIsoMatrix = isoM;
+	var edgeHost = svg;
+	svg.appendChild(floorplan.buildBackgroundGroup(plan, { iso: isoMode }));
+	if (isoMode) {
+		edgeHost = svgEl('g', { 'class': 'zmesh-fp-iso-edges', 'transform': floorplan.isoMatrixStr(isoM) });
+		svg.appendChild(edgeHost);
+	}
+	svg.appendChild(floorplan.buildRoomOverlayGroup(plan, { iso: isoMode }));
 
 	if (!list.length)
 		return svg;
@@ -1555,6 +1699,24 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			edges.push({ parent: item, child: moreItem });
 		}
 	});
+
+	/* Shadow filters depend on the rendered card count (routers + visible client
+	 * cards), not just the number of APs. */
+	shadowsEnabled = modern && allItems.length <= SHADOW_NODE_LIMIT;
+	if (shadowsEnabled) {
+		var defs = svgEl('defs', {});
+		var filter = svgEl('filter', {
+			'id': 'zmeshFpShadow',
+			'x': '-25%', 'y': '-25%', 'width': '150%', 'height': '170%',
+			'color-interpolation-filters': 'sRGB'
+		});
+		filter.appendChild(svgEl('feDropShadow', {
+			'dx': '0', 'dy': '5', 'stdDeviation': '7',
+			'flood-color': '#0f172a', 'flood-opacity': '0.16'
+		}));
+		defs.appendChild(filter);
+		svg.appendChild(defs);
+	}
 
 	function clampCenter(cx, cy, item) {
 		var hw = item.w / 2 + MARGIN, hh = item.h / 2 + MARGIN;
@@ -1742,7 +1904,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					'stroke-opacity': rOnline ? 0.13 : 0.08,
 					'stroke-linecap': 'round'
 				});
-				svg.appendChild(glowEl);
+				edgeHost.appendChild(glowEl);
 			}
 			var pathEl = svgEl('path', {
 				'class': 'zmesh-tedge-main',
@@ -1752,7 +1914,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 				'stroke-linecap': modern ? 'round' : null,
 				'stroke-dasharray': st.dash
 			});
-			svg.appendChild(pathEl);
+			edgeHost.appendChild(pathEl);
 			if (modern && rOnline) {
 				flowEl = svgEl('path', {
 					'class': 'zmesh-tedge-flow',
@@ -1761,7 +1923,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					'stroke-width': 1.8,
 					'stroke-linecap': 'round'
 				});
-				svg.appendChild(flowEl);
+				edgeHost.appendChild(flowEl);
 			}
 			var pillW = Math.min(modern ? 168 : 180, Math.max(72, approxTextPx(linkMeta, modern ? 10.2 : 10.8) + (modern ? 20 : 18)));
 			var pillRect = svgEl('rect', {
@@ -1773,7 +1935,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 				'stroke': st.color,
 				'stroke-opacity': rOnline ? (modern ? '0.35' : '0.45') : '0.3',
 				'stroke-width': 1.2,
-				'filter': modern ? 'url(#zmeshFpShadow)' : null
+				'filter': shadowsEnabled ? 'url(#zmeshFpShadow)' : null
 			});
 			var pillText = svgEl('text', {
 				'x': 0, 'y': 0,
@@ -1783,8 +1945,8 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 				'font-weight': modern ? 700 : 600,
 				'pointer-events': 'none'
 			}, [ linkMeta ]);
-			svg.appendChild(pillRect);
-			svg.appendChild(pillText);
+			edgeHost.appendChild(pillRect);
+			edgeHost.appendChild(pillText);
 			var er = {
 				parent: p, child: c, pathEl: pathEl, glowEl: glowEl, flowEl: flowEl,
 				pillRect: pillRect, pillText: pillText, pillW: Math.round(pillW),
@@ -1828,7 +1990,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					'stroke-opacity': 0.09,
 					'stroke-linecap': 'round'
 				});
-				svg.appendChild(cliGlow);
+				edgeHost.appendChild(cliGlow);
 			}
 			var cliPath = svgEl('path', {
 				'class': 'zmesh-tedge-cli',
@@ -1839,7 +2001,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 				'stroke-linecap': modern ? 'round' : null,
 				'stroke-dasharray': (isWiredCli || isLanCli) ? null : (modern ? '5,4' : '4,3')
 			}, [ svgEl('title', {}, [ cliTitle ]) ]);
-			svg.appendChild(cliPath);
+			edgeHost.appendChild(cliPath);
 			var ec = { parent: p, child: c, pathEl: cliPath, glowEl: cliGlow, bend: bend };
 			ec.layout = function() {
 				var res = floorplanFreePath(ec.parent.cx, ec.parent.cy, ec.child.cx, ec.child.cy, ec.bend);
@@ -1851,6 +2013,24 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 		}
 	});
 	edgeViews.forEach(function(e) { e.layout(); });
+
+	/* ---- Optional Wi-Fi coverage heat map ------------------------------ */
+	function coveragePlacements() {
+		var map = {};
+		routerItems.forEach(function(router) {
+			map[router.key] = { x: router.cx, y: router.cy };
+			/* Display order and group snapshots don't locate a station.
+			 * Use saved positions even for clients below the fold. */
+			displayUnitsByRouter[router.key].forEach(function(it) {
+				var pos = positions[it.key];
+				if (it.kind !== 'client' || !it.client.mac || !pos || pos.auto)
+					return;
+				map['c:' + router.key + ':' + fpClientId(it.client)] = clampCenter(pos.x * W, pos.y * H, it);
+			});
+		});
+		return map;
+	}
+	svg._zmeshCoveragePlacements = coveragePlacements;
 
 	/* ---- Room highlight helpers ---------------------------------------- */
 	var roomEls = Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-roomfill, .zmesh-fp-roomhit'));
@@ -1868,6 +2048,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 	 * the upper node layer, so grabbing a room never moves a device and vice
 	 * versa.  A short long-press opens the room actions menu. */
 	var LONG_PRESS_MS = 420;
+	var LONG_PRESS_TOUCH_MS = 560;
 	function r1(v) { return Math.round(v * 10) / 10; }
 	function attachRoomInteractions(hit) {
 		var rid = hit.getAttribute('data-room-id');
@@ -1875,7 +2056,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			return;
 		var startClientX = 0, startClientY = 0, startPt = null, startRect = null;
 		var moved = false, active = false, timer = null, ghost = null;
-		var pointerId = null;
+		var pointerId = null, touchId = null, moveThreshold = 4, touchMode = false;
 		hit.style.cursor = 'grab';
 		hit.style.touchAction = 'none';
 		function cancelTimer() {
@@ -1898,22 +2079,30 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 		function cleanup() {
 			active = false;
 			cancelTimer();
-			window.removeEventListener('pointerdown', onExtraTouch, { capture: true });
-			window.removeEventListener('pointermove', onMove);
-			window.removeEventListener('pointerup', onUp);
-			window.removeEventListener('pointercancel', onUp);
+			if (pointerId != null) {
+				try { hit.releasePointerCapture(pointerId); } catch (e) {}
+				pointerId = null;
+			}
+			window.removeEventListener('pointermove', onPointerMove);
+			window.removeEventListener('pointerup', onPointerUp);
+			window.removeEventListener('pointercancel', onPointerUp);
+			window.removeEventListener('touchstart', onExtraTouch, true);
+			window.removeEventListener('touchmove', onTouchMove);
+			window.removeEventListener('touchend', onTouchEnd);
+			window.removeEventListener('touchcancel', onTouchEnd);
+			window.removeEventListener('blur', onWindowBlur);
+			hit.removeEventListener('lostpointercapture', onLostCapture);
 			hit.classList.remove('is-dragging', 'is-longpress');
 			svg.classList.remove('is-room-dragging');
 			removeGhost();
 		}
-		function onDown(ev) {
-			if (active || activeTopoDrag || ev.isPrimary === false || (ev.button !== undefined && ev.button !== 0))
-				return;
+		function begin(clientX, clientY, isTouch) {
 			active = true;
-			pointerId = ev.pointerId;
-			startClientX = ev.clientX;
-			startClientY = ev.clientY;
-			startPt = toSvg(ev.clientX, ev.clientY);
+			touchMode = !!isTouch;
+			moveThreshold = isTouch ? 8 : 4;
+			startClientX = clientX;
+			startClientY = clientY;
+			startPt = toSvg(clientX, clientY);
 			startRect = {
 				x: Number(hit.getAttribute('x')),
 				y: Number(hit.getAttribute('y')),
@@ -1929,26 +2118,14 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 						cleanup();
 						opts.onRoomAction(rid, startPt.x / W, startPt.y / H);
 					}
-				}, LONG_PRESS_MS);
+				}, isTouch ? LONG_PRESS_TOUCH_MS : LONG_PRESS_MS);
 			}
-			if (ev.pointerType === 'touch')
-				window.addEventListener('pointerdown', onExtraTouch, { capture: true });
-			window.addEventListener('pointermove', onMove, { passive: false });
-			window.addEventListener('pointerup', onUp);
-			window.addEventListener('pointercancel', onUp);
-			if (ev.cancelable)
-				ev.preventDefault();
 		}
-		/* A second finger anywhere ends the single-touch room gesture. */
-		function onExtraTouch(ev) {
-			if (ev.pointerType === 'touch' && ev.pointerId !== pointerId)
-				finish(false);
-		}
-		function onMove(ev2) {
-			if (!active || ev2.pointerId !== pointerId)
+		function move(clientX, clientY) {
+			if (!active)
 				return;
-			var dClient = Math.abs(ev2.clientX - startClientX) + Math.abs(ev2.clientY - startClientY);
-			if (!moved && dClient < 4)
+			var dClient = Math.abs(clientX - startClientX) + Math.abs(clientY - startClientY);
+			if (!moved && dClient < moveThreshold)
 				return;
 			if (!moved) {
 				moved = true;
@@ -1961,21 +2138,15 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					x: startRect.x, y: startRect.y,
 					width: startRect.w, height: startRect.h, rx: 8
 				});
-				svg.appendChild(ghost);
+				((typeof svg.querySelector === 'function' ? svg.querySelector('.zmesh-fp-iso-plane') : (svg.querySelectorAll('.zmesh-fp-iso-plane')[0] || null)) || svg).appendChild(ghost);
 			}
-			var cur = toSvg(ev2.clientX, ev2.clientY);
+			var cur = toSvg(clientX, clientY);
 			var nx = r1(startRect.x + (cur.x - startPt.x));
 			var ny = r1(startRect.y + (cur.y - startPt.y));
 			hit.setAttribute('x', String(nx));
 			hit.setAttribute('y', String(ny));
 			ghost.setAttribute('x', String(nx));
 			ghost.setAttribute('y', String(ny));
-			if (ev2.cancelable)
-				ev2.preventDefault();
-		}
-		function onUp(ev) {
-			if (ev.pointerId === pointerId)
-				finish(ev.type === 'pointerup');
 		}
 		function finish(commit) {
 			if (!active)
@@ -1990,7 +2161,87 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			if (commit && moved && typeof opts.onRoomMoved === 'function' && (Math.abs(dx) > 1 || Math.abs(dy) > 1))
 				opts.onRoomMoved(rid, dx, dy);
 		}
+		function onPointerMove(ev) {
+			if (!active || touchMode || (pointerId != null && ev.pointerId != null && ev.pointerId !== pointerId))
+				return;
+			move(ev.clientX, ev.clientY);
+			if (ev.cancelable)
+				ev.preventDefault();
+		}
+		function onPointerUp(ev) {
+			if (!active || touchMode || (ev.pointerId != null && pointerId != null && ev.pointerId !== pointerId))
+				return;
+			finish(ev.type === 'pointerup');
+		}
+		function onLostCapture(ev) {
+			if (!active || touchMode || (ev && ev.pointerId != null && pointerId != null && ev.pointerId !== pointerId))
+				return;
+			finish(false);
+		}
+		function onWindowBlur() {
+			if (active)
+				finish(false);
+		}
+		function onDown(ev) {
+			/* Chromium ignores touch-action on SVG child shapes, so touch drags
+			 * are handled by non-passive touch listeners to stop scroll takeover. */
+			if (ev.pointerType === 'touch')
+				return;
+			if (active || activeTopoDrag || (ev.button !== undefined && ev.button !== 0))
+				return;
+			pointerId = ev.pointerId != null ? ev.pointerId : null;
+			begin(ev.clientX, ev.clientY, false);
+			if (pointerId != null) {
+				try { hit.setPointerCapture(pointerId); } catch (e) {}
+			}
+			window.addEventListener('pointermove', onPointerMove, { passive: false });
+			window.addEventListener('pointerup', onPointerUp);
+			window.addEventListener('pointercancel', onPointerUp);
+			window.addEventListener('blur', onWindowBlur);
+			hit.addEventListener('lostpointercapture', onLostCapture);
+			if (ev.cancelable)
+				ev.preventDefault();
+		}
+		/* A second finger anywhere cancels this single-touch gesture. A
+		 * touchcancel or a different contact must never save the preview. */
+		function onExtraTouch(ev) {
+			if (ev.touches.length > 1)
+				finish(false);
+		}
+		function onTouchStart(ev) {
+			if (active || activeTopoDrag || !ev.touches || ev.touches.length !== 1)
+				return;
+			var t = ev.touches[0];
+			touchId = t.identifier;
+			begin(t.clientX, t.clientY, true);
+			window.addEventListener('touchstart', onExtraTouch, true);
+			window.addEventListener('touchmove', onTouchMove, { passive: false });
+			window.addEventListener('touchend', onTouchEnd);
+			window.addEventListener('touchcancel', onTouchEnd);
+			window.addEventListener('blur', onWindowBlur);
+			if (ev.cancelable)
+				ev.preventDefault();
+		}
+		function onTouchMove(ev) {
+			if (!active || !touchMode)
+				return;
+			if (ev.touches.length !== 1 || ev.touches[0].identifier !== touchId) {
+				finish(false);
+				return;
+			}
+			var t = ev.touches[0];
+			move(t.clientX, t.clientY);
+			if (ev.cancelable)
+				ev.preventDefault();
+		}
+		function onTouchEnd(ev) {
+			if (!active || !touchMode)
+				return;
+			finish(ev.type === 'touchend' && ev.touches.length === 0 &&
+				ev.changedTouches.length === 1 && ev.changedTouches[0].identifier === touchId);
+		}
 		hit.addEventListener('pointerdown', onDown);
+		hit.addEventListener('touchstart', onTouchStart, { passive: false });
 		hit.addEventListener('dragstart', function(ev) { ev.preventDefault(); });
 	}
 	Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-roomhit')).forEach(attachRoomInteractions);
@@ -2170,26 +2421,30 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 			var startClientX = ev.clientX, startClientY = ev.clientY;
 			var pt = svg.createSVGPoint();
 			pt.x = ev.clientX; pt.y = ev.clientY;
-			var start = pt.matrixTransform(ctm.inverse());
+			var invCtm = (typeof ctm.inverse === 'function') ? ctm.inverse() : null;
+			var start = invCtm ? pt.matrixTransform(invCtm) : { x: ev.clientX, y: ev.clientY };
 			var startCx = item.cx, startCy = item.cy;
-			var moved = false;
+			var moved = false, finished = false;
 			var mergeTarget = null;
+			var rafId = null, pendingMove = false, lastClientX = 0, lastClientY = 0;
 			activeTopoDrag = { key: item.key, item: item };
+			if (ev.pointerId != null) {
+				try { if (typeof g.setPointerCapture === 'function') g.setPointerCapture(ev.pointerId); } catch (e) {}
+			}
 
 			function toSvg(clientX, clientY) {
 				var p2 = svg.createSVGPoint();
 				p2.x = clientX; p2.y = clientY;
-				var m = svg.getScreenCTM();
-				return m ? p2.matrixTransform(m.inverse()) : { x: clientX, y: clientY };
+				return invCtm ? p2.matrixTransform(invCtm) : { x: clientX, y: clientY };
 			}
-			function onMove(ev2) {
-				var dxPx = ev2.clientX - startClientX, dyPx = ev2.clientY - startClientY;
+			function applyMove(clientX, clientY) {
+				var dxPx = clientX - startClientX, dyPx = clientY - startClientY;
 				if (!moved && (Math.abs(dxPx) + Math.abs(dyPx)) < 4)
 					return;
 				moved = true;
 				item.justDragged = true;
 				g.classList.add('is-dragging');
-				var cur = toSvg(ev2.clientX, ev2.clientY);
+				var cur = toSvg(clientX, clientY);
 				var clamped = clampCenter(startCx + (cur.x - start.x), startCy + (cur.y - start.y), item);
 				item.cx = clamped.x;
 				item.cy = clamped.y;
@@ -2215,18 +2470,49 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 				}
 				updateRoomHighlight(item);
 				edgeViews.forEach(function(e2) { e2.layout(); });
+			}
+			function flushDrag() {
+				rafId = null;
+				if (finished || !pendingMove)
+					return;
+				pendingMove = false;
+				applyMove(lastClientX, lastClientY);
+			}
+			function onMove(ev2) {
+				lastClientX = ev2.clientX;
+				lastClientY = ev2.clientY;
+				pendingMove = true;
+				if (rafId === null)
+					rafId = scheduleFrame(flushDrag);
 				if (ev2.cancelable)
 					ev2.preventDefault();
 			}
-			function onUp() {
+			function onUp(ev2) {
+				if (finished)
+					return;
+				finished = true;
+				cancelFrame(rafId);
+				rafId = null;
 				window.removeEventListener('pointermove', onMove);
 				window.removeEventListener('pointerup', onUp);
-				window.removeEventListener('pointercancel', onUp);
+				window.removeEventListener('pointercancel', onCancel);
+				window.removeEventListener('blur', onCancel);
+				g.removeEventListener('lostpointercapture', onLostCap);
+				if (ev && typeof g.releasePointerCapture === 'function' && ev.pointerId != null) {
+					try { g.releasePointerCapture(ev.pointerId); } catch (e) {}
+				}
+				/* Flush the latest pointer position on normal pointerup. */
+				if (!ev2 || ev2.type === 'pointerup') {
+					if (pendingMove) applyMove(lastClientX, lastClientY);
+					pendingMove = false;
+				}
 				g.classList.remove('is-dragging');
 				clearRoomHighlight();
 				clearMergeHint();
-				activeTopoDrag = null;
-				if (moved && mergeTarget) {
+				if (activeTopoDrag && activeTopoDrag.key === item.key)
+					activeTopoDrag = null;
+				var commit = (!ev2 || ev2.type === 'pointerup') && moved;
+				if (commit && mergeTarget) {
 					var merged = mergeFpItems(plan.id, item, mergeTarget, W, H, allItems);
 					if (merged) {
 						if (typeof ui !== 'undefined' && ui && typeof ui.addTimeLimitedNotification === 'function')
@@ -2241,7 +2527,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 						return;
 					}
 				}
-				if (moved) {
+				if (commit) {
 					positions[item.key] = {
 						x: Math.round((item.cx / W) * 10000) / 10000,
 						y: Math.round((item.cy / H) * 10000) / 10000
@@ -2250,12 +2536,26 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					floorplan.saveDevicePositions(positions, plan.id);
 					if (item.kind === 'router')
 						updateRouterRoomText(item);
+					if (opts.onPlacementChanged)
+						opts.onPlacementChanged();
+					if (svg._zmeshPlaceRoomLabels)
+						svg._zmeshPlaceRoomLabels();
+					if (svg._zmeshSyncIso)
+						svg._zmeshSyncIso();
 					window.setTimeout(function() { item.justDragged = false; }, 120);
 				}
 			}
+			function onCancel() { onUp({ type: 'pointercancel' }); }
+			function onLostCap(e) {
+				if (finished || (ev.pointerId != null && e && e.pointerId != null && e.pointerId !== ev.pointerId))
+					return;
+				onCancel();
+			}
 			window.addEventListener('pointermove', onMove, { passive: false });
 			window.addEventListener('pointerup', onUp);
-			window.addEventListener('pointercancel', onUp);
+			window.addEventListener('pointercancel', onCancel);
+			window.addEventListener('blur', onCancel);
+			g.addEventListener('lostpointercapture', onLostCap);
 			if (ev.cancelable)
 				ev.preventDefault();
 		});
@@ -2303,7 +2603,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 						'stroke': stroke,
 						'stroke-width': isRootNode ? 2.4 : 1.5,
 						'stroke-dasharray': isOnline ? null : '6,4',
-						'filter': 'url(#zmeshFpShadow)'
+						'filter': shadowsEnabled ? 'url(#zmeshFpShadow)' : null
 					}),
 					svgEl('rect', {
 						'x': 11, 'y': 14, 'width': 40, 'height': 40, 'rx': 12,
@@ -2420,7 +2720,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 						'fill': 'var(--zmesh-surface)',
 						'stroke': 'var(--zmesh-border-soft, var(--zmesh-border))',
 						'stroke-width': 1.1,
-						'filter': 'url(#zmeshFpShadow)'
+						'filter': shadowsEnabled ? 'url(#zmeshFpShadow)' : null
 					}),
 					svgEl('rect', {
 						'x': 7, 'y': item.h / 2 - 13, 'width': 26, 'height': 26, 'rx': 8,
@@ -2521,7 +2821,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					'fill': 'var(--zmesh-surface)',
 					'stroke': 'var(--zmesh-accent)', 'stroke-opacity': '0.62',
 					'stroke-width': 1.35,
-					'filter': modern ? 'url(#zmeshFpShadow)' : null
+					'filter': shadowsEnabled ? 'url(#zmeshFpShadow)' : null
 				}),
 				svgEl('rect', {
 					'x': modern ? 7 : 6, 'y': item.h / 2 - (modern ? 13 : 12),
@@ -2615,6 +2915,81 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 	}
 
 	svg.__fpLayoutSnapshot = { planId: plan.id, W: W, H: H, items: allItems };
+	function syncIsoPositions() {
+		if (!isoMode || !isoM)
+			return;
+		var scale = 0.82;
+		nodeGroups.forEach(function(ng) {
+			var it = ng && ng.item, el = ng && ng.g;
+			if (!it || !el || typeof it.cx !== 'number' || typeof it.cy !== 'number')
+				return;
+			var sp = floorplan.projectPoint(isoM, it.cx, it.cy);
+			/* In 3D view show main router cards cleanly; compact client chips hide so
+			 * they never obscure rooms (router badges still show client counts). */
+			if (it.kind === 'client')
+				el.setAttribute('display', 'none');
+			else
+				el.setAttribute('display', 'inline');
+			var w = (it.w || 120) * scale, h = (it.h || 48) * scale;
+			el.setAttribute('transform', 'translate(' + (Math.round((sp.x - w / 2) * 10) / 10) + ',' + (Math.round((sp.y - h / 2) * 10) / 10) + ') scale(' + scale + ')');
+		});
+	}
+	svg._zmeshSyncIso = syncIsoPositions;
+
+	var labelLayer = (typeof svg.querySelector === 'function' ? svg.querySelector('.zmesh-fp-label-layer') : (svg.querySelectorAll('.zmesh-fp-label-layer')[0] || null));
+	if (labelLayer) {
+		var obstacles = [];
+		nodeGroups.forEach(function(ng) {
+			var it = ng && ng.item;
+			if (it && typeof it.cx === 'number' && typeof it.cy === 'number' && (!isoMode || it.kind !== 'client')) {
+				var center = (isoMode && isoM) ? floorplan.projectPoint(isoM, it.cx, it.cy) : { x: it.cx, y: it.cy };
+				obstacles.push({ x: center.x - (it.w || 120) / 2 - 3, y: center.y - (it.h || 48) / 2 - 3,
+					w: (it.w || 120) + 6, h: (it.h || 48) + 6, weight: it.kind === 'router' ? 5 : 1 });
+			}
+		});
+		var placeRoomLabels = function() {
+			svg.appendChild(labelLayer);
+			var groups = labelLayer.querySelectorAll('.zmesh-fp-label-group');
+			Array.prototype.forEach.call(groups, function(g) {
+				var rm = null;
+				for (var ri = 0; ri < (plan.rooms || []).length; ri++)
+					if (plan.rooms[ri].id === g.getAttribute('data-room-id')) { rm = plan.rooms[ri]; break; }
+				var chip = (typeof g.querySelector === 'function' ? g.querySelector('.zmesh-fp-label-chip') : (g.querySelectorAll('.zmesh-fp-label-chip')[0] || null));
+				if (!rm || !chip)
+					return;
+				var cw = Number(chip.getAttribute('width')) || 90, ch = Number(chip.getAttribute('height')) || 30;
+				var ax0 = Number(g.getAttribute('data-anchor-x')), ay0 = Number(g.getAttribute('data-anchor-y'));
+				var ox0 = Number(g.getAttribute('data-origin-x')) || ax0, oy0 = Number(g.getAttribute('data-origin-y')) || ay0;
+				var pad = Math.min(16, rm.w * 0.08, rm.h * 0.08);
+				var bestX = ax0, bestY = ay0, bestScore = Infinity;
+				var N = 5;
+				for (var ix = 0; ix <= N; ix++) {
+					for (var iy = 0; iy <= N; iy++) {
+						var px = rm.x + pad + (rm.w - pad * 2) * (ix / N);
+						var py = rm.y + pad + (rm.h - pad * 2) * (iy / N);
+						var sp = (isoMode && isoM) ? floorplan.projectPoint(isoM, px, py) : { x: px, y: py };
+						var bx = sp.x - cw / 2, by = sp.y - ch / 2, overlap = 0;
+						for (var oi = 0; oi < obstacles.length; oi++) {
+							var o = obstacles[oi];
+							var ox = Math.min(bx + cw, o.x + o.w) - Math.max(bx, o.x);
+							var oy = Math.min(by + ch, o.y + o.h) - Math.max(by, o.y);
+							if (ox > 0 && oy > 0)
+								overlap += ox * oy * (o.weight || 1);
+						}
+						var score = overlap + Math.hypot(sp.x - ax0, sp.y - ay0) * 5;
+						if (score < bestScore) {
+							bestScore = score;
+							bestX = sp.x; bestY = sp.y;
+						}
+					}
+				}
+				g.setAttribute('transform', 'translate(' + (Math.round((bestX - ox0) * 10) / 10) + ' ' + (Math.round((bestY - oy0) * 10) / 10) + ')');
+			});
+		};
+		placeRoomLabels();
+		svg._zmeshPlaceRoomLabels = placeRoomLabels;
+	}
+	syncIsoPositions();
 	return svg;
 }
 
@@ -2623,6 +2998,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 	var list = Array.isArray(nodes) ? nodes : [];
 	var style = (opts.style === 'modern' || opts.style === 'classic') ? opts.style : getTopoStyle();
 	var modern = (style === 'modern');
+	var shadowsEnabled = false;
 	if (opts.layout === 'floorplan')
 		return renderFloorplanTopologySvg(list, onSelectNode, opts);
 	var positions = loadTopoPositions(style);
@@ -2816,7 +3192,8 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 		'style': '--zmesh-topo-w:' + width + 'px;aspect-ratio:' + width + '/' + height + ';'
 	});
 
-	if (modern) {
+	shadowsEnabled = modern && allItems.length <= SHADOW_NODE_LIMIT;
+	if (shadowsEnabled) {
 		var defs = svgEl('defs', {});
 		var filter = svgEl('filter', {
 			'id': 'zmeshTopoShadow',
@@ -2913,7 +3290,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 				'stroke': st.color,
 				'stroke-opacity': isOnline ? (modern ? '0.35' : '0.45') : '0.3',
 				'stroke-width': 1.2,
-				'filter': modern ? 'url(#zmeshTopoShadow)' : null
+				'filter': shadowsEnabled ? 'url(#zmeshTopoShadow)' : null
 			});
 			var pillText = svgEl('text', {
 				'x': 0, 'y': 0,
@@ -2997,7 +3374,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 					'stroke': 'var(--zmesh-border-strong)',
 					'stroke-width': 1,
 					'stroke-opacity': modern ? '0.7' : '1',
-					'filter': modern ? 'url(#zmeshTopoShadow)' : null
+					'filter': shadowsEnabled ? 'url(#zmeshTopoShadow)' : null
 				});
 				cliText = svgEl('text', {
 					'x': 0, 'y': 0,
@@ -3067,26 +3444,30 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 			var startClientX = ev.clientX, startClientY = ev.clientY;
 			var pt = svg.createSVGPoint();
 			pt.x = ev.clientX; pt.y = ev.clientY;
-			var start = pt.matrixTransform(ctm.inverse());
+			var invCtm = (typeof ctm.inverse === 'function') ? ctm.inverse() : null;
+			var start = invCtm ? pt.matrixTransform(invCtm) : { x: ev.clientX, y: ev.clientY };
 			var startX = item.x, startY = item.y;
-			var moved = false;
+			var moved = false, finished = false;
+			var rafId = null, pendingMove = false, lastClientX = 0, lastClientY = 0;
 			activeTopoDrag = { key: item.key, item: item };
+			if (ev.pointerId != null) {
+				try { if (typeof g.setPointerCapture === 'function') g.setPointerCapture(ev.pointerId); } catch (e) {}
+			}
 
 			function toSvg(clientX, clientY) {
 				var p2 = svg.createSVGPoint();
 				p2.x = clientX; p2.y = clientY;
-				var m = svg.getScreenCTM();
-				return m ? p2.matrixTransform(m.inverse()) : { x: clientX, y: clientY };
+				return invCtm ? p2.matrixTransform(invCtm) : { x: clientX, y: clientY };
 			}
-			function onMove(ev2) {
-				var dxPx = ev2.clientX - startClientX;
-				var dyPx = ev2.clientY - startClientY;
+			function applyMove(clientX, clientY) {
+				var dxPx = clientX - startClientX;
+				var dyPx = clientY - startClientY;
 				if (!moved && (Math.abs(dxPx) + Math.abs(dyPx)) < 4)
 					return;
 				moved = true;
 				item.justDragged = true;
 				g.classList.add('is-dragging');
-				var cur = toSvg(ev2.clientX, ev2.clientY);
+				var cur = toSvg(clientX, clientY);
 				var nx = startX + (cur.x - start.x);
 				var ny = startY + (cur.y - start.y);
 				item.x = Math.round(clampNum(nx, 4, Math.max(4, width - item.w - 4)));
@@ -3094,16 +3475,45 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 				item.cy = Math.round(item.y + item.h / 2);
 				g.setAttribute('transform', 'translate(' + item.x + ',' + item.y + ')');
 				item.adjEdges.forEach(function(e2) { if (e2.layout) e2.layout(); });
+			}
+			function flushDrag() {
+				rafId = null;
+				if (finished || !pendingMove)
+					return;
+				pendingMove = false;
+				applyMove(lastClientX, lastClientY);
+			}
+			function onMove(ev2) {
+				lastClientX = ev2.clientX;
+				lastClientY = ev2.clientY;
+				pendingMove = true;
+				if (rafId === null)
+					rafId = scheduleFrame(flushDrag);
 				if (ev2.cancelable)
 					ev2.preventDefault();
 			}
-			function onUp() {
+			function onUp(ev2) {
+				if (finished)
+					return;
+				finished = true;
+				cancelFrame(rafId);
+				rafId = null;
 				window.removeEventListener('pointermove', onMove);
 				window.removeEventListener('pointerup', onUp);
-				window.removeEventListener('pointercancel', onUp);
+				window.removeEventListener('pointercancel', onCancel);
+				window.removeEventListener('blur', onCancel);
+				g.removeEventListener('lostpointercapture', onLostCap);
+				if (ev && typeof g.releasePointerCapture === 'function' && ev.pointerId != null) {
+					try { g.releasePointerCapture(ev.pointerId); } catch (e) {}
+				}
+				if (!ev2 || ev2.type === 'pointerup') {
+					if (pendingMove) applyMove(lastClientX, lastClientY);
+					pendingMove = false;
+				}
 				g.classList.remove('is-dragging');
-				activeTopoDrag = null;
-				if (moved) {
+				if (activeTopoDrag && activeTopoDrag.key === item.key)
+					activeTopoDrag = null;
+				if (ev2 && ev2.type === 'pointerup' && moved) {
 					positions[item.key] = {
 						x: Math.round(item.x - item.baseX),
 						y: Math.round(item.y - item.baseY)
@@ -3112,9 +3522,17 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 					window.setTimeout(function() { item.justDragged = false; }, 120);
 				}
 			}
+			function onCancel() { onUp({ type: 'pointercancel' }); }
+			function onLostCap(e) {
+				if (finished || (ev.pointerId != null && e && e.pointerId != null && e.pointerId !== ev.pointerId))
+					return;
+				onCancel();
+			}
 			window.addEventListener('pointermove', onMove, { passive: false });
 			window.addEventListener('pointerup', onUp);
-			window.addEventListener('pointercancel', onUp);
+			window.addEventListener('pointercancel', onCancel);
+			window.addEventListener('blur', onCancel);
+			g.addEventListener('lostpointercapture', onLostCap);
 			if (ev.cancelable)
 				ev.preventDefault();
 		});
@@ -3179,7 +3597,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 						'stroke': stroke,
 						'stroke-width': isRoot ? 2.4 : 1.5,
 						'stroke-dasharray': isOnline ? null : '6,4',
-						'filter': 'url(#zmeshTopoShadow)'
+						'filter': shadowsEnabled ? 'url(#zmeshTopoShadow)' : null
 					}),
 					svgEl('rect', {
 						'x': 14, 'y': 35,
@@ -3325,7 +3743,7 @@ function renderMeshTopologySvg(nodes, onSelectNode, opts) {
 						'fill': 'var(--zmesh-surface)',
 						'stroke': 'var(--zmesh-border-soft, var(--zmesh-border))',
 						'stroke-width': 1.2,
-						'filter': 'url(#zmeshTopoShadow)'
+						'filter': shadowsEnabled ? 'url(#zmeshTopoShadow)' : null
 					}),
 					svgEl('rect', {
 						'x': 10, 'y': item.h / 2 - 15,
@@ -3651,7 +4069,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 			if (typeof onDone === 'function')
 				onDone();
 		}).catch(function(err) {
-			errEl.textContent = (err && err.message) ? err.message : String(err);
+			errEl.textContent = safeErrorText(err, _('Operation failed. Please try again.'));
 			errEl.style.display = '';
 		});
 	}
@@ -3673,7 +4091,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 							target_node_id: data.client.target_node || ''
 						}, (_('Client') + ' ') + (c.alias || c.hostname || c.mac) + (' ' + _('has been sent an 802.11v roaming steering request')));
 					}).catch(function(err) {
-						errEl.textContent = (err && err.message) ? err.message : _('Please check the input field format');
+						errEl.textContent = safeErrorText(err, _('Please check the input field format'));
 						errEl.style.display = '';
 					});
 				})
@@ -3695,7 +4113,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 							pinned_band: pb
 						}, (pn || pb) ? _('Client AP binding policy saved') : _('Client AP binding removed'));
 					}).catch(function(err) {
-						errEl.textContent = (err && err.message) ? err.message : _('Please check the input field format');
+						errEl.textContent = safeErrorText(err, _('Please check the input field format'));
 						errEl.style.display = '';
 					});
 				})
@@ -3729,7 +4147,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 						node_id: curNode.node_id || ''
 					}, c.blocked ? ((_('Unblocked client') + ' ') + c.mac + (' ' + _('from the mesh-wide Wi-Fi blacklist'))) : ((_('Added client') + ' ') + c.mac + (' ' + _('to the mesh-wide Wi-Fi blacklist (wired access is not blocked)'))));
 				})
-			}, c.blocked ? _('Unblock Wi-Fi Access') : _('Block Wi-Fi Access')));
+			}, [ c.blocked ? _('Unblock Wi-Fi Access') : _('Block Wi-Fi Access') ]));
 		}
 
 		var saveBtn = E('button', {
@@ -3744,7 +4162,7 @@ function openClientActionModal(client, currentNode, allNodes, onDone, onCancel) 
 						alias: data.client.alias || ''
 					}, _('Client alias saved'));
 				}).catch(function(err) {
-					errEl.textContent = (err && err.message) ? err.message : _('Please check the input field format');
+					errEl.textContent = safeErrorText(err, _('Please check the input field format'));
 					errEl.style.display = '';
 				});
 			})
@@ -3808,7 +4226,7 @@ function confirmModal(title, message, confirmLabel, onConfirm, onCancel) {
 			} catch (e) {
 				okBtn.disabled = false;
 				cancelBtn.disabled = false;
-				errEl.textContent = (e && e.message) ? e.message : String(e);
+				errEl.textContent = safeErrorText(e, _('Operation failed. Please try again.'));
 				errEl.style.display = '';
 				return;
 			}
@@ -3824,11 +4242,11 @@ function confirmModal(title, message, confirmLabel, onConfirm, onCancel) {
 			}).catch(function(err) {
 				okBtn.disabled = false;
 				cancelBtn.disabled = false;
-				errEl.textContent = (err && err.message) ? err.message : String(err);
+				errEl.textContent = safeErrorText(err, _('Operation failed. Please try again.'));
 				errEl.style.display = '';
 			});
 		}
-	}, confirmLabel || _('Confirm'));
+	}, [ confirmLabel || _('Confirm') ]);
 
 	ui.showModal([ title || _('Confirm Action') ], [
 		E('div', { 'class': 'zmesh-modal' }, [
@@ -3948,11 +4366,11 @@ function openAgentlessAdoptModal(opts, onDone, onCancel) {
 						cancelBtn.disabled = false;
 						okBtn.disabled = false;
 						okBtn.classList.remove('spinning');
-						errEl.textContent = (err && err.message) ? err.message : String(err);
+						errEl.textContent = safeErrorText(err, _('Operation failed. Please try again.'));
 						errEl.style.display = '';
 					});
 				}).catch(function(err) {
-					errEl.textContent = (err && err.message) ? err.message : _('Please check the input field format');
+					errEl.textContent = safeErrorText(err, _('Please check the input field format'));
 					errEl.style.display = '';
 				});
 			})
@@ -4021,6 +4439,8 @@ return baseclass.extend({
 	openClientActionModal: openClientActionModal,
 	openAgentlessAdoptModal: openAgentlessAdoptModal,
 	renderMeshTopologySvg: renderMeshTopologySvg,
+	loadCoverage: loadCoverage,
+	refreshCoverage: refreshCoverage,
 	getTopoStyle: getTopoStyle,
 	setTopoStyle: setTopoStyle,
 	getTopoLayoutMode: fpMod.getLayoutMode,
@@ -4032,6 +4452,9 @@ return baseclass.extend({
 	setFloorplanClientsExpanded: setFpClientsExpanded,
 	fpText: fpText,
 	fpClientId: fpClientId,
+	cleanUiText: cleanUiText,
+	safeMac: safeMac,
+	safeErrorText: safeErrorText,
 	getFloorplanGroups: getFpGroups,
 	saveFloorplanGroups: saveFpGroups,
 	upsertFloorplanGroup: upsertFpGroup,
