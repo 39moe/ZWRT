@@ -531,6 +531,18 @@ function collectTelemetry(nodes, placements, plan) {
 		limitsHit: 0, ieBytes: 0
 	};
 	var ppm = planPpm(plan);
+	/* A station dump is attached to the measured child, even when the radio
+	 * MAC differs from its AL MAC. Locate endpoints by topology identity. */
+	var nodeKeys = Object.create(null);
+	var keys = list.map(function(n, i) {
+		if (!n)
+			return null;
+		var key = String(n.__topoNodeKey || n.node_id || n.al_mac || n.br_mac || n.hostname || ('n' + i)).slice(0, 96);
+		nodeKeys[key] = (n.online === false || n.blocked || n.need_re_pair || n.need_admit) ? null : key;
+		if (n.node_id)
+			nodeKeys[n.node_id] = nodeKeys[key];
+		return nodeKeys[key];
+	});
 	function account(rep, bytes) {
 		stats.ieBytes += bytes;
 		if (!rep.ok)
@@ -540,14 +552,14 @@ function collectTelemetry(nodes, placements, plan) {
 
 	for (var idx = 0; idx < list.length; idx++) {
 		var n = list[idx];
-		if (!n || n.online === false || n.blocked || n.need_re_pair)
+		var key = keys[idx];
+		if (!key)
 			continue;
 		if (stats.ieBytes >= MAX_TELEMETRY_BYTES) {
 			stats.limitsHit++;
 			break;
 		}
 		var fallbackPower = nodePower(n);
-		var key = String(n.__topoNodeKey || n.node_id || n.al_mac || n.br_mac || n.hostname || ('n' + idx)).slice(0, 96);
 		var pos = pointOf(placements, key);
 		var noiseFloor = num(n.noise_floor_dbm);
 		if (noiseFloor === null || noiseFloor < NOISE_MIN || noiseFloor > NOISE_MAX)
@@ -567,7 +579,7 @@ function collectTelemetry(nodes, placements, plan) {
 		var clients = Array.isArray(n.clients) ? n.clients : [];
 		for (var ci = 0; ci < clients.length; ci++) {
 			var c = clients[ci];
-			if (!c || (c.blocked === true))
+			if (!c || c.blocked === true || c.conn_type === 'wired' || c.conn_type === 'lan')
 				continue;
 			if (stats.totalClients >= MAX_TELEMETRY_CLIENTS ||
 			    stats.ieBytes >= MAX_TELEMETRY_BYTES) {
@@ -575,10 +587,12 @@ function collectTelemetry(nodes, placements, plan) {
 				break;
 			}
 			stats.totalClients++;
-			var cmac = lc(c.mac || c.client_mac || '');
+			var addr = String(c.mac || c.client_mac || '').toLowerCase();
+			var cmac = lc(addr);
 			var cpos = (num(c.x) !== null && num(c.y) !== null) ? { x: +c.x, y: +c.y } : null;
 			if (!cpos && cmac)
-				cpos = pointOf(placements, 'c:' + cmac);
+				cpos = pointOf(placements, 'c:' + key + ':' + addr) ||
+					pointOf(placements, 'c:' + addr) || pointOf(placements, 'c:' + cmac);
 			/* Only the first Associated Stations record of a client-specific
 			 * IE can describe that client; validate TLV framing in full but
 			 * skip decoding the remaining records. */
@@ -620,10 +634,20 @@ function collectTelemetry(nodes, placements, plan) {
 				break;
 			}
 			stats.totalLinks++;
-			var pmac = lc(l.peer_mac || l.mac || '');
+			var peer = String(l.peer_mac || l.mac || '').toLowerCase();
+			var pmac = lc(peer);
+			/* Keep the station MAC for IE matching. For a first-hop sample
+			 * from rpcd it identifies this AP, not the far end of the line. */
+			var parent = n.backhaul_type === '80211s' && +n.hops === 1 && n.parent_node_id;
+			var target = l.peer_key || l.peer_node_id || parent || peer;
+			var toKey = hasOwn(nodeKeys, target) ? nodeKeys[target] : target;
+			if (toKey === null || toKey === key)
+				continue;
 			var ppos = (num(l.x) !== null && num(l.y) !== null) ? { x: +l.x, y: +l.y } : null;
-			if (!ppos && pmac)
-				ppos = pointOf(placements, pmac);
+			if (!ppos)
+				ppos = pointOf(placements, toKey) || (target === peer && pointOf(placements, pmac));
+			if (!pos || !ppos)
+				continue;
 			var mRep = parseIeBlob(l.ies, { assocLimit: 0, meshLimit: 1 });
 			if (l.ies !== undefined && l.ies !== null && l.ies !== '')
 				account(mRep, blobByteLength(l.ies));
@@ -636,8 +660,8 @@ function collectTelemetry(nodes, placements, plan) {
 				l.signal_strength_ie_snr : l.mesh_snr;
 			var directMesh = validateSnrRecord({ snr: mSnr, rssi: l.link_rssi_dbm, noise: l.noise_dbm }, true);
 			var chosen = mv.ok ? mv : (directMesh.ok ? directMesh : null);
-			var dM = (pos && ppos) ? distanceM(plan, pos, ppos, ppm) : 0;
-			var loss = (pos && ppos) ? pathLoss(dM, !!roomPenalty(plan, pos, ppos)) : 0;
+			var dM = distanceM(plan, pos, ppos, ppm);
+			var loss = pathLoss(dM, !!roomPenalty(plan, pos, ppos));
 			if (chosen) {
 				meshSamples.push({ snr: chosen.snr, noise: chosen.noise, loss: loss, measured: !mv.ok });
 				stats.meshSamples++;
@@ -646,7 +670,7 @@ function collectTelemetry(nodes, placements, plan) {
 			links.push({
 				key: key + '>' + pmac,
 				linkId: l.link_id || '',
-				from: key, to: pmac, toKey: l.peer_key || l.peer_node_id || '',
+				from: key, to: pmac, toKey: toKey,
 				snr: chosen ? chosen.snr : null,
 				source: chosen ? (mv.ok ? SOURCE_SIGNAL : SOURCE_NL80211) : SOURCE_POWER,
 				noise: chosen ? chosen.noise : noiseFloor,

@@ -579,14 +579,6 @@ function setAttrs(el, attrs) {
 	});
 }
 
-function firstChildByTag(parent, tag) {
-	var kids = parent.children || [];
-	for (var i = 0; i < kids.length; i++)
-		if (kids[i].tag === tag)
-			return kids[i];
-	return null;
-}
-
 /* Mesh backhaul links: Signal Strength IE SNR priority, power fallback. */
 function linkSpec(l, placements) {
 	var a = pointOf(placements, l.from);
@@ -672,7 +664,7 @@ function updateLinkOverlay(group, links, placements) {
 	var nodes = Array.prototype.slice.call(group.childNodes || []);
 	nodes.forEach(function(ch) {
 		var key = (ch.getAttribute && ch.getAttribute('data-link')) || '';
-		if (key && ch.tag === 'line' && !byKey[key])
+		if (key && !byKey[key])
 			byKey[key] = { line: ch, badge: null };
 	});
 	nodes.forEach(function(ch) {
@@ -690,7 +682,7 @@ function updateLinkOverlay(group, links, placements) {
 		var line = entry ? entry.line : null;
 		if (line) {
 			setAttrs(line, sp.lineAttrs);
-			var title = firstChildByTag(line, 'title');
+			var title = line.querySelector('title');
 			if (title) {
 				if (title.textContent !== sp.title)
 					title.textContent = sp.title;
@@ -710,8 +702,8 @@ function updateLinkOverlay(group, links, placements) {
 		}
 		var b = sp.badge;
 		if (badge) {
-			var rect = firstChildByTag(badge, 'rect');
-			var txt = firstChildByTag(badge, 'text');
+			var rect = badge.querySelector('rect');
+			var txt = badge.querySelector('text');
 			if (rect)
 				setAttrs(rect, { 'x': b.x, 'y': b.y, 'stroke': b.stroke });
 			if (txt) {

@@ -21,13 +21,6 @@ var fpMod = (typeof floorplan !== 'undefined' && floorplan) ? floorplan : {
  * zmesh.coverage / zmesh.signal_ie module must never break the main page. */
 var coverage = null;
 var coveragePromise = null;
-function coverageEnabledSync() {
-	try {
-		return window.localStorage.getItem('zmesh.fp.coverage.v1') === '1';
-	} catch (e) {
-		return false;
-	}
-}
 function loadCoverage() {
 	if (coverage)
 		return Promise.resolve(coverage);
@@ -45,18 +38,15 @@ function loadCoverage() {
 	return coveragePromise;
 }
 function refreshCoverage(svg, plan, list, placements) {
-	if (!svg || svg.isConnected === false)
-		return;
-	/* Do not download coverage.js / signal_ie.js while the overlay is off. */
-	if (!coverage && !coverageEnabledSync())
-		return;
-	if (coverage && typeof coverage.refreshSvg === 'function') {
-		coverage.refreshSvg(svg, plan, list, placements);
-		return;
-	}
-	loadCoverage().then(function() {
-		if (coverage && typeof coverage.refreshSvg === 'function' && svg.isConnected !== false)
-			coverage.refreshSvg(svg, plan, list, placements);
+	if (!svg || svg.isConnected === false || (!coverage && !(fpMod.coverageEnabled && fpMod.coverageEnabled())))
+		return Promise.resolve(false);
+	/* LuCI copies baseclass members when defining the class. Use the module
+	 * returned by the loader, not an accessor evaluated before it loaded. */
+	return loadCoverage().then(function(mod) {
+		if (!mod || typeof mod.refreshSvg !== 'function' || svg.isConnected === false)
+			return false;
+		mod.refreshSvg(svg, plan, list, placements);
+		return !!svg._zmeshCoverage;
 	});
 }
 var ouiPromise = null;
@@ -1190,6 +1180,8 @@ function fpSnapshotOtherPositions(planId, snap, opts) {
 			return;
 		if (!pos[it.key]) {
 			pos[it.key] = fpNormPos(it.cx, it.cy, snap.W, snap.H);
+			if (it.kind === 'client')
+				pos[it.key].auto = true;
 			changed = true;
 		}
 	});
@@ -1953,13 +1945,20 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 	/* ---- Optional Wi-Fi coverage heat map ------------------------------ */
 	function coveragePlacements() {
 		var map = {};
-		routerItems.forEach(function(it) {
-			map[it.key] = { x: it.cx, y: it.cy };
+		routerItems.forEach(function(router) {
+			map[router.key] = { x: router.cx, y: router.cy };
+			/* Display order and group snapshots don't locate a station.
+			 * Use saved positions even for clients below the fold. */
+			displayUnitsByRouter[router.key].forEach(function(it) {
+				var pos = positions[it.key];
+				if (it.kind !== 'client' || !it.client.mac || !pos || pos.auto)
+					return;
+				map['c:' + router.key + ':' + fpClientId(it.client)] = clampCenter(pos.x * W, pos.y * H, it);
+			});
 		});
 		return map;
 	}
 	svg._zmeshCoveragePlacements = coveragePlacements;
-	refreshCoverage(svg, plan, list, svg._zmeshCoveragePlacements());
 
 	/* ---- Room highlight helpers ---------------------------------------- */
 	var roomEls = Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-roomfill, .zmesh-fp-roomhit'));
@@ -2357,10 +2356,10 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 					};
 					item.fixed = true;
 					floorplan.saveDevicePositions(positions, plan.id);
-					if (item.kind === 'router') {
+					if (item.kind === 'router')
 						updateRouterRoomText(item);
-						refreshCoverage(svg, plan, list, svg._zmeshCoveragePlacements ? svg._zmeshCoveragePlacements() : {});
-					}
+					if (opts.onPlacementChanged)
+						opts.onPlacementChanged();
 					window.setTimeout(function() { item.justDragged = false; }, 120);
 				}
 			}
@@ -4133,7 +4132,6 @@ return baseclass.extend({
 	openClientActionModal: openClientActionModal,
 	openAgentlessAdoptModal: openAgentlessAdoptModal,
 	renderMeshTopologySvg: renderMeshTopologySvg,
-	get coverage() { return coverage; },
 	loadCoverage: loadCoverage,
 	refreshCoverage: refreshCoverage,
 	getTopoStyle: getTopoStyle,

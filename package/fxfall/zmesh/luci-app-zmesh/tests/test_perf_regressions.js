@@ -34,9 +34,10 @@ const floorplan = loadModule(path.join(RES, 'zmesh/floorplan.js'), { window: win
 function miniDom() {
 	const nodes = [];
 	function matches(n, sel) {
+		if (!n.localName) return false;
 		return sel.split(',').some((part) => {
 			part = part.trim();
-			return part.startsWith('.') ? n.classList.contains(part.slice(1)) : n.tag === part;
+			return part.startsWith('.') ? n.classList.contains(part.slice(1)) : n.localName === part;
 		});
 	}
 	function findAll(root, sel) {
@@ -51,9 +52,12 @@ function miniDom() {
 	}
 	const doc = {
 		nodes,
+		createTextNode(text) { return { textContent: text }; },
 		createElementNS(ns, tag) {
 			const n = {
-				tag, attrs: {}, children: [], parentNode: null, textContent: '',
+				style: {}, handlers: {},
+				addEventListener(k, fn) { this.handlers[k] = fn; },
+				localName: tag, attrs: {}, children: [], parentNode: null, textContent: '',
 				classList: {
 					_s: new Set(),
 					add(c) { this._s.add(c); },
@@ -112,7 +116,7 @@ test('heat raster uses 160px grid for sharper low-cost PNG', () => {
 	mem['zmesh.fp.coverage.v1'] = '1';
 	const plan = floorplan.getTemplate(data.planId);
 	const rep = coverage.prepare(plan, data.nodes, data.placements, 'gradTest');
-	const canvas = doc.nodes.find((n) => n.tag === 'canvas');
+	const canvas = doc.nodes.find((n) => n.localName === 'canvas');
 	assert(canvas, 'canvas created');
 	assert.strictEqual(canvas.width, 160);
 	assert.strictEqual(canvas.height, 109);
@@ -131,17 +135,18 @@ test('link overlay reuses <line> and badge nodes on telemetry update', () => {
 	assert(coverage.refreshSvg(svg, plan, data.nodes, data.placements));
 	const group = svg.querySelector('.zmesh-fp-coverage-links');
 	assert(group, 'link group present');
-	const before = group.children.filter((n) => n.tag === 'line');
+	const before = group.children.filter((n) => n.localName === 'line');
 	const beforeBadges = group.children.filter((n) => n.getAttribute && n.getAttribute('data-link-badge'));
 	assert(before.length > 0, 'lines rendered');
 	assert.strictEqual(beforeBadges.length, before.length, 'each link has a badge');
 	const changedPlacements = JSON.parse(JSON.stringify(data.placements));
 	changedPlacements['n:mesh-r0'].x += 12;
 	assert(coverage.refreshSvg(svg, plan, data.nodes, changedPlacements));
-	const after = group.children.filter((n) => n.tag === 'line');
+	const after = group.children.filter((n) => n.localName === 'line');
 	assert.strictEqual(after.length, before.length, 'no duplicate or removed lines');
 	after.forEach((line, i) => assert.strictEqual(line, before[i], 'line DOM node reused: ' + i));
 	const afterBadges = group.children.filter((n) => n.getAttribute && n.getAttribute('data-link-badge'));
+	assert.strictEqual(afterBadges.length, beforeBadges.length, 'one badge per line');
 	afterBadges.forEach((badge, i) => assert.strictEqual(badge, beforeBadges[i], 'badge DOM node reused: ' + i));
 });
 
@@ -179,6 +184,74 @@ function loadOverview(mock) {
 	const fn = new Function('view', 'dom', 'poll', 'ui', 'L', 'E', '_', 'api', 'floorplan', 'window', 'document', src);
 	return fn(mock.view, mock.dom, mock.poll, mock.ui, mock.L, mock.E, mock._, mock.api, mock.floorplan, mock.window, mock.document);
 }
+
+test('the browser preference survives export and the LuCI module loads only once', async () => {
+	const code = fs.readFileSync(path.join(RES, 'zmesh/api.js'), 'utf8');
+	// Class.extend copies the initial value of each property, including getters.
+	const base = { extend: props => Object.assign({}, props) };
+	let loads = 0, draws = 0;
+	const mod = { refreshSvg(svg) {
+		draws++;
+		svg._zmeshCoverage = floorplan.coverageEnabled() ? {} : null;
+	} };
+	const L = { require: () => { loads++; return Promise.resolve(mod); }, resource: s => s };
+	const api = new Function('baseclass', 'rpc', 'L', 'window', 'floorplan', code)(
+		base, { declare: () => () => Promise.resolve({}) }, L, win, floorplan);
+	const key = 'zmesh.fp.coverage.v1';
+	assert(floorplan.setCoverageEnabled(true));
+	assert.strictEqual(floorplan.exportState().coverage, true);
+	assert.strictEqual(floorplan.storeGet(key), null, 'browser setting stays out of router storage');
+	const stale = { isConnected: true };
+	const pending = api.refreshCoverage(stale, null, [], {});
+	stale.isConnected = false;
+	await pending;
+	assert.strictEqual(draws, 0, 'old SVG detached during load');
+	const next = { isConnected: true };
+	assert(await api.refreshCoverage(next, null, [], {}));
+	assert(await api.refreshCoverage({ isConnected: true }, null, [], {}));
+	assert.strictEqual(loads, 1);
+	assert(floorplan.setCoverageEnabled(false));
+	assert.strictEqual(floorplan.exportState().coverage, false);
+	assert.strictEqual(await api.refreshCoverage(next, null, [], {}), false);
+	assert.strictEqual(next._zmeshCoverage, null);
+	assert.strictEqual(draws, 3);
+});
+
+test('folding and grouping clients keep only manually located stations as samples', () => {
+	const doc = miniDom();
+	const fp = loadModule(path.join(RES, 'zmesh/floorplan.js'), { document: doc });
+	const api = loadModule(path.join(RES, 'zmesh/api.js'), {
+		document: doc, floorplan: fp, L: { resource: s => s },
+		window: { luciOUI: { resolve: () => null } },
+		rpc: { declare: () => () => Promise.resolve({}) },
+		_: s => s.includes('%') ? { format: (...args) => s.replace(/%[sd]/g, () => args.shift()) } : s
+	});
+	const clients = Array.from({ length: 8 }, (_, i) => ({
+		hostname: 'sta' + i, mac: '02:00:00:00:00:' + (10 + i), conn_type: 'wifi'
+	}));
+	const nodes = [{ node_id: 'gw', role: 'controller', online: true, clients }];
+	const pid = fp.getPlanId();
+	const key = 'c:n:gw:' + clients[7].mac;
+	fp.saveDevicePositions({ [key]: { x: 0.35, y: 0.52 } }, pid);
+	let svg;
+	function render() {
+		svg = api.renderMeshTopologySvg(nodes, null, {
+			layout: 'floorplan', plan: fp.getTemplate(pid), onToggleClients: render
+		});
+		assert.deepStrictEqual(Object.keys(svg._zmeshCoveragePlacements()).filter(k => k.startsWith('c:')), [key]);
+	}
+	render();
+	const before = svg;
+	svg.querySelector('.zmesh-topo-node-more').handlers.click({ stopPropagation() {} });
+	assert.notStrictEqual(svg, before);
+	assert(api.upsertFloorplanGroup(pid, { name: 'room', members: clients.slice(0, 2).map(c => c.mac) },
+		{ querySelector: () => svg }));
+	render();
+	const backup = fp.exportState();
+	assert(Object.values(backup.positions[pid]).some(p => p.auto === true));
+	fp.importState(backup);
+	render();
+});
 
 test('poll skips DOM rebuild when dashboard digest is unchanged', async () => {
 	let contentCalls = 0, pollInterval = 0;

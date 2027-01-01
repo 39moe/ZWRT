@@ -118,6 +118,43 @@ test('invalid IE never poisons valid samples in collectTelemetry', () => {
 	assert(tel.stats.malformedBlobs >= 1, 'malformed blobs counted');
 });
 
+/* rpcd supplies readings, not x/y. Only explicitly placed clients have a
+ * floor plan coordinate. A station identity is scoped to its serving AP. */
+const root = '02:00:00:00:00:01', leaf = '02:00:00:00:00:02';
+const sta = '02:00:00:00:AA:BB';
+const ctl = { node_id: root, __topoNodeKey: 'n:' + root, role: 'controller', txpower: 20 };
+const ap = { node_id: leaf, __topoNodeKey: 'n:' + leaf, role: 'agent', txpower: 18,
+	parent_node_id: root, backhaul_type: '80211s', hops: 1 };
+const pts = { [ctl.__topoNodeKey]: { x: 100, y: 100 }, [ap.__topoNodeKey]: { x: 650, y: 200 } };
+test('client SNR follows its placed Wi-Fi station, including colon-separated MACs', () => {
+	const c = { mac: sta, signal: -60, noise_dbm: -94, assoc_snr: 34, conn_type: 'wifi' };
+	const p = { ...pts, ['c:' + ap.__topoNodeKey + ':' + sta.toLowerCase()]: { x: 180, y: 300 } };
+	const sample = (n, map, client) => signal_ie.collectTelemetry([{ ...n, clients: [client] }], map, plan);
+	assert(sample(ap, p, c).stats.assocSamples === 1, 'fixed client');
+	assert(sample(ctl, p, c).stats.assocSamples === 0, 'other AP');
+	assert(sample(ap, pts, c).stats.assocSamples === 0, 'no known location');
+	for (const conn_type of ['wired', 'lan'])
+		assert(!sample(ap, p, { ...c, conn_type }).stats.assocSamples, 'wired client');
+	assert(!sample({ ...ap, need_admit: true }, p, c).sources.length, 'admission pending');
+});
+test('one-hop station dump on the child describes a link to its parent', () => {
+	const l = { peer_mac: '02:00:00:00:00:03', link_rssi_dbm: -70, noise_dbm: -94, mesh_snr: 24 };
+	const child = { ...ap, mesh_links: [l] };
+	const rep = coverage.prepare(plan, [child, ctl], pts);
+	const line = rep.links.childNodes.find(n => n.tagName === 'line');
+	assert(line && line.attrs.x1 === '650' && line.attrs.x2 === '100', 'draw child to parent');
+	assert(rep.linkRecords[0].loss > 0 && rep.linkRecords[0].snr === 24, 'measured signal and distance');
+	for (const n of [{ ...child, hops: 2 }, { ...child, backhaul_type: 'wired' }, { ...child, parent_node_id: '' }])
+		assert(!signal_ie.collectTelemetry([n, ctl], pts, plan).stats.meshSamples, 'no inferred link');
+	assert(!signal_ie.collectTelemetry([child, ctl], { [ap.__topoNodeKey]: pts[ap.__topoNodeKey] }, plan).stats.meshSamples,
+		'no calibration from missing endpoint');
+	const reverse = { ...ctl, mesh_links: [{ ...l, peer_node_id: leaf }] };
+	const r = signal_ie.collectTelemetry([reverse, ap], pts, plan);
+	assert(r.links[0].toKey === ap.__topoNodeKey && r.links[0].loss === rep.linkRecords[0].loss, 'explicit target');
+	assert(!signal_ie.collectTelemetry([reverse, { ...ap, need_admit: true }], pts, plan).stats.meshSamples,
+		'do not calibrate through a pending peer');
+});
+
 /* ---------- 2. Before / after rendering state ---------- */
 function stripIes(nodes) {
 	return JSON.parse(JSON.stringify(nodes)).map((n) => {

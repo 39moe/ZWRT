@@ -237,8 +237,7 @@ var ALLOWED_STORE_KEYS = {
 	'zmesh.fp.edit.v1': true,
 	'zmesh.fp.custom.v1': true,
 	'zmesh.fp.expanded.v1': true,
-	'zmesh.fp.groups.v1': true,
-	'zmesh.fp.coverage.v1': true
+	'zmesh.fp.groups.v1': true
 };
 
 function storeGet(key) {
@@ -410,7 +409,7 @@ function sanitizePositionMap(map) {
 		if (p && isFinite(Number(p.x)) && isFinite(Number(p.y))) {
 			var x = Number(p.x), y = Number(p.y);
 			if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
-				out[k] = { x: x, y: y };
+				out[k] = p.auto === true ? { x: x, y: y, auto: true } : { x: x, y: y };
 		}
 	});
 	return out;
@@ -805,6 +804,8 @@ function saveEditableRooms(planId, rooms, pinnedId, opts) {
 					x: clamp01((newRm.x + fx * newRm.w) / base.width),
 					y: clamp01((newRm.y + fy * newRm.h) / base.height)
 				};
+				if (pos.auto)
+					remappedPos[k].auto = true;
 			} else {
 				remappedPos[k] = pos;
 			}
@@ -1818,12 +1819,30 @@ function buildEditorPreviewSvg(rooms, planId, opts) {
 }
 
 /* ---- Export / import of locally saved floor plan configuration -------- */
-/* The coverage toggle key is owned by zmesh.coverage; keep this literal in
- * sync so a backup restores the full visual state of the floor plan. */
+/* Keep this browser preference out of router storage, even on import. */
 var COVERAGE_KEY = 'zmesh.fp.coverage.v1';
 var EXPORT_FORMAT = 'zmesh-floorplan';
 var EXPORT_VERSION = 1;
 var EXPORT_MAX_LEN = 3500000;
+
+function coverageEnabled() {
+	try {
+		return window.localStorage.getItem(COVERAGE_KEY) === '1';
+	} catch (e) {
+		return false;
+	}
+}
+function setCoverageEnabled(on) {
+	try {
+		if (on)
+			window.localStorage.setItem(COVERAGE_KEY, '1');
+		else
+			window.localStorage.removeItem(COVERAGE_KEY);
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
 
 function exportState() {
 	var rawCustom = storeGet(CUSTOM_KEY);
@@ -1848,7 +1867,7 @@ function exportState() {
 		exportedAt: new Date().toISOString(),
 		layoutMode: getLayoutMode() === 'topology' ? 'topology' : 'floorplan',
 		planId: getPlanId(),
-		coverage: storeGet(COVERAGE_KEY) === '1',
+		coverage: coverageEnabled(),
 		custom: custom,
 		positions: loadAllPositions(),
 		edits: loadEdits()
@@ -1937,6 +1956,8 @@ function importState(obj) {
 }
 
 return baseclass.extend({
+	coverageEnabled: coverageEnabled,
+	setCoverageEnabled: setCoverageEnabled,
 	exportState: exportState,
 	importState: importState,
 	listTemplates: listTemplates,

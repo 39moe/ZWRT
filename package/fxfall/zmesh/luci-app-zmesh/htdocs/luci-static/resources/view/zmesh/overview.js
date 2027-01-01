@@ -7,27 +7,59 @@
 'require zmesh.api as api';
 'require zmesh.floorplan as floorplan';
 
-/* Coverage preference is stored by zmesh.coverage; keep this literal in sync
- * so the toggle renders even when the optional coverage module is unavailable. */
-var COV_ENABLED_KEY = 'zmesh.fp.coverage.v1';
 var covToggleSeq = 0;
-function covEnabledSync() {
-	try {
-		return window.localStorage.getItem(COV_ENABLED_KEY) === '1';
-	} catch (e) {
-		return false;
+
+function renderCoverageBar(svg, plan, nodes) {
+	var enabled = floorplan.coverageEnabled();
+	var id = 'zmesh-fp-cov-toggle-' + (++covToggleSeq);
+	var hint = E('span', { 'class': 'zmesh-fp-cov-hint' });
+	var input = E('input', { 'type': 'checkbox', 'class': 'zmesh-fp-cov-input', 'id': id });
+	input.checked = enabled;
+	var label = E('label', {
+		'class': 'zmesh-fp-cov-toggle' + (enabled ? ' is-on' : ''),
+		'for': id,
+		'title': _('Generate a Wi-Fi coverage map from 802.11s signal strength with transmit-power fallback')
+	}, [
+		input,
+		E('span', { 'class': 'zmesh-fp-cov-track' }, [ E('span', { 'class': 'zmesh-fp-cov-thumb' }) ]),
+		E('span', { 'class': 'zmesh-fp-cov-label' }, [ _('Coverage Map') ])
+	]);
+
+	function refresh() {
+		if (svg.isConnected === false)
+			return;
+		var points = svg._zmeshCoveragePlacements ? svg._zmeshCoveragePlacements() : {};
+		api.refreshCoverage(svg, plan, nodes, points).then(function(active) {
+			if (svg.isConnected === false)
+				return;
+			hint.textContent = !enabled ? '' : (active ?
+				_('Coverage generated from 802.11s signal strength (IE / nl80211, power fallback)') :
+				_('No paired router power or signal strength data available'));
+			hint.classList.toggle('is-warn', enabled && !active);
+			label.classList.toggle('is-empty', enabled && !active);
+		});
 	}
-}
-function covSetEnabledSync(on) {
-	try {
-		if (on)
-			window.localStorage.setItem(COV_ENABLED_KEY, '1');
-		else
-			window.localStorage.removeItem(COV_ENABLED_KEY);
-		return true;
-	} catch (e) {
-		return false;
-	}
+
+	input.addEventListener('change', function() {
+		if (!floorplan.setCoverageEnabled(input.checked)) {
+			input.checked = enabled;
+			ui.addTimeLimitedNotification(null, E('p', {}, _('Unable to save coverage map preference.')), 4000, 'danger');
+			return;
+		}
+		enabled = input.checked;
+		label.classList.toggle('is-on', enabled);
+		refresh();
+	});
+	/* LuCI attaches the new SVG after renderContent(), including on a poll. */
+	if (enabled)
+		window.requestAnimationFrame(refresh);
+	return {
+		refresh: refresh,
+		node: E('div', { 'class': 'zmesh-fp-cov-bar' }, [
+			E('span', { 'class': 'zmesh-fp-cov-count' }, [ _('Placed devices: %d').format(nodes.length) ]),
+			E('span', { 'class': 'zmesh-fp-cov-ctrl' }, [ label, hint ])
+		])
+	};
 }
 
 /* Poll only rebuilds the DOM when the dashboard payload actually changes.
@@ -1002,10 +1034,13 @@ return view.extend({
 				try {
 					var obj = JSON.parse(String(reader.result || ''));
 					var res = floorplan.importState(obj);
-					covSetEnabledSync(!!res.coverage);
+					var preferenceSaved = floorplan.setCoverageEnabled(!!res.coverage);
 					ui.hideModal();
 					self.mountContent(container, data);
-					ui.addTimeLimitedNotification(null, E('p', {}, _('Floor plan configuration imported.')), 3000, 'notice');
+					if (preferenceSaved)
+						ui.addTimeLimitedNotification(null, E('p', {}, _('Floor plan configuration imported.')), 3000, 'notice');
+					else
+						ui.addTimeLimitedNotification(null, E('p', {}, _('Unable to save coverage map preference.')), 4000, 'warning');
 				} catch (err) {
 					statusEl.textContent = api.safeErrorText(err, _('Failed to import the selected configuration.'));
 					statusEl.className = 'zmesh-fp-upload-status is-error';
@@ -1911,8 +1946,13 @@ return view.extend({
 				var layoutMode = floorplan.getLayoutMode();
 				var isFloorplan = (layoutMode === 'floorplan');
 				var activePlan = floorplan.getActivePlan();
+				var coverageBar;
 				var topoSvg = api.renderMeshTopologySvg(nodes, function(n) { self.showNodeDetailModal(n, container, nodes); }, {
 					style: topoStyle, layout: layoutMode, plan: activePlan,
+					onPlacementChanged: function() {
+						if (coverageBar)
+							coverageBar.refresh();
+					},
 					onRoomMoved: function(roomId, dxPx, dyPx) {
 						try {
 							var res = floorplan.translateEditableRoom(activePlan.id, roomId, dxPx, dyPx);
@@ -1935,75 +1975,8 @@ return view.extend({
 					}
 				});
 				var topoWrap = E('div', { 'class': 'zmesh-topo-wrap' + (topoStyle === 'modern' ? ' zmesh-topo-modern-wrap' : '') + (isFloorplan ? ' zmesh-fp-wrap' : '') }, [ topoSvg ]);
-				var covOn = covEnabledSync();
-				var covHintEl = E('span', { 'class': 'zmesh-fp-cov-hint' });
-				var covToggleId = 'zmesh-fp-cov-toggle-' + (++covToggleSeq);
-				var covCheckbox = E('input', {
-					'type': 'checkbox',
-					'class': 'zmesh-fp-cov-input',
-					'id': covToggleId
-				});
-				covCheckbox.checked = covOn;
-				var covControl = E('label', {
-					'class': 'zmesh-fp-cov-toggle' + (covOn ? ' is-on' : ''),
-					'for': covToggleId,
-					'title': _('Generate a Wi-Fi coverage map from 802.11s signal strength with transmit-power fallback')
-				}, [
-					covCheckbox,
-					E('span', { 'class': 'zmesh-fp-cov-track' }, [ E('span', { 'class': 'zmesh-fp-cov-thumb' }) ]),
-					E('span', { 'class': 'zmesh-fp-cov-label' }, [ _('Coverage Map') ])
-				]);
-				function covSvg() {
-					return topoWrap.querySelector('.zmesh-fp-svg');
-				}
-				function covPlacements() {
-					var svgEl = covSvg();
-					return (svgEl && svgEl._zmeshCoveragePlacements) ? svgEl._zmeshCoveragePlacements() : {};
-				}
-				function covApply() {
-					var svgEl = covSvg();
-					if (!svgEl)
-						return;
-					api.loadCoverage().then(function() {
-						if (svgEl.isConnected === false)
-							return;
-						if (api.coverage && typeof api.coverage.refreshSvg === 'function')
-							api.coverage.refreshSvg(svgEl, activePlan, nodes, covPlacements());
-						updateCovHint();
-					});
-				}
-				function updateCovHint() {
-					/* renderMeshTopologySvg() already called coverage.refreshSvg()
-					 * and stored its prepared state on the SVG; reuse that result
-					 * instead of decoding every client IE a second time on mount. */
-					var svgEl = covSvg();
-					var hasSources = !!(svgEl && svgEl._zmeshCoverage);
-					covHintEl.textContent = covOn ?
-						(hasSources ?
-							_('Coverage generated from 802.11s signal strength (IE / nl80211, power fallback)') :
-							_('No paired router power or signal strength data available')) : '';
-					covHintEl.classList.toggle('is-warn', covOn && !hasSources);
-					covControl.classList.toggle('is-empty', covOn && !hasSources);
-				}
-				updateCovHint();
-				if (covOn && !api.coverage)
-					covApply();
-				covCheckbox.addEventListener('change', function() {
-					var want = !!covCheckbox.checked;
-					if (!covSetEnabledSync(want)) {
-						covCheckbox.checked = covOn;
-						ui.addTimeLimitedNotification(null, E('p', {}, _('Unable to save coverage map preference.')), 4000, 'danger');
-						return;
-					}
-					covOn = want;
-					covControl.classList.toggle('is-on', covOn);
-					covApply();
-					updateCovHint();
-				});
-				var covBar = isFloorplan ? E('div', { 'class': 'zmesh-fp-cov-bar' }, [
-					E('span', { 'class': 'zmesh-fp-cov-count' }, [ _('Placed devices: %d').format(nodes.length) ]),
-					E('span', { 'class': 'zmesh-fp-cov-ctrl' }, [ covControl, covHintEl ])
-				]) : '';
+				if (isFloorplan)
+					coverageBar = renderCoverageBar(topoSvg, activePlan, nodes);
 				var layoutSwitch = E('div', { 'class': 'zmesh-style-switch zmesh-layout-switch', 'role': 'group', 'aria-label': _('Layout Mode') }, [
 					E('button', {
 						'type': 'button',
@@ -2151,7 +2124,7 @@ return view.extend({
 							topoMergeBtn,
 							topoResetBtn
 						]),
-						covBar,
+						coverageBar ? coverageBar.node : '',
 						E('div', { 'class': 'zmesh-topo-legend' }, legendItems.concat([
 							E('span', { 'class': 'zmesh-topo-legend-hint' },
 								isFloorplan ? _('Drag a device or an empty room area; long-press a room to edit, add or remove rooms.') :
