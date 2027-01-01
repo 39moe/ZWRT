@@ -225,12 +225,30 @@ function scheduleFlush() {
 	Promise.resolve().then(flushPersist);
 }
 
+/* Only these non-credential UI keys may enter localStorage or be synced to
+ * /etc/zmesh/topology_ui.json. Mirrors the rpcd save_topology_store whitelist. */
+var ALLOWED_STORE_KEYS = {
+	'zmesh.topo.layout.v1': true,
+	'zmesh.topo.style.v1': true,
+	'zmesh.topo.pos.v1.modern': true,
+	'zmesh.topo.pos.v1.classic': true,
+	'zmesh.fp.plan.v1': true,
+	'zmesh.fp.pos.v2': true,
+	'zmesh.fp.edit.v1': true,
+	'zmesh.fp.custom.v1': true,
+	'zmesh.fp.expanded.v1': true,
+	'zmesh.fp.groups.v1': true,
+	'zmesh.fp.coverage.v1': true
+};
+
 function storeGet(key) {
 	return Object.prototype.hasOwnProperty.call(MEM_STORE, key) ? MEM_STORE[key] : null;
 }
 
 function storeSet(key, val) {
-	var s = String(val == null ? '' : val);
+	if (!ALLOWED_STORE_KEYS[key] || typeof val !== 'string')
+		return false;
+	var s = String(val);
 	MEM_STORE[key] = s;
 	delete PENDING_DEL[key];
 	PENDING_SET[key] = s;
@@ -239,6 +257,8 @@ function storeSet(key, val) {
 }
 
 function storeRemove(key) {
+	if (!ALLOWED_STORE_KEYS[key])
+		return;
 	delete MEM_STORE[key];
 	delete PENDING_SET[key];
 	PENDING_DEL[key] = true;
@@ -575,10 +595,17 @@ function normalizeRoom(r, idx) {
 	var canon = (r && r.nameNum && (r.name === 'New Room' || r.name === 'Room')) ?
 		{ name: r.name, nameNum: String(r.nameNum), explicit: false } :
 		canonicalRoomName(r && r.name);
-	out.id = String((r && r.id) || ('room-' + idx + '-' + Date.now()));
-	out.name = canon.name.replace(/[\u0000-\u001f]/g, '').slice(0, 40);
-	out.nameNum = canon.nameNum || '';
-	out.kind = String((r && r.kind) || 'room');
+	var cleanText = function(v, max) {
+		return String(v == null ? '' : v)
+			.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+			.trim()
+			.slice(0, max);
+	};
+	var rid = cleanText(r && r.id, 48);
+	out.id = /^[A-Za-z0-9_.:-]+$/.test(rid) ? rid : ('room-' + idx + '-' + Date.now());
+	out.name = cleanText(canon.name, 40);
+	out.nameNum = cleanText(canon.nameNum, 16);
+	out.kind = cleanText((r && r.kind) || 'room', 24).replace(/[^A-Za-z0-9_.:-]/g, '') || 'room';
 	out.mw = clampNum(isFinite(mw) ? mw : 3, ROOM_MIN_M, ROOM_MAX_M);
 	out.mh = clampNum(isFinite(mh) ? mh : 2.8, ROOM_MIN_M, ROOM_MAX_M);
 	out.mx = isFinite(mx) ? mx : 0;
@@ -1199,20 +1226,46 @@ function clamp01(v) {
 
 /* ---- SVG rendering ---------------------------------------------------- */
 
-function svgNode(tag, attrs, children) {
-	var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+var SAFE_SVG_TAG = /^[a-zA-Z][a-zA-Z0-9:_-]*$/;
+var SAFE_SVG_ATTR = /^[a-zA-Z][a-zA-Z0-9:_-]*$/;
+var SAFE_SVG_HREF = /^(?:\/(?:[^/\\"'<>\s\x00-\x1f][^\\"'<>\s\x00-\x1f]*)?|data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+)$/i;
+
+function safeSvgHref(v) {
+	return SAFE_SVG_HREF.test(String(v == null ? '' : v)) ? String(v) : '';
+}
+
+/* Shared SVG constructor: whitelists tag/attribute names, rejects on* event
+ * handlers and restricts href/xlink:href to same-origin paths or raster image
+ * data URLs (PNG/JPEG/WebP/GIF; never SVG/script). */
+function safeSvgNode(tag, attrs, children, doc) {
+	if (!SAFE_SVG_TAG.test(String(tag || '')))
+		return null;
+	doc = doc || ((typeof document !== 'undefined' && document) ? document :
+		((typeof globalThis !== 'undefined' && globalThis.document) ||
+		 (typeof window !== 'undefined' && window.document)));
+	if (!doc || typeof doc.createElementNS !== 'function')
+		return null;
+	var el = doc.createElementNS('http://www.w3.org/2000/svg', String(tag));
 	Object.keys(attrs || {}).forEach(function(k) {
-		if (attrs[k] !== null && attrs[k] !== undefined)
-			el.setAttribute(k, String(attrs[k]));
+		if (attrs[k] === null || attrs[k] === undefined)
+			return;
+		if (!SAFE_SVG_ATTR.test(k) || /^on/i.test(k))
+			return;
+		var s = String(attrs[k]);
+		if ((k === 'href' || k === 'xlink:href') && !safeSvgHref(s))
+			return;
+		el.setAttribute(k, s);
 	});
 	(children || []).forEach(function(c) {
 		if (typeof c === 'string')
-			el.appendChild(document.createTextNode(c));
+			el.appendChild(doc.createTextNode(c));
 		else if (c)
 			el.appendChild(c);
 	});
 	return el;
 }
+
+var svgNode = safeSvgNode;
 
 function touchOuter(tpl, rm, side) {
 	return (tpl.outer || []).some(function(o) {
@@ -1764,7 +1817,128 @@ function buildEditorPreviewSvg(rooms, planId, opts) {
 	return svg;
 }
 
+/* ---- Export / import of locally saved floor plan configuration -------- */
+/* The coverage toggle key is owned by zmesh.coverage; keep this literal in
+ * sync so a backup restores the full visual state of the floor plan. */
+var COVERAGE_KEY = 'zmesh.fp.coverage.v1';
+var EXPORT_FORMAT = 'zmesh-floorplan';
+var EXPORT_VERSION = 1;
+var EXPORT_MAX_LEN = 3500000;
+
+function exportState() {
+	var rawCustom = storeGet(CUSTOM_KEY);
+	var custom = null;
+	if (rawCustom) {
+		try {
+			var co = JSON.parse(rawCustom);
+			var du = sanitizeDataUrl(co && co.dataUrl);
+			if (du) {
+				var asp = Number(co.aspect);
+				custom = {
+					dataUrl: du,
+					name: String(co.name || '').slice(0, 80),
+					aspect: isFinite(asp) && asp > 0 ? clampNum(asp, 0.3, 2.0) : (720 / 1000)
+				};
+			}
+		} catch (e) {}
+	}
+	return {
+		format: EXPORT_FORMAT,
+		version: EXPORT_VERSION,
+		exportedAt: new Date().toISOString(),
+		layoutMode: getLayoutMode() === 'topology' ? 'topology' : 'floorplan',
+		planId: getPlanId(),
+		coverage: storeGet(COVERAGE_KEY) === '1',
+		custom: custom,
+		positions: loadAllPositions(),
+		edits: loadEdits()
+	};
+}
+
+function sanitizeExportedEdits(obj) {
+	var out = {};
+	if (!obj || typeof obj !== 'object' || Array.isArray(obj))
+		return out;
+	Object.keys(obj).slice(0, 40).forEach(function(pid) {
+		if (!/^[A-Za-z0-9_-]{1,64}$/.test(pid))
+			return;
+		var entry = obj[pid];
+		if (!entry || !Array.isArray(entry.rooms) || entry.rooms.length > 60)
+			return;
+		var rooms = entry.rooms.map(function(r, idx) { return normalizeRoom(r, idx); });
+		if (rooms.length)
+			out[pid] = { rooms: rooms };
+	});
+	return out;
+}
+
+function sanitizeExportedPositions(obj) {
+	var out = {};
+	if (!obj || typeof obj !== 'object' || Array.isArray(obj))
+		return out;
+	Object.keys(obj).slice(0, 40).forEach(function(pid) {
+		if (!/^[A-Za-z0-9_-]{1,64}$/.test(pid))
+			return;
+		var clean = sanitizePositionMap(obj[pid]);
+		if (Object.keys(clean).length)
+			out[pid] = clean;
+	});
+	return out;
+}
+
+function importState(obj) {
+	if (!obj || typeof obj !== 'object' || obj.format !== EXPORT_FORMAT || +obj.version !== EXPORT_VERSION)
+		throw new Error(_('Unsupported floor plan configuration file.'));
+	var custom = null;
+	if (obj.custom != null) {
+		if (typeof obj.custom !== 'object' || Array.isArray(obj.custom))
+			throw new Error(_('Invalid custom floor plan image in the configuration file.'));
+		var du = sanitizeDataUrl(obj.custom.dataUrl);
+		if (!du || du.length > MAX_CUSTOM_DATA_LEN)
+			throw new Error(_('Invalid custom floor plan image in the configuration file.'));
+		var asp = Number(obj.custom.aspect);
+		custom = {
+			dataUrl: du,
+			name: String(obj.custom.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 80),
+			aspect: isFinite(asp) && asp > 0 ? clampNum(asp, 0.3, 2.0) : (720 / 1000)
+		};
+	}
+	var validPlans = TEMPLATES.map(function(t) { return t.id; });
+	if (custom)
+		validPlans.push('custom');
+	var planId = validPlans.indexOf(String(obj.planId)) >= 0 ? String(obj.planId) : DEFAULT_TEMPLATE_ID;
+	var positions = sanitizeExportedPositions(obj.positions);
+	var edits = sanitizeExportedEdits(obj.edits);
+	var layoutMode = (obj.layoutMode === 'topology') ? 'topology' : 'floorplan';
+	var coverage = obj.coverage === true;
+	/* Keep the imported custom image within the router-side topology_ui.json
+	 * ceiling (650000 chars for zmesh.fp.custom.v1, 700000 total), matching
+	 * saveCustomPlan() and rpcd/ucode/luci.zmesh. */
+	var customPayload = custom ? JSON.stringify(custom) : '';
+	if (customPayload.length > 650000)
+		throw new Error(_('Could not save the floor plan: browser storage is full. Try a smaller image.'));
+	/* Validate everything before writing so a malformed file never wipes state. */
+	if (custom && !storeSet(CUSTOM_KEY, customPayload))
+		throw new Error(_('Could not save the imported floor plan: browser storage is full.'));
+	if (!custom)
+		storeRemove(CUSTOM_KEY);
+	if (!storeSet(POS_KEY, JSON.stringify(positions)) ||
+	    !storeSet(EDIT_KEY, JSON.stringify(edits)) ||
+	    !storeSet(PLAN_KEY, planId) ||
+	    !storeSet(MODE_KEY, layoutMode))
+		throw new Error(_('Could not save the imported floor plan: browser storage is full.'));
+	return {
+		planId: planId,
+		layoutMode: layoutMode,
+		coverage: coverage,
+		hasCustom: !!custom,
+		rooms: (edits[planId] && edits[planId].rooms) ? edits[planId].rooms.length : 0
+	};
+}
+
 return baseclass.extend({
+	exportState: exportState,
+	importState: importState,
 	listTemplates: listTemplates,
 	getTemplate: getTemplate,
 	getLayoutMode: getLayoutMode,
@@ -1785,6 +1959,8 @@ return baseclass.extend({
 	buildBackgroundGroup: buildBackgroundGroup,
 	buildRoomOverlayGroup: buildRoomOverlayGroup,
 	buildPreviewSvg: buildPreviewSvg,
+	safeSvgNode: safeSvgNode,
+	safeSvgHref: safeSvgHref,
 	buildPreviewForId: buildPreviewForId,
 	getEditableRooms: getEditableRooms,
 	saveEditableRooms: saveEditableRooms,

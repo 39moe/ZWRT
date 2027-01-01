@@ -1,0 +1,257 @@
+'use strict';
+/* Offline regression tests for the front-end performance fixes:
+ *  - poll digest short-circuit (no DOM rebuild on identical dashboard)
+ *  - coverage overlay lazy load (no coverage.js/signal_ie.js when disabled)
+ *  - incremental link overlay reuse by data-link
+ *  - higher-resolution heat raster (160 px wide)
+ *  - bounded 4-slot planPpm LRU
+ *  - WPS ticker stops when countdown reaches zero
+ */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { loadModule, loadPo } = require('./load_luci');
+
+const ROOT = path.join(__dirname, '..');
+const RES = path.join(ROOT, 'htdocs/luci-static/resources');
+const data = require('./fixture_gen').buildFixture();
+const tr = loadPo();
+let passed = 0, failed = 0;
+const cases = [];
+function test(name, fn) { cases.push([name, fn]); }
+
+const mem = {};
+const win = {
+	localStorage: {
+		getItem: (k) => (k in mem ? mem[k] : null),
+		setItem: (k, v) => { mem[k] = String(v); },
+		removeItem: (k) => { delete mem[k]; }
+	}
+};
+const signal_ie = loadModule(path.join(RES, 'zmesh/signal_ie.js'), { window: win });
+const floorplan = loadModule(path.join(RES, 'zmesh/floorplan.js'), { window: win });
+
+function miniDom() {
+	const nodes = [];
+	function matches(n, sel) {
+		return sel.split(',').some((part) => {
+			part = part.trim();
+			return part.startsWith('.') ? n.classList.contains(part.slice(1)) : n.tag === part;
+		});
+	}
+	function findAll(root, sel) {
+		const out = [];
+		(function walk(n) {
+			(n.children || []).forEach((ch) => {
+				if (matches(ch, sel)) out.push(ch);
+				walk(ch);
+			});
+		})(root);
+		return out;
+	}
+	const doc = {
+		nodes,
+		createElementNS(ns, tag) {
+			const n = {
+				tag, attrs: {}, children: [], parentNode: null, textContent: '',
+				classList: {
+					_s: new Set(),
+					add(c) { this._s.add(c); },
+					remove(c) { this._s.delete(c); },
+					contains(c) { return this._s.has(c); }
+				},
+				setAttribute(k, v) {
+					this.attrs[k] = String(v);
+					if (k === 'class')
+						this.classList._s = new Set(String(v).split(/\s+/).filter(Boolean));
+				},
+				getAttribute(k) { return this.attrs[k] || null; },
+				hasAttribute(k) { return k in this.attrs; },
+				removeAttribute(k) { delete this.attrs[k]; },
+				get childNodes() { return this.children; },
+				appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+				insertBefore(c, ref) {
+					c.parentNode = this;
+					const i = ref ? this.children.indexOf(ref) : -1;
+					if (i < 0) this.children.push(c);
+					else this.children.splice(i, 0, c);
+					return c;
+				},
+				removeChild(c) {
+					const i = this.children.indexOf(c);
+					if (i >= 0) this.children.splice(i, 1);
+					c.parentNode = null;
+					return c;
+				},
+				querySelector(sel) { return findAll(n, sel)[0] || null; },
+				querySelectorAll(sel) { return findAll(n, sel); }
+			};
+			nodes.push(n);
+			return n;
+		},
+		createElement(tag) {
+			const el = doc.createElementNS('', tag);
+			if (tag === 'canvas') {
+				el.getContext = () => ({
+					createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+					putImageData: () => {}
+				});
+				el.toDataURL = () => 'data:image/png;base64,STUB';
+			}
+			return el;
+		}
+	};
+	return doc;
+}
+
+test('heat raster uses 160px grid for sharper low-cost PNG', () => {
+	const doc = miniDom();
+	const coverage = loadModule(path.join(RES, 'zmesh/coverage.js'), {
+		window: win, document: doc, _: (s) => tr[s] || s, signal_ie, floorplan
+	});
+	mem['zmesh.fp.coverage.v1'] = '1';
+	const plan = floorplan.getTemplate(data.planId);
+	const rep = coverage.prepare(plan, data.nodes, data.placements, 'gradTest');
+	const canvas = doc.nodes.find((n) => n.tag === 'canvas');
+	assert(canvas, 'canvas created');
+	assert.strictEqual(canvas.width, 160);
+	assert.strictEqual(canvas.height, 109);
+	assert(rep && rep.sig);
+});
+
+test('link overlay reuses <line> and badge nodes on telemetry update', () => {
+	const doc = miniDom();
+	const coverage = loadModule(path.join(RES, 'zmesh/coverage.js'), {
+		window: win, document: doc, _: (s) => tr[s] || s, signal_ie, floorplan
+	});
+	mem['zmesh.fp.coverage.v1'] = '1';
+	const plan = floorplan.getTemplate(data.planId);
+	const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	svg.classList.add('zmesh-fp-svg');
+	assert(coverage.refreshSvg(svg, plan, data.nodes, data.placements));
+	const group = svg.querySelector('.zmesh-fp-coverage-links');
+	assert(group, 'link group present');
+	const before = group.children.filter((n) => n.tag === 'line');
+	const beforeBadges = group.children.filter((n) => n.getAttribute && n.getAttribute('data-link-badge'));
+	assert(before.length > 0, 'lines rendered');
+	assert.strictEqual(beforeBadges.length, before.length, 'each link has a badge');
+	const changedPlacements = JSON.parse(JSON.stringify(data.placements));
+	changedPlacements['n:mesh-r0'].x += 12;
+	assert(coverage.refreshSvg(svg, plan, data.nodes, changedPlacements));
+	const after = group.children.filter((n) => n.tag === 'line');
+	assert.strictEqual(after.length, before.length, 'no duplicate or removed lines');
+	after.forEach((line, i) => assert.strictEqual(line, before[i], 'line DOM node reused: ' + i));
+	const afterBadges = group.children.filter((n) => n.getAttribute && n.getAttribute('data-link-badge'));
+	afterBadges.forEach((badge, i) => assert.strictEqual(badge, beforeBadges[i], 'badge DOM node reused: ' + i));
+});
+
+test('planPpm LRU keeps 4 distinct plans without thrashing', () => {
+	const plans = [0, 1, 2, 3, 4].map((i) => {
+		const p = JSON.parse(JSON.stringify(data.planId ? floorplan.getTemplate(data.planId) : {}));
+		p.id = 'p' + i;
+		p.width = 1000 + i;
+		return p;
+	});
+	const v0 = [0, 1, 2, 3].map((i) => signal_ie.planPpm(plans[i]));
+	for (let i = 3; i >= 0; i--)
+		assert.strictEqual(signal_ie.planPpm(plans[i]), v0[i], 'plan ' + i + ' retained in 4-slot LRU');
+	assert.strictEqual(signal_ie.planPpm(plans[4]), signal_ie.planPpm(plans[4]), 'new plan stable');
+	assert.strictEqual(signal_ie.planPpm(plans[3]), v0[3], 'recent plan still retained');
+});
+
+test('coverage modules are not requested while overlay is disabled', () => {
+	delete mem['zmesh.fp.coverage.v1'];
+	const src = fs.readFileSync(path.join(RES, 'zmesh/api.js'), 'utf8');
+	let requireCalls = 0;
+	const L = { require: () => { requireCalls++; return Promise.resolve(null); }, resource: (p) => p };
+	const apiFn = new Function('baseclass', 'form', 'rpc', 'uci', 'ui', 'L', 'window', 'floorplan', 'document', src);
+	const api = apiFn({ extend: (o) => o }, {}, { declare: () => () => Promise.resolve({}) }, {}, {}, L, win, floorplan, undefined);
+	api.refreshCoverage({ isConnected: true }, null, [], {});
+	assert.strictEqual(requireCalls, 0, 'no dynamic require when coverage is off');
+	mem['zmesh.fp.coverage.v1'] = '1';
+	api.refreshCoverage({ isConnected: true }, null, [], {});
+	assert.strictEqual(requireCalls, 1, 'lazy require only when enabled');
+	delete mem['zmesh.fp.coverage.v1'];
+});
+
+function loadOverview(mock) {
+	const src = fs.readFileSync(path.join(ROOT, 'htdocs/luci-static/resources/view/zmesh/overview.js'), 'utf8');
+	const fn = new Function('view', 'dom', 'poll', 'ui', 'L', 'E', '_', 'api', 'floorplan', 'window', 'document', src);
+	return fn(mock.view, mock.dom, mock.poll, mock.ui, mock.L, mock.E, mock._, mock.api, mock.floorplan, mock.window, mock.document);
+}
+
+test('poll skips DOM rebuild when dashboard digest is unchanged', async () => {
+	let contentCalls = 0, pollInterval = 0;
+	const d = { enabled: true, role: 'controller', nodes: [{ node_id: 'a', alias: 'A' }], clients: [] };
+	const mock = {
+		view: { extend: (o) => o },
+		dom: { content: () => { contentCalls++; } },
+		poll: { add: (fn, sec) => { pollInterval = sec; } },
+		ui: {},
+		L: { resolveDefault: (p, fallback) => Promise.resolve(fallback) },
+		E: () => ({ querySelector: () => null }),
+		_: (s) => s,
+		api: {
+			getDashboard: () => Promise.resolve(JSON.parse(JSON.stringify(d))),
+			getAcOverview: () => Promise.resolve(null),
+			ensureTopoStore: () => Promise.resolve(null),
+			isTopoDragging: () => false
+		},
+		floorplan: {},
+		window: { setInterval: () => 1, clearInterval: () => {} },
+		document: { body: { contains: () => true }, hidden: false }
+	};
+	const view = loadOverview(mock);
+	view.renderContent = () => [];
+	const container = { querySelector: () => null };
+	view.render(d);
+	assert.strictEqual(contentCalls, 1, 'initial mount');
+	assert.strictEqual(pollInterval, 5, 'default 5s poll interval preserved');
+	await view.refresh(container);
+	assert.strictEqual(contentCalls, 1, 'identical dashboard must not rebuild DOM');
+	await view.refresh(container);
+	assert.strictEqual(contentCalls, 1, 'repeated identical dashboard still skips rebuild');
+	d.nodes[0].alias = 'B';
+	await view.refresh(container);
+	assert.strictEqual(contentCalls, 2, 'changed dashboard triggers exactly one rebuild');
+	await view.refresh(container);
+	assert.strictEqual(contentCalls, 2, 'new digest cached');
+});
+
+test('WPS ticker stops automatically at zero', () => {
+	let tickFn = null, clears = 0;
+	const mock = {
+		view: { extend: (o) => o },
+		dom: { content: () => {} },
+		poll: { add: () => {} },
+		ui: {},
+		L: {}, E: () => ({}), _: (s) => s, api: {}, floorplan: {},
+		window: { setInterval: (fn) => { tickFn = fn; return 42; }, clearInterval: () => { clears++; } },
+		document: { body: { contains: () => true } }
+	};
+	const view = loadOverview(mock);
+	view.pairRemainLocal = 2;
+	view.startWpsTicker({ querySelector: () => null });
+	assert(tickFn, 'ticker started only while pairing');
+	tickFn();
+	assert.strictEqual(view.pairRemainLocal, 1);
+	assert.strictEqual(clears, 0);
+	tickFn();
+	assert.strictEqual(view.pairRemainLocal, 0);
+	assert.strictEqual(clears, 1, 'interval cleared on zero');
+});
+
+(async () => {
+	for (const [name, fn] of cases) {
+		try {
+			await fn();
+			passed++;
+			console.log('PASS ' + name);
+		} catch (e) {
+			failed++;
+			console.error('FAIL ' + name + ': ' + e.stack);
+		}
+	}
+	console.log('\nPerformance regression suite:', passed, 'passed,', failed, 'failed');
+	process.exit(failed ? 1 : 0);
+})();
