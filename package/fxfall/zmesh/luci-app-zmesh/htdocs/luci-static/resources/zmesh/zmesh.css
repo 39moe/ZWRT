@@ -42,6 +42,9 @@
 	--zmesh-fp-label: rgba(71, 85, 105, 0.62);
 	--zmesh-fp-area: rgba(100, 116, 139, 0.50);
 	--zmesh-fp-halo: rgba(255, 255, 255, 0.55);
+	--zmesh-fp-label-halo: rgba(255, 255, 255, 0.82);
+	--zmesh-fp-label-3d: rgba(15, 23, 42, 0.94);
+	--zmesh-fp-area-3d: rgba(71, 85, 105, 0.82);
 	--zmesh-fp-chip-bg: rgba(255, 255, 255, 0.34);
 	--zmesh-fp-chip-border: rgba(148, 163, 184, 0.16);
 	--zmesh-fp-grain: rgba(122, 84, 44, 0.055);
@@ -109,6 +112,9 @@ body.dark .zmesh-modal {
 	--zmesh-fp-label: rgba(203, 213, 225, 0.56);
 	--zmesh-fp-area: rgba(148, 163, 184, 0.46);
 	--zmesh-fp-halo: rgba(15, 23, 42, 0.52);
+	--zmesh-fp-label-halo: rgba(15, 23, 42, 0.82);
+	--zmesh-fp-label-3d: rgba(241, 245, 249, 0.94);
+	--zmesh-fp-area-3d: rgba(203, 213, 225, 0.82);
 	--zmesh-fp-chip-bg: rgba(15, 23, 42, 0.30);
 	--zmesh-fp-chip-border: rgba(148, 163, 184, 0.14);
 	--zmesh-fp-grain: rgba(255, 255, 255, 0.03);
@@ -1236,7 +1242,7 @@ body.dark .zmesh-modal {
 	letter-spacing: 0.25px;
 	pointer-events: none;
 	paint-order: stroke fill;
-	stroke: var(--zmesh-fp-halo);
+	stroke: var(--zmesh-fp-label-halo, rgba(255, 255, 255, 0.82));
 	stroke-width: 2.5px;
 	stroke-linejoin: round;
 }
@@ -2105,6 +2111,153 @@ body.dark .zmesh-fp-cov-hint.is-warn,
 .zmesh-fp-iso-wall-inner { fill: var(--zmesh-fp-walls2); }
 .zmesh-fp-iso-base-side { fill: #64748b; opacity: 0.45; }
 .zmesh-fp-iso-base-side2 { fill: #334155; opacity: 0.35; }
+
+.zmesh-fp-cam-bar {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+	margin-left: 4px;
+}
+.zmesh-fp-cam-grp {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex: 0 0 auto;
+	padding-left: 4px;
+	margin-left: 2px;
+	border-left: 1px solid var(--zmesh-border);
+}
+.zmesh-fp-cam-grp:first-child,
+.zmesh-fp-cam-grp[data-grp="yaw"] {
+	padding-left: 0;
+	margin-left: 0;
+	border-left: none;
+}
+.zmesh-fp-grp-lbl {
+	font-size: 10.5px;
+	line-height: 1;
+	font-weight: 600;
+	color: var(--zmesh-muted);
+	white-space: nowrap;
+	align-self: center;
+}
+.zmesh-fp-cam-readout {
+	font-size: 11px;
+	line-height: 1;
+	opacity: 0.75;
+	white-space: nowrap;
+	font-family: var(--zmesh-mono);
+	font-variant-numeric: tabular-nums;
+	align-self: center;
+	margin-left: 2px;
+}
+.zmesh-fp-cam-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 30px;
+	min-height: 30px;
+	padding: 3px 8px;
+	font-size: 14px;
+	line-height: 1;
+	border-radius: 6px;
+	background: var(--zmesh-surface);
+	border: 1px solid var(--zmesh-border);
+	color: var(--zmesh-text);
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.zmesh-fp-cam-btn:hover:not([disabled]):not(.is-active):not([aria-pressed="true"]) {
+	background: var(--zmesh-surface-alt);
+	border-color: var(--zmesh-border-strong);
+	color: var(--zmesh-text);
+}
+.zmesh-fp-cam-btn:active:not([disabled]) {
+	background: var(--zmesh-accent-soft);
+	border-color: var(--zmesh-accent);
+}
+.zmesh-fp-cam-btn:focus-visible {
+	outline: 2px solid var(--zmesh-accent);
+	outline-offset: 1px;
+}
+.zmesh-fp-cam-btn[aria-pressed="true"],
+.zmesh-fp-cam-btn.is-active {
+	background: var(--zmesh-accent-soft);
+	border-color: var(--zmesh-accent);
+	color: var(--zmesh-accent);
+}
+.zmesh-fp-cam-btn:disabled,
+.zmesh-fp-cam-btn[disabled] {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+.zmesh-fp-cam-preset {
+	min-width: 0;
+	padding: 3px 8px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0;
+}
+
+/* 3D-only label/area contrast boost so the flat 2D plan look stays unchanged.
+ * The main viewer SVG is flagged either directly (data-iso="1") or, as
+ * floorplan.js currently does, via its .zmesh-fp-art[data-iso="1"] group and
+ * .zmesh-fp-iso-edges layer, which :has() detects. Rules are kept in separate
+ * blocks so browsers without :has() still apply the first one. */
+.zmesh-fp-svg[data-iso="1"] .zmesh-fp-label {
+	fill: var(--zmesh-fp-label-3d, rgba(15, 23, 42, 0.94));
+}
+.zmesh-fp-svg[data-iso="1"] .zmesh-fp-area {
+	fill: var(--zmesh-fp-area-3d, rgba(71, 85, 105, 0.82));
+}
+.zmesh-fp-svg:has(.zmesh-fp-art[data-iso="1"]) .zmesh-fp-label {
+	fill: var(--zmesh-fp-label-3d, rgba(15, 23, 42, 0.94));
+}
+.zmesh-fp-svg:has(.zmesh-fp-art[data-iso="1"]) .zmesh-fp-area {
+	fill: var(--zmesh-fp-area-3d, rgba(71, 85, 105, 0.82));
+}
+.zmesh-fp-svg:has(.zmesh-fp-iso-edges) .zmesh-fp-label {
+	fill: var(--zmesh-fp-label-3d, rgba(15, 23, 42, 0.94));
+}
+.zmesh-fp-svg:has(.zmesh-fp-iso-edges) .zmesh-fp-area {
+	fill: var(--zmesh-fp-area-3d, rgba(71, 85, 105, 0.82));
+}
+.zmesh-fp-art[data-iso="1"] .zmesh-fp-label {
+	fill: var(--zmesh-fp-label-3d, rgba(15, 23, 42, 0.94));
+}
+.zmesh-fp-art[data-iso="1"] .zmesh-fp-area {
+	fill: var(--zmesh-fp-area-3d, rgba(71, 85, 105, 0.82));
+}
+/* Heat-map labels in 3D keep the same high-contrast halo as other 3D labels
+ * instead of the faint floor-coloured coverage halo. */
+.zmesh-fp-svg[data-iso="1"].has-coverage .zmesh-fp-label {
+	paint-order: stroke fill;
+	stroke: var(--zmesh-fp-label-halo, rgba(255, 255, 255, 0.82));
+	stroke-opacity: 1;
+	stroke-width: 2.5px;
+}
+.zmesh-fp-svg.has-coverage:has(.zmesh-fp-art[data-iso="1"]) .zmesh-fp-label {
+	paint-order: stroke fill;
+	stroke: var(--zmesh-fp-label-halo, rgba(255, 255, 255, 0.82));
+	stroke-opacity: 1;
+	stroke-width: 2.5px;
+}
+.zmesh-fp-svg.has-coverage:has(.zmesh-fp-iso-edges) .zmesh-fp-label {
+	paint-order: stroke fill;
+	stroke: var(--zmesh-fp-label-halo, rgba(255, 255, 255, 0.82));
+	stroke-opacity: 1;
+	stroke-width: 2.5px;
+}
+/* Low pitch: area captions pile up under perspective, drop them and let
+ * api.js hide remaining colliding label groups. */
+.zmesh-fp-svg.is-low-pitch .zmesh-fp-area {
+	display: none;
+}
+.zmesh-fp-label-group.is-label-avoided {
+	display: none;
+}
 body.dark .zmesh-fp-iso-wall-top { fill: #cbd5e1; }
 
 /* Wall material shading in isometric view */
@@ -2192,6 +2345,17 @@ body.dark .zmesh-fp-merge-src-label { fill: #93c5fd; stroke: rgba(15,23,42,0.85)
 
 @media (max-width: 760px) {
 	.zmesh-fp-floor-bar .zmesh-btn, .zmesh-fp-floor-bar .zmesh-btn-sm,
+	.zmesh-fp-cam-btn { min-height: 40px; }
+	.zmesh-fp-cam-btn { min-width: 40px; min-height: 40px; }
+	.zmesh-fp-grp-lbl { display: none; }
+	.zmesh-fp-cam-bar {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		max-width: 100%;
+		-webkit-overflow-scrolling: touch;
+	}
+	.zmesh-fp-cam-bar > * { flex: 0 0 auto; }
+	.zmesh-fp-wrap { min-height: 240px; }
 	.zmesh-fp-floor-btn, .zmesh-fp-view-btn, .zmesh-fp-floor-select,
 	.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn {
 		min-height: 40px; box-sizing: border-box;
@@ -2204,10 +2368,11 @@ body.dark .zmesh-fp-merge-src-label { fill: #93c5fd; stroke: rgba(15,23,42,0.85)
 }
 
 @media (pointer: coarse) {
-	.zmesh-fp-floor-bar .zmesh-btn, .zmesh-fp-floor-select, .zmesh-fp-floor-btn,
+	.zmesh-fp-cam-btn, .zmesh-fp-floor-bar .zmesh-btn, .zmesh-fp-floor-select, .zmesh-fp-floor-btn,
 	.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn, .zmesh-fp-merge-chip, .zmesh-fp-cov-toggle {
 		min-height: 40px;
 	}
+	.zmesh-fp-cam-btn { min-width: 40px; min-height: 40px; }
 }
 
 @media (max-width: 560px) {

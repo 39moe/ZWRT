@@ -1489,6 +1489,105 @@ function sameDragPointer(start, e) {
 	return start.pointerId == null || e.pointerId === start.pointerId;
 }
 
+/* Low-pitch 3D label avoidance: at very shallow camera pitches room labels
+ * visibly pile up, so hide the secondary area row of lower-priority labels
+ * that collide with a kept label, and hide the whole label group if it still
+ * overlaps.  Strictly a no-op in 2D and for normal 3D pitches (>= 15 deg). */
+function applyLowPitchLabelAvoidance(svg, isoMode, isoM, plan) {
+	if (!isoMode || !isoM || !isoM.cam || !(Number(isoM.cam.pitch) < 15))
+		return false;
+	if (!svg || !svg.classList)
+		return false;
+	svg.classList.add('is-low-pitch');
+	var layer = (typeof svg.querySelector === 'function') ? svg.querySelector('.zmesh-fp-label-layer') : null;
+	if (!layer || typeof layer.querySelectorAll !== 'function')
+		return true;
+	var groups = Array.prototype.slice.call(layer.querySelectorAll('.zmesh-fp-label-group'));
+	if (!groups.length)
+		return true;
+	var areaById = {};
+	(plan && Array.isArray(plan.rooms) ? plan.rooms : []).forEach(function(rm) {
+		if (rm && rm.id != null)
+			areaById[String(rm.id)] = (Number(rm.w) || 0) * (Number(rm.h) || 0);
+	});
+	function parseTranslate(g) {
+		var tr = (g.getAttribute && g.getAttribute('transform')) || '';
+		var mt = /translate\(\s*([-+0-9.eE]+)[ ,]+([-+0-9.eE]+)\s*\)/.exec(tr);
+		return mt ? { x: Number(mt[1]) || 0, y: Number(mt[2]) || 0 } : { x: 0, y: 0 };
+	}
+	function boxOf(g) {
+		var off = parseTranslate(g);
+		var chip = (typeof g.querySelector === 'function') ? g.querySelector('.zmesh-fp-label-chip') : null;
+		var x, y, w, h;
+		if (chip) {
+			x = Number(chip.getAttribute('x')); y = Number(chip.getAttribute('y'));
+			w = Number(chip.getAttribute('width')); h = Number(chip.getAttribute('height'));
+		}
+		if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) {
+			var ax = Number(g.getAttribute('data-anchor-x')), ay = Number(g.getAttribute('data-anchor-y'));
+			if (!isFinite(ax) || !isFinite(ay))
+				return null;
+			var nameEl = (typeof g.querySelector === 'function') ? g.querySelector('.zmesh-fp-label') : null;
+			var fs = (nameEl && Number(nameEl.getAttribute('font-size'))) || 13;
+			var txt = (nameEl && nameEl.textContent) || '';
+			w = Math.min(220, Math.max(40, txt.length * fs * 0.78 + 28));
+			h = fs * 1.45 + 12;
+			x = ax - w / 2; y = ay - h / 2;
+		}
+		/* A small safety margin compensates for font metrics differences
+		 * between the estimate above and the rendered glyphs. */
+		return { x: x + off.x - 4, y: y + off.y - 4, w: w + 8, h: h + 8 };
+	}
+	function overlaps(a, b) {
+		return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+	}
+	var items = [];
+	groups.forEach(function(g, idx) {
+		var rid = String((g.getAttribute && g.getAttribute('data-room-id')) || '');
+		var box = boxOf(g);
+		if (!box)
+			return;
+		items.push({ g: g, idx: idx, area: (rid in areaById) ? areaById[rid] : -1, box: box });
+	});
+	/* Larger rooms keep their label; equal areas fall back to DOM order. */
+	items.sort(function(a, b) { return (b.area - a.area) || (a.idx - b.idx); });
+	var placed = [];
+	items.forEach(function(it) {
+		var g = it.g, box = it.box;
+		var hit = false;
+		for (var i = 0; i < placed.length; i++) {
+			if (overlaps(box, placed[i])) { hit = true; break; }
+		}
+		if (hit) {
+			var areaEl = (typeof g.querySelector === 'function') ? g.querySelector('.zmesh-fp-area') : null;
+			var delta = 0;
+			if (areaEl) {
+				var afs = Number(areaEl.getAttribute('font-size')) || 10;
+				delta = afs + 5;
+				try {
+					if (areaEl.style)
+						areaEl.style.display = 'none';
+					areaEl.setAttribute('style', 'display:none');
+				} catch (e) {}
+			}
+			if (delta > 0) {
+				box = { x: box.x, y: box.y, w: box.w, h: Math.max(12, box.h - delta) };
+				hit = false;
+				for (var j = 0; j < placed.length; j++) {
+					if (overlaps(box, placed[j])) { hit = true; break; }
+				}
+			}
+		}
+		if (hit) {
+			if (g.classList)
+				g.classList.add('is-label-avoided');
+			return;
+		}
+		placed.push(box);
+	});
+	return true;
+}
+
 function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 	opts = opts || {};
 	var list = Array.isArray(nodes) ? nodes : [];
@@ -3160,6 +3259,7 @@ function renderFloorplanTopologySvg(nodes, onSelectNode, opts) {
 	syncIsoPositions();
 	if (svg._zmeshPlaceRoomLabels)
 		svg._zmeshPlaceRoomLabels();
+	applyLowPitchLabelAvoidance(svg, isoMode, isoM, plan);
 	return svg;
 }
 

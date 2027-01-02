@@ -411,10 +411,35 @@ function badgeGeom(rm, grade, W, H) {
 	return { compact: compact, bw: bw, bh: bh, bx: bx, by: by };
 }
 
-function applyBadgeGeom(g, rm, grade, geom) {
+/* Screen offset that maps the badge's plan-space local centre onto the
+ * projected room centre.  Returns null outside 3D (no matrix / helper). */
+function badgeIsoOffset(rm, geom, isoMatrix) {
+	if (!isoMatrix || !floorplan || typeof floorplan.projectPoint !== 'function')
+		return null;
+	var rx = num(rm.x), ry = num(rm.y), rw = num(rm.w), rh = num(rm.h);
+	if (rx === null || ry === null)
+		return null;
+	var p = floorplan.projectPoint(isoMatrix, rx + (rw || 0) / 2, ry + (rh || 0) / 2, 0);
+	if (!p || !isFinite(p.x) || !isFinite(p.y))
+		return null;
+	return {
+		dx: Math.round((p.x - (geom.bx + geom.bw / 2)) * 100) / 100,
+		dy: Math.round((p.y - (geom.by + geom.bh / 2)) * 100) / 100
+	};
+}
+
+function applyBadgeGeom(g, rm, grade, geom, isoMatrix) {
 	var compact = geom.compact;
 	g.setAttribute('class', 'zmesh-fp-cov-badge' + (compact ? ' is-compact' : ''));
 	g.setAttribute('data-grade', grade.key);
+	/* 3D: position the (axis-aligned, screen-space) badge at the projected
+	 * room centre; the badge itself is never rotated or skewed. */
+	var off = badgeIsoOffset(rm, geom, isoMatrix);
+	if (off) {
+		g.setAttribute('transform', 'translate(' + off.dx + ',' + off.dy + ')');
+	} else if (typeof g.removeAttribute === 'function') {
+		g.removeAttribute('transform');
+	}
 	var rect = g.querySelector('.zmesh-fp-cov-badge-bg');
 	if (rect) {
 		rect.setAttribute('x', geom.bx);
@@ -472,16 +497,31 @@ function buildBadge(rm, grade, W, H) {
 	return g;
 }
 
+function updateLegendGradient(legend, gradId) {
+	if (!legend)
+		return;
+	var grad = legend.querySelector('linearGradient');
+	if (grad && grad.getAttribute('id') !== gradId)
+		grad.setAttribute('id', gradId);
+	var swatch = legend.querySelector('[data-cov-swatch]');
+	if (swatch)
+		swatch.setAttribute('fill', 'url(#' + gradId + ')');
+}
+
 /* Reuse badge DOM nodes across refreshes: only changed attributes/text are
- * touched when link or calibration telemetry updates the overlay. */
-function updateBadgeGroup(group, specs, gradId) {
+ * touched when link or calibration telemetry updates the overlay.
+ * ctx.isoMatrix (optional) switches badges to upright screen-space placement;
+ * ctx.legend references the legend node, which in 3D lives in its own
+ * untransformed root-level `.zmesh-fp-coverage-legend` wrapper. */
+function updateBadgeGroup(group, specs, gradId, ctx) {
+	var isoMatrix = (ctx && ctx.isoMatrix) || null;
 	var byId = Object.create(null);
 	Array.prototype.slice.call(group.childNodes).forEach(function(ch) {
 		var id = (ch.getAttribute && ch.getAttribute('data-room-id')) || '';
 		if (id && !byId[id])
 			byId[id] = ch;
 	});
-	var legend = group.querySelector('.zmesh-fp-cov-legend');
+	var legend = (ctx && ctx.legend) || group.querySelector('.zmesh-fp-cov-legend');
 	var keep = Object.create(null);
 	specs.forEach(function(spec) {
 		var rm = spec.room;
@@ -491,12 +531,15 @@ function updateBadgeGroup(group, specs, gradId) {
 		var id = String(rm.id == null ? '' : rm.id);
 		keep[id] = true;
 		var g = byId[id];
-		if (g)
-			applyBadgeGeom(g, rm, spec.grade, geom);
-		else {
+		if (g) {
+			applyBadgeGeom(g, rm, spec.grade, geom, isoMatrix);
+		} else {
 			g = buildBadge(rm, spec.grade, spec.W, spec.H);
-			if (g)
-				group.insertBefore(g, legend || null);
+			if (g) {
+				applyBadgeGeom(g, rm, spec.grade, geom, isoMatrix);
+				var ref = (legend && legend.parentNode === group) ? legend : null;
+				group.insertBefore(g, ref);
+			}
 		}
 	});
 	Array.prototype.slice.call(group.childNodes).forEach(function(ch) {
@@ -504,14 +547,7 @@ function updateBadgeGroup(group, specs, gradId) {
 		if (id && !keep[id] && ch.parentNode)
 			ch.parentNode.removeChild(ch);
 	});
-	if (legend) {
-		var grad = legend.querySelector('linearGradient');
-		if (grad && grad.getAttribute('id') !== gradId)
-			grad.setAttribute('id', gradId);
-		var swatch = legend.querySelector('[data-cov-swatch]');
-		if (swatch)
-			swatch.setAttribute('fill', 'url(#' + gradId + ')');
-	}
+	updateLegendGradient(legend, gradId);
 }
 
 function buildLegend(W, H, gradId) {
@@ -877,12 +913,16 @@ function prepare(plan, nodes, placements, gradId, preTel) {
 				badges.appendChild(badge);
 		});
 	}
-	badges.appendChild(buildLegend(W, H, gradId));
+	/* 2D keeps the legend inside the badge group (legacy layout); in 3D
+	 * refreshSvg moves it into a root-level untransformed wrapper. */
+	var legend = buildLegend(W, H, gradId);
+	badges.appendChild(legend);
 	var linkOverlay = buildLinkOverlay(tel.links, placements);
 	return {
 		heat: heat,
 		badges: badges,
 		badgeSpecs: badgeSpecs,
+		legend: legend,
 		gradId: gradId,
 		links: linkOverlay,
 		linkRecords: tel.links,
@@ -908,7 +948,11 @@ function refreshSvg(svg, plan, nodes, placements) {
 			nextSig = signature(plan, tel.sources, placements, true, tel.links, heatSig);
 		}
 	}
-	if (prev && prev.sig === nextSig) {
+	var isoM = svg._zmeshIsoMatrix || null;
+	var hasIso = !!(isoM && floorplan && typeof floorplan.projectPoint === 'function');
+	var isoSig = (isoM && floorplan && typeof floorplan.isoMatrixStr === 'function')
+		? floorplan.isoMatrixStr(isoM) : '';
+	if (prev && prev.sig === nextSig && (prev.isoSig || '') === isoSig) {
 		svg._zmeshCovSig = nextSig;
 		return false;
 	}
@@ -917,9 +961,10 @@ function refreshSvg(svg, plan, nodes, placements) {
 	nextSig = next ? next.sig : '';
 	var existingBadges = svg.querySelector('.zmesh-fp-coverage-badges');
 	var existingLinks = svg.querySelector('.zmesh-fp-coverage-links');
-	Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-coverage-heat, .zmesh-fp-coverage-badges, .zmesh-fp-coverage-links'))
+	var existingLegendWrap = svg.querySelector('.zmesh-fp-coverage-legend');
+	Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-coverage-heat, .zmesh-fp-coverage-badges, .zmesh-fp-coverage-links, .zmesh-fp-coverage-legend'))
 		.forEach(function(el) {
-			if (el !== existingBadges && el !== existingLinks && el.parentNode)
+			if (el !== existingBadges && el !== existingLinks && el !== existingLegendWrap && el.parentNode)
 				el.parentNode.removeChild(el);
 		});
 	if (!next) {
@@ -927,6 +972,8 @@ function refreshSvg(svg, plan, nodes, placements) {
 			existingBadges.parentNode.removeChild(existingBadges);
 		if (existingLinks && existingLinks.parentNode)
 			existingLinks.parentNode.removeChild(existingLinks);
+		if (existingLegendWrap && existingLegendWrap.parentNode)
+			existingLegendWrap.parentNode.removeChild(existingLegendWrap);
 		svg._zmeshCoverage = null;
 		svg._zmeshCovSig = '';
 		svg.classList.remove('has-coverage');
@@ -955,9 +1002,9 @@ function refreshSvg(svg, plan, nodes, placements) {
 	}
 	var overlay = svg.querySelector('.zmesh-fp-rooms');
 	var badgesGroup = existingBadges || next.badges;
-	if (existingBadges)
-		updateBadgeGroup(existingBadges, next.badgeSpecs, gradId);
-	else if (overlay && overlay.parentNode === svg)
+	if (existingBadges) {
+		/* already attached */
+	} else if (overlay && overlay.parentNode === svg)
 		svg.insertBefore(next.badges, overlay.nextSibling);
 	else
 		svg.appendChild(next.badges);
@@ -967,18 +1014,66 @@ function refreshSvg(svg, plan, nodes, placements) {
 		svg.insertBefore(next.links, badgesGroup.nextSibling);
 	else
 		svg.appendChild(next.links);
-	if (svg._zmeshIsoMatrix && floorplan && floorplan.isoMatrixStr) {
-		var mStr = floorplan.isoMatrixStr(svg._zmeshIsoMatrix);
+	/* The legend node is reused across refreshes regardless of where the
+	 * previous layout kept it (inside the badge group in 2D, or inside the
+	 * root-level wrapper in 3D). */
+	var legendEl = null;
+	if (existingLegendWrap && existingLegendWrap.querySelector)
+		legendEl = existingLegendWrap.querySelector('.zmesh-fp-cov-legend');
+	if (!legendEl && existingBadges && existingBadges.querySelector)
+		legendEl = existingBadges.querySelector('.zmesh-fp-cov-legend');
+	if (!legendEl)
+		legendEl = next.legend || null;
+	if (hasIso) {
+		/* 3D: legend is a direct, untransformed child of the SVG root pinned
+		 * to the fixed viewBox corner (buildLegend uses bottom-right). */
+		var legendWrap = svgNode('g', {
+			'class': 'zmesh-fp-coverage-legend',
+			'pointer-events': 'none'
+		});
+		if (legendEl)
+			legendWrap.appendChild(legendEl);
+		svg.appendChild(legendWrap);
+		if (existingLegendWrap && existingLegendWrap !== legendWrap && existingLegendWrap.parentNode)
+			existingLegendWrap.parentNode.removeChild(existingLegendWrap);
+		svg._zmeshLegendWrap = legendWrap;
+	} else {
+		/* 2D: keep legacy layout (legend inside the badge group). */
+		if (existingLegendWrap && existingLegendWrap.parentNode)
+			existingLegendWrap.parentNode.removeChild(existingLegendWrap);
+		if (legendEl && badgesGroup && legendEl.parentNode !== badgesGroup)
+			badgesGroup.appendChild(legendEl);
+		svg._zmeshLegendWrap = null;
+	}
+	/* Never accumulate duplicate legend nodes. */
+	if (typeof svg.querySelectorAll === 'function') {
+		Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-cov-legend')).forEach(function(el) {
+			if (el !== legendEl && el.parentNode)
+				el.parentNode.removeChild(el);
+		});
+	}
+	if (hasIso && floorplan && typeof floorplan.isoMatrixStr === 'function') {
+		var mStr = floorplan.isoMatrixStr(isoM);
 		next.links.setAttribute('transform', mStr);
-		next.badges.setAttribute('transform', mStr);
 		if (existingLinks)
 			existingLinks.setAttribute('transform', mStr);
-		if (existingBadges)
-			existingBadges.setAttribute('transform', mStr);
+	} else if (existingLinks && typeof existingLinks.removeAttribute === 'function') {
+		/* Switching back to 2D: links must not keep a stale iso matrix. */
+		existingLinks.removeAttribute('transform');
 	}
+	/* 3D badges live in screen coordinates: the badges group itself must never
+	 * carry the iso transform; each badge carries its own translation. */
+	if (typeof badgesGroup.removeAttribute === 'function')
+		badgesGroup.removeAttribute('transform');
+	updateBadgeGroup(badgesGroup, next.badgeSpecs, gradId, {
+		isoMatrix: hasIso ? isoM : null,
+		legend: legendEl
+	});
 	/* Point _zmeshCoverage only at groups actually attached to the SVG. */
 	next.badges = badgesGroup;
 	next.links = existingLinks || next.links;
+	next.legend = legendEl;
+	next.isoSig = isoSig;
 	svg._zmeshCoverage = next;
 	svg._zmeshCovSig = next.sig;
 	return true;

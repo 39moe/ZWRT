@@ -10,6 +10,7 @@
 var covToggleSeq = 0;
 var mergeRenderGen = 0;
 var mergeCovBatchGen = 0;
+var mergeProjGen = 0;
 
 function buildMaterialSection() {
 	var mats = [
@@ -343,7 +344,7 @@ function renderFloorMergePanelSvg(panelIdx, plan, baseNodes, allState) {
 	}
 
 	function clearMergeCoverageLayers() {
-		Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-coverage-heat, .zmesh-fp-coverage-badges, .zmesh-fp-coverage-links'))
+		Array.prototype.slice.call(svg.querySelectorAll('.zmesh-fp-coverage-heat, .zmesh-fp-coverage-badges, .zmesh-fp-coverage-links, .zmesh-fp-coverage-legend'))
 			.forEach(function(el) { if (el.parentNode) el.parentNode.removeChild(el); });
 		svg._zmeshCoverage = null;
 		svg._zmeshCovSig = '';
@@ -395,14 +396,16 @@ function renderCoverageBar(svg, plan, nodes, viewCtx) {
 	]);
 
 	var covReqToken = 0;
+	var activeSvg = svg;
 	function refresh() {
-		if (!svg || svg.isConnected === false)
+		var curSvg = activeSvg;
+		if (!curSvg || curSvg.isConnected === false)
 			return;
 		var myToken = ++covReqToken;
-		var points = svg._zmeshCoveragePlacements ? svg._zmeshCoveragePlacements() : {};
+		var points = curSvg._zmeshCoveragePlacements ? curSvg._zmeshCoveragePlacements() : {};
 		var inputs = buildFloorCoverageInputs(plan, nodes, points);
-		api.refreshCoverage(svg, plan, inputs.nodes, inputs.placements).then(function(active) {
-			if (myToken !== covReqToken || svg.isConnected === false)
+		api.refreshCoverage(curSvg, plan, inputs.nodes, inputs.placements).then(function(active) {
+			if (myToken !== covReqToken || curSvg.isConnected === false)
 				return;
 			hint.textContent = !enabled ? '' : (active ?
 				_('Coverage generated from 802.11s signal strength (IE / nl80211, power fallback)') +
@@ -520,8 +523,8 @@ function renderCoverageBar(svg, plan, nodes, viewCtx) {
 		'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-zoom-val',
 		'title': _('Reset room zoom'),
 		'click': function() {
-			if (!svg || typeof svg._zmeshSetZoom !== 'function') return;
-			zoomCur = svg._zmeshSetZoom(1);
+			if (!activeSvg || typeof activeSvg._zmeshSetZoom !== 'function') return;
+			zoomCur = activeSvg._zmeshSetZoom(1);
 			syncZoomBtns();
 		}
 	}, [ Math.round(zoomCur * 100) + '%' ]);
@@ -531,8 +534,8 @@ function renderCoverageBar(svg, plan, nodes, viewCtx) {
 		'aria-label': _('Zoom out rooms (keep device size)'),
 		'title': _('Zoom out rooms (keep device size)'),
 		'click': function() {
-			if (!svg || typeof svg._zmeshSetZoom !== 'function') return;
-			zoomCur = svg._zmeshSetZoom(zoomCur - 0.2);
+			if (!activeSvg || typeof activeSvg._zmeshSetZoom !== 'function') return;
+			zoomCur = activeSvg._zmeshSetZoom(zoomCur - 0.2);
 			syncZoomBtns();
 		}
 	}, [ '−' ]);
@@ -542,24 +545,190 @@ function renderCoverageBar(svg, plan, nodes, viewCtx) {
 		'aria-label': _('Zoom in rooms (keep device size)'),
 		'title': _('Zoom in rooms (keep device size)'),
 		'click': function() {
-			if (!svg || typeof svg._zmeshSetZoom !== 'function') return;
-			zoomCur = svg._zmeshSetZoom(zoomCur + 0.2);
+			if (!activeSvg || typeof activeSvg._zmeshSetZoom !== 'function') return;
+			zoomCur = activeSvg._zmeshSetZoom(zoomCur + 0.2);
 			syncZoomBtns();
 		}
 	}, [ '+' ]);
 	function syncZoomBtns() {
 		zoomValBtn.textContent = Math.round(zoomCur * 100) + '%';
-		zoomOutBtn.disabled = !svg || typeof svg._zmeshSetZoom !== 'function' || zoomCur <= 0.81;
-		zoomInBtn.disabled = !svg || typeof svg._zmeshSetZoom !== 'function' || zoomCur >= 2.39;
+		zoomOutBtn.disabled = !activeSvg || typeof activeSvg._zmeshSetZoom !== 'function' || zoomCur <= 0.81;
+		zoomInBtn.disabled = !activeSvg || typeof activeSvg._zmeshSetZoom !== 'function' || zoomCur >= 2.39;
 	}
 	syncZoomBtns();
 	var zoomGroup = E('span', { 'class': 'zmesh-fp-zoom-group' }, [ zoomOutBtn, zoomValBtn, zoomInBtn ]);
 
+	var camBar = null;
+	var camBtns = {};
+	var camReadout = null;
+	var CAM_DEFAULT = { yaw: 45, pitch: 30, zoom: 1, panX: 0, panY: 0 };
+	function notifyCamSaveFail() {
+		try {
+			if (typeof ui !== 'undefined' && ui && typeof ui.addTimeLimitedNotification === 'function')
+				ui.addTimeLimitedNotification(null, E('p', {}, _('Unable to save 3D view preference.')), 3000, 'danger');
+		} catch (e) {}
+	}
+	function readCam() {
+		var cur = null;
+		try {
+			cur = (floorplan.getView3DCamera && floorplan.getView3DCamera()) || null;
+		} catch (e) {
+			cur = null;
+		}
+		var out = { yaw: CAM_DEFAULT.yaw, pitch: CAM_DEFAULT.pitch, zoom: CAM_DEFAULT.zoom, panX: CAM_DEFAULT.panX, panY: CAM_DEFAULT.panY };
+		if (cur && typeof cur === 'object') {
+			if (isFinite(Number(cur.yaw))) out.yaw = Number(cur.yaw);
+			if (isFinite(Number(cur.pitch))) out.pitch = Number(cur.pitch);
+			if (isFinite(Number(cur.zoom))) out.zoom = Number(cur.zoom);
+			if (isFinite(Number(cur.panX))) out.panX = Number(cur.panX);
+			if (isFinite(Number(cur.panY))) out.panY = Number(cur.panY);
+		}
+		return out;
+	}
+	function computeFitPressed() {
+		var v = viewCtx && viewCtx.view;
+		if (!v) return false;
+		if (v.topoExpanded) return true;
+		var tw = (viewCtx && viewCtx.container) ? viewCtx.container.querySelector('.zmesh-topo-wrap') : null;
+		if (tw) return !(tw.classList && tw.classList.contains('zmesh-topo-capped'));
+		return true;
+	}
+	function updateCamButtons() {
+		if (!camBar) return;
+		var cam = readCam();
+		if (camReadout)
+			camReadout.textContent = Math.round(cam.yaw) + '° / ' + Math.round(cam.pitch) + '° / ' + cam.zoom.toFixed(2) + '×';
+		var dis = {
+			'tilt-up': cam.pitch >= 45,
+			'tilt-down': cam.pitch <= 5,
+			'zoom-in': cam.zoom >= 3,
+			'zoom-out': cam.zoom <= 0.4,
+			'pan-left': cam.panX <= -900,
+			'pan-right': cam.panX >= 900,
+			'pan-up': cam.panY <= -900,
+			'pan-down': cam.panY >= 900
+		};
+		Object.keys(dis).forEach(function(k) {
+			if (camBtns[k]) camBtns[k].disabled = !!dis[k];
+		});
+		if (camBtns['fit-height'])
+			camBtns['fit-height'].setAttribute('aria-pressed', computeFitPressed() ? 'true' : 'false');
+	}
+	function handleCamClick(id) {
+		if (!camBar) return;
+		if (id === 'fit-height') {
+			/* Toggles the single-view topo wrap between collapsed and
+			 * full-height without rebuilding the whole 3D content. */
+			if (viewCtx && viewCtx.view && viewCtx.container) {
+				viewCtx.view.topoExpanded = !viewCtx.view.topoExpanded;
+				var tw = viewCtx.container.querySelector('.zmesh-topo-wrap');
+				if (tw)
+					viewCtx.view.syncTopoWrapUi(tw, tw.querySelector('.zmesh-topo-svg'),
+						viewCtx.view.topoToggleBtn || viewCtx.container.querySelector('.zmesh-btn-topo-toggle'),
+						tw.clientWidth);
+			}
+			updateCamButtons();
+			return;
+		}
+		var ok = true;
+		if (id === 'cam-reset') {
+			ok = floorplan.resetView3DCamera ? floorplan.resetView3DCamera() : false;
+		} else if (id === 'preset-top' || id === 'preset-iso' || id === 'preset-low') {
+			ok = floorplan.applyView3DPreset ? floorplan.applyView3DPreset(id.slice(7)) : false;
+		} else {
+			var cam = readCam();
+			if (id === 'yaw-left') cam.yaw -= 45;
+			else if (id === 'yaw-fine-left') cam.yaw -= 15;
+			else if (id === 'yaw-fine-right') cam.yaw += 15;
+			else if (id === 'yaw-right') cam.yaw += 45;
+			else if (id === 'tilt-up') cam.pitch += 10;
+			else if (id === 'tilt-down') cam.pitch -= 10;
+			else if (id === 'zoom-in') cam.zoom *= 1.15;
+			else if (id === 'zoom-out') cam.zoom /= 1.15;
+			else if (id === 'pan-left') cam.panX -= 60;
+			else if (id === 'pan-right') cam.panX += 60;
+			else if (id === 'pan-up') cam.panY -= 60;
+			else if (id === 'pan-down') cam.panY += 60;
+			ok = floorplan.setView3DCamera(cam);
+		}
+		if (ok === false)
+			notifyCamSaveFail();
+		updateCamButtons();
+		/* Lightweight projection-only refresh keeps the 3D camera smooth;
+		 * fall back to a full remount for older callers/tests. */
+		if (viewCtx && viewCtx.refresh3DProjection)
+			viewCtx.refresh3DProjection();
+		else if (viewCtx && viewCtx.view)
+			viewCtx.view.mountContent(viewCtx.container, viewCtx.data);
+	}
+	if (allow3d && view3d && floorplan.getView3DCamera) {
+		var CAM_BTN_CLS = 'zmesh-btn zmesh-btn-sm zmesh-fp-cam-btn';
+		var camGroups = [
+			{ grp: 'yaw', items: [
+				[ 'yaw-left', '\u21ba', _('Rotate 3D view left 45 degrees') ],
+				[ 'yaw-fine-left', '\u2039', _('Rotate 3D view left 15 degrees') ],
+				[ 'yaw-fine-right', '\u203a', _('Rotate 3D view right 15 degrees') ],
+				[ 'yaw-right', '\u21bb', _('Rotate 3D view right 45 degrees') ]
+			] },
+			{ grp: 'tilt', items: [
+				[ 'tilt-up', '\u2191', _('Tilt 3D view more overhead') ],
+				[ 'tilt-down', '\u2193', _('Tilt 3D view lower for stronger depth') ]
+			] },
+			{ grp: 'pan', items: [
+				[ 'pan-left', '\u21e6', _('Pan 3D view left') ],
+				[ 'pan-up', '\u21e7', _('Pan 3D view up') ],
+				[ 'pan-down', '\u21e9', _('Pan 3D view down') ],
+				[ 'pan-right', '\u21e8', _('Pan 3D view right') ]
+			] },
+			{ grp: 'zoom', items: [
+				[ 'zoom-in', '\uD83D\uDD0D+', _('Zoom in 3D view') ],
+				[ 'zoom-out', '\uD83D\uDD0D\u2212', _('Zoom out 3D view') ]
+			] },
+			{ grp: 'preset', items: [
+				[ 'preset-top', _('Top'), _('Top-down view preset') ],
+				[ 'preset-iso', _('Iso'), _('Isometric view preset') ],
+				[ 'preset-low', _('Low'), _('Low-angle view preset') ]
+			] },
+			{ grp: 'view', items: (mergeOn ? [] : [ [ 'fit-height', '\u21d5', _('Expand or collapse 3D view height') ] ]).concat([
+				[ 'cam-reset', '\u2302', _('Reset 3D view to default isometric angle') ]
+			]) }
+		];
+		var camGroupEls = camGroups.map(function(g) {
+			var grpEl = E('span', { 'class': 'zmesh-fp-cam-grp', 'data-grp': g.grp });
+			g.items.forEach(function(a) {
+				var attrs = {
+					'type': 'button',
+					'class': CAM_BTN_CLS + (g.grp === 'preset' ? ' zmesh-fp-cam-preset' : ''),
+					'data-cam': a[0],
+					'title': a[2],
+					'aria-label': a[2],
+					'click': function() { handleCamClick(a[0]); }
+				};
+				if (a[0] === 'fit-height')
+					attrs['aria-pressed'] = 'false';
+				var btn = E('button', attrs, [ a[1] ]);
+				camBtns[a[0]] = btn;
+				grpEl.appendChild(btn);
+			});
+			return grpEl;
+		});
+		camReadout = E('span', {
+			'class': 'zmesh-fp-cam-readout',
+			'aria-live': 'polite',
+			'aria-label': _('3D view angles and zoom')
+		}, [ '45° / 30° / 1.00×' ]);
+		camBar = E('div', { 'class': 'zmesh-fp-cam-bar', 'role': 'group', 'aria-label': _('3D View Controls') },
+			camGroupEls.concat([ camReadout ]));
+		updateCamButtons();
+	}
 	var floorBar = E('div', { 'class': 'zmesh-fp-floor-bar' }, [
 		mergeToggleBtn,
 		mergeChipsWrap,
 		viewToggleBtn,
+		E('span', { 'class': 'zmesh-fp-grp-lbl' }, [ _('Room zoom') ]),
 		zoomGroup,
+		camBar ? E('span', { 'class': 'zmesh-fp-grp-lbl' }, [ _('3D view') ]) : '',
+		camBar || '',
 		E('span', { 'class': 'zmesh-fp-floor-lbl' }, [ _('Floor') ]),
 		sel,
 		settingsBtn,
@@ -568,6 +737,16 @@ function renderCoverageBar(svg, plan, nodes, viewCtx) {
 
 	return {
 		refresh: refresh,
+		/* Lets a lightweight 3D re-render retarget coverage refresh at the
+		 * replacement SVG without rebuilding the whole bar. The room zoom
+		 * group follows the active SVG registry too. */
+		_zmeshSetActiveSvg: function(nextSvg) {
+			activeSvg = nextSvg;
+			zoomCur = (nextSvg && typeof nextSvg._zmeshZoom === 'number') ? nextSvg._zmeshZoom : 1;
+			syncZoomBtns();
+		},
+		_zmeshRefreshCoverage: refresh,
+		_zmeshUpdateCamButtons: function() { if (camBar) updateCamButtons(); },
 		node: E('div', { 'class': 'zmesh-fp-top-bars' }, [
 			floorBar,
 			E('div', { 'class': 'zmesh-fp-cov-bar' }, [
@@ -854,6 +1033,8 @@ return view.extend({
 					self.syncTopoWrapUi(wrap, svg, toggleBtn, wrap.clientWidth);
 			});
 		}
+		if (this._zmeshCovBar && this._zmeshCovBar._zmeshUpdateCamButtons)
+			this._zmeshCovBar._zmeshUpdateCamButtons();
 		if (this.topoScrollTop > 0)
 			wrap.scrollTop = this.topoScrollTop;
 		if (this.topoScrollLeft > 0)
@@ -2518,6 +2699,7 @@ return view.extend({
 
 	renderContent: function(data, container) {
 		var self = this;
+		self._zmeshCovBar = null;
 		var d = data || {};
 		var caps = d.wpad_caps || {};
 		var isEnabled = !!d.enabled;
@@ -2759,7 +2941,8 @@ return view.extend({
 				var coverageBar;
 				var topoSvg = null, topoWrap = null;
 				if (!mergeActiveNow) {
-					topoSvg = api.renderMeshTopologySvg(nodes, function(n) { self.showNodeDetailModal(n, container, nodes); }, {
+					var topoNodeClick = function(n) { self.showNodeDetailModal(n, container, nodes); };
+					var topoRenderOpts = {
 						style: topoStyle, layout: layoutMode, plan: activePlan,
 						onPlacementChanged: function() {
 							if (coverageBar)
@@ -2788,16 +2971,24 @@ return view.extend({
 						onGroupsChanged: function() {
 							self.mountContent(container, d);
 						}
-					});
+					};
+					topoSvg = api.renderMeshTopologySvg(nodes, topoNodeClick, topoRenderOpts);
 					topoWrap = E('div', { 'class': 'zmesh-topo-wrap' + (topoStyle === 'modern' ? ' zmesh-topo-modern-wrap' : '') + (isFloorplan ? ' zmesh-fp-wrap' : '') }, [ topoSvg ]);
+					/* Cached render inputs so a 3D camera change can swap in a fresh
+					 * projection SVG without a full mountContent rebuild. */
+					topoWrap._zmeshOrbitOpts = { onNodeClick: topoNodeClick, viewOpts: topoRenderOpts };
 				}
+				var viewCtx = { view: self, container: container, data: d };
 				if (isFloorplan)
-					coverageBar = renderCoverageBar(topoSvg, activePlan, nodes, { view: self, container: container, data: d });
+					coverageBar = renderCoverageBar(topoSvg, activePlan, nodes, viewCtx);
+				self._zmeshCovBar = coverageBar || null;
 				var mergedPanelsHost = null;
 				if (mergeActiveNow) {
 					mergedPanelsHost = E('div', { 'class': 'zmesh-fp-merge-grid' });
 					var gen = ++mergeRenderGen;
 					var pendingBuilds = [];
+					/* Panel descriptors kept for the lightweight 3D projection refresh. */
+					mergedPanelsHost._zmeshOrbitPanels = pendingBuilds;
 					mergePrefNow.floors.forEach(function(fi) {
 						if (!stAll.items[fi]) return;
 						var flObj = stAll.items[fi];
@@ -2894,6 +3085,60 @@ return view.extend({
 						}
 					}
 				}
+				/* Lightweight 3D-only refresh: re-render the projection SVG(s) in place
+				 * after a camera change instead of remounting the whole content. Never
+				 * attaches input listeners — pure SVG replacement. */
+				viewCtx.refresh3DProjection = function() {
+					if (!container || container.isConnected === false)
+						return;
+					var replaceChildIn = function(parent, oldEl, newEl) {
+						if (!parent || !newEl)
+							return;
+						if (oldEl && oldEl.parentNode === parent)
+							parent.replaceChild(newEl, oldEl);
+						else
+							parent.appendChild(newEl);
+					};
+					if (!mergeActiveNow && topoWrap && topoWrap._zmeshOrbitOpts) {
+						var opts = topoWrap._zmeshOrbitOpts;
+						var oldSvg = topoWrap.querySelector('.zmesh-topo-svg');
+						var newSvg = api.renderMeshTopologySvg(d.nodes || nodes || [], opts.onNodeClick, opts.viewOpts);
+						replaceChildIn(topoWrap, oldSvg, newSvg);
+						if (coverageBar && coverageBar._zmeshSetActiveSvg)
+							coverageBar._zmeshSetActiveSvg(newSvg);
+						if (coverageBar && coverageBar._zmeshRefreshCoverage)
+							coverageBar._zmeshRefreshCoverage();
+						if (coverageBar && coverageBar._zmeshUpdateCamButtons)
+							coverageBar._zmeshUpdateCamButtons();
+					} else if (mergeActiveNow && mergedPanelsHost && mergedPanelsHost._zmeshOrbitPanels) {
+						var stAll2 = floorplan.listFloors ? floorplan.listFloors() : { items: [], active: 0 };
+						var panels = mergedPanelsHost._zmeshOrbitPanels;
+						/* Skip panels that have not finished their lazy build yet. */
+						var projTargets = panels.filter(function(it) { return it && it.built && it.slot; });
+						var projGen = ++mergeProjGen;
+						var projStep = function(startIdx, batchSize) {
+							if (projGen !== mergeProjGen || mergedPanelsHost.isConnected === false)
+								return;
+							var end = Math.min(projTargets.length, startIdx + batchSize);
+							for (var pi = startIdx; pi < end; pi++) {
+								var pit = projTargets[pi];
+								if (pit.slot.isConnected === false)
+									continue;
+								/* it.built stays true while the SVG child is replaced. */
+								replaceChildIn(pit.slot, pit.slot.firstChild,
+									renderFloorMergePanelSvg(pit.fi, pit.plan, d.nodes || nodes || [], stAll2));
+							}
+							if (end < projTargets.length) {
+								var projRaf = (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') ?
+									window.requestAnimationFrame : function(cb) { return setTimeout(cb, 16); };
+								projRaf(function() { projStep(end, 1); });
+							}
+						};
+						projStep(0, 2);
+						if (coverageBar && coverageBar._zmeshUpdateCamButtons)
+							coverageBar._zmeshUpdateCamButtons();
+					}
+				};
 				var layoutSwitch = E('div', { 'class': 'zmesh-style-switch zmesh-layout-switch', 'role': 'group', 'aria-label': _('Layout Mode') }, [
 					E('button', {
 						'type': 'button',

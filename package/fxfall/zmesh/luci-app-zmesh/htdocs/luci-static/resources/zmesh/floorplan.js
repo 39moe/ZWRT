@@ -1965,21 +1965,231 @@ function setView3D(on) {
 	}
 }
 
-/* 30-degree isometric linear map from plan pixels to screen pixels. */
-function isoMatrix(plan) {
+/* CAD-style orbit camera parameters (yaw azimuth, pitch elevation, zoom, pan).
+ * The orbit projection rotates the plan by yaw and squashes it vertically by
+ * tan(pitch); at yaw=45 / pitch=30 / zoom=1 / pan=0 it reduces EXACTLY to the
+ * classic 30-degree isometric map below, so entering the camera (e.g. the
+ * first zoom click after a reset) is a continuous pure scale with no jump. */
+var VIEW3D_CAM_KEY = 'zmesh.fp.view3d.camera.v2';
+var VIEW3D_CAM_LEGACY_KEY = 'zmesh.fp.view3d.camera.v1';
+var VIEW3D_CAM_DEFAULT_PLAN = '_default';
+var CAM_MIN_PITCH = 5, CAM_MAX_PITCH = 45, CAM_MIN_ZOOM = 0.4, CAM_MAX_ZOOM = 3;
+var CAM_MAX_PAN = 900;
+var CAM_DEFAULT = { yaw: 45, pitch: 30, zoom: 1, panX: 0, panY: 0 };
+var VIEW3D_PRESETS = {
+	iso: { yaw: 45, pitch: 30, zoom: 1, panX: 0, panY: 0 },
+	top: { yaw: 45, pitch: 45, zoom: 1, panX: 0, panY: 0 },
+	low: { yaw: 45, pitch: 10, zoom: 1, panX: 0, panY: 0 }
+};
+
+function normalizeView3DCamera(o) {
+	if (!o || typeof o !== 'object')
+		return null;
+	var yaw = Number(o.yaw), pitch = Number(o.pitch), zoom = Number(o.zoom);
+	var panX = (o.panX === undefined || o.panX === null) ? 0 : Number(o.panX);
+	var panY = (o.panY === undefined || o.panY === null) ? 0 : Number(o.panY);
+	if (!isFinite(yaw) || !isFinite(pitch) || !isFinite(zoom) ||
+		!isFinite(panX) || !isFinite(panY))
+		return null;
+	return {
+		yaw: ((yaw % 360) + 360) % 360,
+		pitch: Math.max(CAM_MIN_PITCH, Math.min(CAM_MAX_PITCH, pitch)),
+		zoom: Math.max(CAM_MIN_ZOOM, Math.min(CAM_MAX_ZOOM, zoom)),
+		panX: Math.max(-CAM_MAX_PAN, Math.min(CAM_MAX_PAN, panX)),
+		panY: Math.max(-CAM_MAX_PAN, Math.min(CAM_MAX_PAN, panY))
+	};
+}
+
+function resolveView3DCameraPlanId(planId) {
+	if (planId !== undefined && planId !== null && String(planId) !== '')
+		return String(planId);
+	try {
+		var active = getActivePlan();
+		if (active && active.id !== undefined && active.id !== null && String(active.id) !== '')
+			return String(active.id);
+	} catch (e) {}
+	return VIEW3D_CAM_DEFAULT_PLAN;
+}
+
+function readView3DCameraStore() {
+	try {
+		var raw = window.localStorage.getItem(VIEW3D_CAM_KEY);
+		if (!raw)
+			return {};
+		var obj = JSON.parse(raw);
+		if (!obj || typeof obj !== 'object' || Array.isArray(obj))
+			return null;
+		return obj;
+	} catch (e) {
+		return null;
+	}
+}
+
+function getView3DCamera(planId) {
+	try {
+		var pid = resolveView3DCameraPlanId(planId);
+		var store = readView3DCameraStore();
+		if (store === null)
+			return null;
+		if (Object.prototype.hasOwnProperty.call(store, pid))
+			return normalizeView3DCamera(store[pid]);
+		/* Legacy single-camera value: only used as a fallback for a plan that
+		 * has no v2 entry yet; not migrated eagerly. */
+		var rawLegacy = window.localStorage.getItem(VIEW3D_CAM_LEGACY_KEY);
+		if (rawLegacy) {
+			var legacy = JSON.parse(rawLegacy);
+			if (legacy && typeof legacy === 'object' && !Array.isArray(legacy) &&
+				typeof legacy.yaw === 'number' && isFinite(legacy.yaw))
+				return normalizeView3DCamera(legacy);
+		}
+		return null;
+	} catch (e) {
+		return null;
+	}
+}
+
+function setView3DCamera(cam, planId) {
+	if (!cam || typeof cam !== 'object')
+		return false;
+	var pid = resolveView3DCameraPlanId(planId);
+	var cur = getView3DCamera(pid) || CAM_DEFAULT;
+	var next = normalizeView3DCamera({
+		yaw: (cam.yaw === undefined || cam.yaw === null) ? cur.yaw : cam.yaw,
+		pitch: (cam.pitch === undefined || cam.pitch === null) ? cur.pitch : cam.pitch,
+		zoom: (cam.zoom === undefined || cam.zoom === null) ? cur.zoom : cam.zoom,
+		panX: (cam.panX === undefined || cam.panX === null) ? cur.panX : cam.panX,
+		panY: (cam.panY === undefined || cam.panY === null) ? cur.panY : cam.panY
+	});
+	if (!next)
+		return false;
+	var store = readView3DCameraStore();
+	if (store === null)
+		store = {};
+	store[pid] = next;
+	try {
+		window.localStorage.setItem(VIEW3D_CAM_KEY, JSON.stringify(store));
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+function resetView3DCamera(planId) {
+	try {
+		var pid = resolveView3DCameraPlanId(planId);
+		var store = readView3DCameraStore();
+		if (store === null) {
+			window.localStorage.removeItem(VIEW3D_CAM_KEY);
+		} else if (Object.prototype.hasOwnProperty.call(store, pid)) {
+			delete store[pid];
+			if (Object.keys(store).length)
+				window.localStorage.setItem(VIEW3D_CAM_KEY, JSON.stringify(store));
+			else
+				window.localStorage.removeItem(VIEW3D_CAM_KEY);
+		}
+		/* The legacy value may have been serving this plan as a fallback. */
+		window.localStorage.removeItem(VIEW3D_CAM_LEGACY_KEY);
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+function listView3DPresets() {
+	return Object.keys(VIEW3D_PRESETS).map(function(id) {
+		var p = VIEW3D_PRESETS[id];
+		return { id: id, yaw: p.yaw, pitch: p.pitch, zoom: p.zoom, panX: p.panX, panY: p.panY };
+	});
+}
+
+function applyView3DPreset(name, planId) {
+	if (!name || !Object.prototype.hasOwnProperty.call(VIEW3D_PRESETS, name))
+		return false;
+	var next = normalizeView3DCamera(VIEW3D_PRESETS[name]);
+	if (!next)
+		return false;
+	return setView3DCamera(next, planId);
+}
+
+function defaultIsoMatrix(plan, scale, wallH) {
+	var W = Number(plan && plan.width) || 1000, H = Number(plan && plan.height) || 680;
+	var c30 = 0.8660254, s30 = 0.5;
+	var vSpan = (W + H) * s30;
+	return {
+		a: c30 * scale, b: s30 * scale,
+		c: -c30 * scale, d: s30 * scale,
+		e: W / 2 - ((W - H) * c30 * 0.5) * scale,
+		f: Math.max(wallH + 14, (H - vSpan * scale) * 0.5 + wallH * 0.35),
+		wallH: wallH
+	};
+}
+
+/* Axonometric linear map from plan pixels to screen pixels, driven by the
+ * optional orbit camera; falls back to the classic fixed 30-degree map. Fit is
+ * solved at zoom=1 so zoom scales the projection linearly and predictably. */
+function computeIsoMatrix(plan, cam) {
 	var W = Number(plan && plan.width) || 1000, H = Number(plan && plan.height) || 680;
 	var c30 = 0.8660254, s30 = 0.5;
 	var uSpan = (W + H) * c30, vSpan = (W + H) * s30;
 	var wallH = 28;
 	var scale = Math.min((W * 0.94) / uSpan, (H * 0.82) / vSpan);
-	var f = Math.max(wallH + 14, (H - vSpan * scale) * 0.5 + wallH * 0.35);
+	if (!cam)
+		return defaultIsoMatrix(plan, scale, wallH);
+	var isNeutral = !cam.panX && !cam.panY && cam.zoom === 1 &&
+		Math.abs(cam.yaw - CAM_DEFAULT.yaw) < 1e-9 &&
+		Math.abs(cam.pitch - CAM_DEFAULT.pitch) < 1e-9;
+	if (isNeutral) {
+		var m0 = defaultIsoMatrix(plan, scale, wallH);
+		m0.cam = cam;
+		return m0;
+	}
+	var rad = Math.PI / 180;
+	var rho = cam.yaw * rad;
+	/* Vertical squash normalised so pitch=30 reproduces the classic s30/c30
+	 * ratio exactly (upstream ships a rounded c30 constant). */
+	var q = Math.tan(cam.pitch * rad) / Math.tan(30 * rad) * (s30 / c30);
+	var cosr = Math.cos(rho), sinr = Math.sin(rho);
+	var corners = [ [ 0, 0 ], [ W, 0 ], [ W, H ], [ 0, H ] ];
+	function spanOf(k) {
+		var minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+		for (var i = 0; i < corners.length; i++) {
+			var u = k * (corners[i][0] * cosr - corners[i][1] * sinr);
+			var v = k * q * (corners[i][0] * sinr + corners[i][1] * cosr);
+			if (u < minU) minU = u;
+			if (u > maxU) maxU = u;
+			if (v < minV) minV = v;
+			if (v > maxV) maxV = v;
+		}
+		return { minU: minU, maxU: maxU, minV: minV, maxV: maxV };
+	}
+	/* Fit solved at zoom=1 with the ACTUAL yaw/pitch so every angle fills the
+	 * viewBox without overflowing; reduces to the upstream scale factor at the
+	 * default azimuth. */
+	var span1 = spanOf(Math.SQRT2 * c30 * scale);
+	var fit = Math.min((W * 0.94) / Math.max(span1.maxU - span1.minU, 1),
+		(H * 0.82) / Math.max(span1.maxV - span1.minV, 1), 1.35);
+	var K = Math.SQRT2 * c30 * scale * fit * cam.zoom;
+	var a = cosr * K, c = -sinr * K, b = sinr * K * q, d = cosr * K * q;
+	var sp = spanOf(K);
+	var minV = sp.minV, vCenterV = (sp.minV + sp.maxV) / 2;
 	return {
-		a: c30 * scale, b: s30 * scale,
-		c: -c30 * scale, d: s30 * scale,
-		e: W / 2 - ((W - H) * c30 * 0.5) * scale,
-		f: f,
-		wallH: wallH
+		a: a, b: b, c: c, d: d,
+		e: W / 2 - K * (W / 2 * cosr - H / 2 * sinr) + (cam.panX || 0),
+		/* Anchor the projected plan centre at H/2 + wallH*0.35 (identical to the
+		 * classic map when minV == 0), but never let the plan's top edge rise
+		 * above the wall headroom. Anchoring on the PROJECTED centre keeps the
+		 * floor plan on screen at every azimuth. */
+		f: Math.max(wallH + 14 - minV, H / 2 + wallH * 0.35 - vCenterV) + (cam.panY || 0),
+		/* Walls flatten extra beyond the classic pitch so a near top-down view
+		 * reads as a floor layout instead of tall extrusions. */
+		wallH: Math.max(6, Math.min(52, wallH * Math.cos(cam.pitch * rad) / c30 *
+			(cam.pitch <= 30 ? 1 : Math.max(0.3, 1 - (cam.pitch - 30) / 25)))),
+		cam: cam
 	};
+}
+
+function isoMatrix(plan) {
+	return computeIsoMatrix(plan, getView3DCamera());
 }
 
 function isoMatrixStr(m) {
@@ -2075,32 +2285,42 @@ function buildIsoWalls(plan, m) {
 			 * exterior load-bearing concrete by default; balcony-adjacent glass facades. */
 			if (rm.kind === 'balcony')
 				mat = 'glass';
-			edges.push({ x0: p[0], y0: p[1], x1: p[2], y1: p[3], mat: mat, sortY: p[1] + p[3], idx: idx });
+			var emx = (p[0] + p[2]) / 2, emy = (p[1] + p[3]) / 2;
+			edges.push({ x0: p[0], y0: p[1], x1: p[2], y1: p[3], mat: mat,
+				sortY: p[1] + p[3], sortV: m.b * emx + m.d * emy, idx: idx });
 		});
 	});
-	edges.sort(function(a, b) { return a.sortY - b.sortY; });
-
+	/* Paint back-to-front by PROJECTED screen depth so wall faces layer
+	 * correctly at every orbit angle (plan-space y alone is only right at
+	 * the default azimuth). Sorting happens per expanded door span, since
+	 * the two spans of one edge can sit at different depths. */
 	function poly(pts, cls) {
 		return svgNode('polygon', { 'class': cls, 'points': pts.map(function(p) { return (Math.round(p.x * 10) / 10) + ',' + (Math.round(p.y * 10) / 10); }).join(' ') });
 	}
 	var hWall = m.wallH;
+	var drawSpans = [];
 	edges.forEach(function(e) {
-		var spans = spansAroundDoor(e.x0, e.y0, e.x1, e.y1, 0.42, 0.58);
+		spansAroundDoor(e.x0, e.y0, e.x1, e.y1, 0.42, 0.58).forEach(function(p) {
+			drawSpans.push({ e: e, p: p,
+				sortV: m.b * ((p[0] + p[2]) / 2) + m.d * ((p[1] + p[3]) / 2) });
+		});
+	});
+	drawSpans.sort(function(a, b) { return a.sortV - b.sortV; });
+	drawSpans.forEach(function(sp) {
+		var e = sp.e, p = sp.p;
 		var t = thickness(e.mat);
 		var ang = Math.atan2(e.y1 - e.y0, e.x1 - e.x0);
 		var nx = -Math.sin(ang) * (t / 2), ny = Math.cos(ang) * (t / 2);
-		spans.forEach(function(p) {
-			var sx0 = p[0], sy0 = p[1], sx1 = p[2], sy1 = p[3];
-			var a0 = projectPoint(m, sx0 - nx, sy0 - ny, 0), a1 = projectPoint(m, sx1 - nx, sy1 - ny, 0);
-			var a0h = projectPoint(m, sx0 - nx, sy0 - ny, hWall), a1h = projectPoint(m, sx1 - nx, sy1 - ny, hWall);
-			var b0 = projectPoint(m, sx0 + nx, sy0 + ny, 0), b1 = projectPoint(m, sx1 + nx, sy1 + ny, 0);
-			var b0h = projectPoint(m, sx0 + nx, sy0 + ny, hWall), b1h = projectPoint(m, sx1 + nx, sy1 + ny, hWall);
-			g.appendChild(svgNode('g', { 'class': 'zmesh-fp-iso-wall', 'data-mat': e.mat }, [
-				poly([ a0h, a1h, b1h, b0h ], 'zmesh-fp-iso-wall-top'),
-				poly([ a0, a1, a1h, a0h ], 'zmesh-fp-iso-wall-side'),
-				poly([ b0, b1, b1h, b0h ], 'zmesh-fp-iso-wall-inner')
-			]));
-		});
+		var sx0 = p[0], sy0 = p[1], sx1 = p[2], sy1 = p[3];
+		var a0 = projectPoint(m, sx0 - nx, sy0 - ny, 0), a1 = projectPoint(m, sx1 - nx, sy1 - ny, 0);
+		var a0h = projectPoint(m, sx0 - nx, sy0 - ny, hWall), a1h = projectPoint(m, sx1 - nx, sy1 - ny, hWall);
+		var b0 = projectPoint(m, sx0 + nx, sy0 + ny, 0), b1 = projectPoint(m, sx1 + nx, sy1 + ny, 0);
+		var b0h = projectPoint(m, sx0 + nx, sy0 + ny, hWall), b1h = projectPoint(m, sx1 + nx, sy1 + ny, hWall);
+		g.appendChild(svgNode('g', { 'class': 'zmesh-fp-iso-wall', 'data-mat': e.mat }, [
+			poly([ a0h, a1h, b1h, b0h ], 'zmesh-fp-iso-wall-top'),
+			poly([ a0, a1, a1h, a0h ], 'zmesh-fp-iso-wall-side'),
+			poly([ b0, b1, b1h, b0h ], 'zmesh-fp-iso-wall-inner')
+		]));
 	});
 	return g;
 }
@@ -2129,17 +2349,32 @@ function buildBackgroundGroup(plan, opts) {
 		return list.map(function(p) { return (Math.round(p.x * 10) / 10) + ',' + (Math.round(p.y * 10) / 10); }).join(' ');
 	}
 	if (iso) {
-		/* Floating slab thickness drawn underneath the isometric plane. */
-
-
-		var plate = svgNode('g', { 'class': 'zmesh-fp-iso-base' }, [
-			svgNode('polygon', { 'class': 'zmesh-fp-iso-base-side', 'points': [
-				projectPoint(m, bx0, by1, -14), projectPoint(m, bx1, by1, -14),
-				projectPoint(m, bx1, by1, 0), projectPoint(m, bx0, by1, 0) ].map(function(p) { return { x: p.x, y: p.y }; }).map(function(p) { return (Math.round(p.x * 10) / 10) + ',' + (Math.round(p.y * 10) / 10); }).join(' ') }),
-			svgNode('polygon', { 'class': 'zmesh-fp-iso-base-side2', 'points': [
-				projectPoint(m, bx1, by0, -14), projectPoint(m, bx1, by1, -14),
-				projectPoint(m, bx1, by1, 0), projectPoint(m, bx1, by0, 0) ].map(function(p) { return (Math.round(p.x * 10) / 10) + ',' + (Math.round(p.y * 10) / 10); }).join(' ') })
-		]);
+		/* Floating slab thickness drawn underneath the isometric plane. The two
+		 * visible side faces must follow the CURRENT projection: pick the plan
+		 * edges whose projected midpoints sit lowest on screen (the two edges
+		 * incident to the lowest projected corner), instead of hard-coded
+		 * by1/bx1 which end up on the back after a half-circle rotation. */
+		var mxc = (bx0 + bx1) / 2, myc = (by0 + by1) / 2;
+		var cand = [
+			{ key: 'bottom', x0: bx0, y0: by1, x1: bx1, y1: by1, v: m.b * mxc + m.d * by1 },
+			{ key: 'top', x0: bx0, y0: by0, x1: bx1, y1: by0, v: m.b * mxc + m.d * by0 },
+			{ key: 'right', x0: bx1, y0: by0, x1: bx1, y1: by1, v: m.b * bx1 + m.d * myc },
+			{ key: 'left', x0: bx0, y0: by0, x1: bx0, y1: by1, v: m.b * bx0 + m.d * myc }
+		].sort(function(a, b) { return b.v - a.v; }).slice(0, 2);
+		/* Keep the canonical bottom-then-right order at the default azimuth so
+		 * the classic shading (side/side2) is preserved. */
+		var canon = { bottom: 0, right: 1, top: 2, left: 3 };
+		cand.sort(function(a, b) { return canon[a.key] - canon[b.key]; });
+		var plate = svgNode('g', { 'class': 'zmesh-fp-iso-base' }, cand.map(function(e, i) {
+			return svgNode('polygon', {
+				'class': i === 0 ? 'zmesh-fp-iso-base-side' : 'zmesh-fp-iso-base-side2',
+				'data-base-edge': e.key,
+				'points': [
+					projectPoint(m, e.x0, e.y0, -14), projectPoint(m, e.x1, e.y1, -14),
+					projectPoint(m, e.x1, e.y1, 0), projectPoint(m, e.x0, e.y0, 0)
+				].map(function(p) { return (Math.round(p.x * 10) / 10) + ',' + (Math.round(p.y * 10) / 10); }).join(' ')
+			});
+		}));
 		g.appendChild(plate);
 	}
 
@@ -3109,6 +3344,12 @@ return baseclass.extend({
 	exportState: exportState,
 	getView3D: getView3D,
 	setView3D: setView3D,
+	getView3DCamera: getView3DCamera,
+	setView3DCamera: setView3DCamera,
+	resetView3DCamera: resetView3DCamera,
+	listView3DPresets: listView3DPresets,
+	applyView3DPreset: applyView3DPreset,
+	computeIsoMatrix: computeIsoMatrix,
 	isoMatrix: isoMatrix,
 	isoMatrixStr: isoMatrixStr,
 	projectPoint: projectPoint,

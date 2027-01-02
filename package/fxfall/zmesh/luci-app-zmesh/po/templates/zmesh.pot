@@ -3367,3 +3367,79 @@ msgstr ""
 
 msgid "Zoom in rooms (keep device size)"
 msgstr ""
+
+
+msgid "3D View Controls"
+msgstr ""
+
+msgid "Rotate 3D view left 45 degrees"
+msgstr ""
+
+msgid "Rotate 3D view right 45 degrees"
+msgstr ""
+
+msgid "Tilt 3D view more overhead"
+msgstr ""
+
+msgid "Tilt 3D view lower for stronger depth"
+msgstr ""
+
+msgid "Zoom in 3D view"
+msgstr ""
+
+msgid "Zoom out 3D view"
+msgstr ""
+
+msgid "Reset 3D view to default isometric angle"
+msgstr ""
+
+msgid "Rotate 3D view left 15 degrees"
+msgstr ""
+
+msgid "Rotate 3D view right 15 degrees"
+msgstr ""
+
+msgid "Pan 3D view left"
+msgstr ""
+
+msgid "Pan 3D view right"
+msgstr ""
+
+msgid "Pan 3D view up"
+msgstr ""
+
+msgid "Pan 3D view down"
+msgstr ""
+
+msgid "Top"
+msgstr ""
+
+msgid "Iso"
+msgstr ""
+
+msgid "Low"
+msgstr ""
+
+msgid "Top-down view preset"
+msgstr ""
+
+msgid "Isometric view preset"
+msgstr ""
+
+msgid "Low-angle view preset"
+msgstr ""
+
+msgid "Room zoom"
+msgstr ""
+
+msgid "3D view"
+msgstr ""
+
+msgid "3D view angles and zoom"
+msgstr ""
+
+msgid "Unable to save 3D view preference."
+msgstr ""
+
+msgid "Expand or collapse 3D view height"
+msgstr ""

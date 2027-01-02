@@ -3374,3 +3374,79 @@ msgstr "重置房间缩放"
 
 msgid "Zoom in rooms (keep device size)"
 msgstr "放大房间（保持设备大小不变）"
+
+
+msgid "3D View Controls"
+msgstr "3D 视角控制"
+
+msgid "Rotate 3D view left 45 degrees"
+msgstr "3D 视角向左旋转 45°"
+
+msgid "Rotate 3D view right 45 degrees"
+msgstr "3D 视角向右旋转 45°"
+
+msgid "Tilt 3D view more overhead"
+msgstr "抬高 3D 俯视角（更接近上帝视角）"
+
+msgid "Tilt 3D view lower for stronger depth"
+msgstr "降低 3D 俯视角（增强立体层次）"
+
+msgid "Zoom in 3D view"
+msgstr "放大 3D 视图"
+
+msgid "Zoom out 3D view"
+msgstr "缩小 3D 视图"
+
+msgid "Reset 3D view to default isometric angle"
+msgstr "复位到默认等距视角"
+
+msgid "Rotate 3D view left 15 degrees"
+msgstr "3D 视角向左旋转 15°"
+
+msgid "Rotate 3D view right 15 degrees"
+msgstr "3D 视角向右旋转 15°"
+
+msgid "Pan 3D view left"
+msgstr "向左平移 3D 视角"
+
+msgid "Pan 3D view right"
+msgstr "向右平移 3D 视角"
+
+msgid "Pan 3D view up"
+msgstr "向上平移 3D 视角"
+
+msgid "Pan 3D view down"
+msgstr "向下平移 3D 视角"
+
+msgid "Top"
+msgstr "俯视"
+
+msgid "Iso"
+msgstr "等距"
+
+msgid "Low"
+msgstr "低角"
+
+msgid "Top-down view preset"
+msgstr "俯视视角预设"
+
+msgid "Isometric view preset"
+msgstr "等距视角预设"
+
+msgid "Low-angle view preset"
+msgstr "低角度视角预设"
+
+msgid "Room zoom"
+msgstr "房间缩放"
+
+msgid "3D view"
+msgstr "3D 视角"
+
+msgid "3D view angles and zoom"
+msgstr "3D 视角角度与缩放"
+
+msgid "Unable to save 3D view preference."
+msgstr "无法保存 3D 视角设置。"
+
+msgid "Expand or collapse 3D view height"
+msgstr "展开或收起 3D 视图高度"
