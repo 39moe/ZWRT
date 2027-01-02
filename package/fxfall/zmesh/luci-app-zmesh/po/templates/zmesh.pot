@@ -3002,6 +3002,45 @@ msgstr ""
 msgid "Edit Floor Plan Rooms"
 msgstr ""
 
+msgid "Undo"
+msgstr ""
+
+msgid "Redo"
+msgstr ""
+
+msgid "Calibrate scale"
+msgstr ""
+
+msgid "Enter the real length between the two points (meters)"
+msgstr ""
+
+msgid "Calibration saved"
+msgstr ""
+
+msgid "Calibration cleared"
+msgstr ""
+
+msgid "Clear calibration"
+msgstr ""
+
+msgid "Start calibration"
+msgstr ""
+
+msgid "Stop calibration"
+msgstr ""
+
+msgid "Click two points on the plan to measure a known distance."
+msgstr ""
+
+msgid "Invalid calibration length."
+msgstr ""
+
+msgid "Wall material"
+msgstr ""
+
+msgid "Not set"
+msgstr ""
+
 msgid "Room name"
 msgstr ""
 
@@ -3451,6 +3490,8 @@ msgid "Unable to save 3D view preference."
 msgstr ""
 
 msgid "Expand or collapse 3D view height"
+msgstr ""
+
 msgid "1-Bedroom Loft"
 msgstr ""
 

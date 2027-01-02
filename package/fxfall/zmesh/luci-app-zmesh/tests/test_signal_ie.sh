@@ -42,7 +42,7 @@ fi
 # 3. Offline unit / adversarial / perf / merge / entry regression suites.
 #    Each suite runs in its own node process for isolation; any failure exits non-zero.
 PASS_SUITES=0
-TOTAL_SUITES=18
+TOTAL_SUITES=19
 
 run_suite() {
 	_name="$1"
@@ -73,5 +73,6 @@ run_suite nodes_ui_test.js "$DIR/nodes_ui_test.js"
 run_suite peer_names_test.js "$DIR/peer_names_test.js"
 run_suite floorplan_orbit_camera_test.js "$DIR/floorplan_orbit_camera_test.js"
 run_suite floorplan_templates_test.js "$DIR/floorplan_templates_test.js"
+run_suite floorplan_editor_safety_test.js "$DIR/floorplan_editor_safety_test.js"
 
 echo "SUMMARY: $PASS_SUITES/$TOTAL_SUITES offline JS suites passed, $SYNTAX_COUNT htdocs JS files syntax-checked"

@@ -1850,6 +1850,41 @@ body.dark .zmesh-modal {
 	align-items: center;
 }
 
+/* Session-level undo / redo for the floor plan editor. */
+.zmesh-fp-undo-btn,
+.zmesh-fp-redo-btn {
+	min-width: 30px;
+	padding-left: 8px;
+	padding-right: 8px;
+}
+.zmesh-fp-undo-btn:disabled,
+.zmesh-fp-redo-btn:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+/* Two-point scale calibration mode: crosshair cursor on the preview and
+ * room hit targets disabled so plain clicks never trigger room actions. */
+.zmesh-fp-calib-wrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.zmesh-fp-calib-panel {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.zmesh-fp-svg.zmesh-fp-calibrating {
+	cursor: crosshair;
+}
+.zmesh-fp-svg.zmesh-fp-calibrating .zmesh-fp-editor-hit {
+	pointer-events: none;
+}
+.zmesh-fp-svg.zmesh-fp-calibrating .zmesh-fp-roomhit {
+	pointer-events: none;
+}
+
 .zmesh-fp-room-list {
 	display: flex;
 	flex-direction: column;

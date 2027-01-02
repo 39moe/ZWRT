@@ -52,6 +52,21 @@ function slabLabel(key, atten) {
 	return (names[key] || key) + ' · ' + atten + ' dB';
 }
 
+/* Wall material option labels reuse the attenuation reference msgids so the
+ * same translation serves both surfaces. Keys mirror the floorplan thickness
+ * table (concrete/brick/wood/glass/lowe/metal). */
+function wallMaterialLabel(key) {
+	var names = {
+		glass: _('Glass window (4-6 mm)'),
+		wood: _('Timber door / gypsum board'),
+		brick: _('Brick / block masonry wall'),
+		lowe: _('Low-E double glazing'),
+		concrete: _('Reinforced concrete shear wall'),
+		metal: _('Steel security door')
+	};
+	return names[key] || key;
+}
+
 /* Shared cross-floor attenuation / vertical-offset fields so single-floor
  * coverage and merge panels evaluate the exact same slab loss and dz_m. */
 function buildCrossFloorSourceAttrs(fromIdx, toIdx, allItems) {
@@ -2149,6 +2164,9 @@ return view.extend({
 		var dragState = null;
 		var editorIso = !!(floorplan.getView3D && floorplan.getView3D());
 		var editorMerge = false;
+		var calibMode = false;
+		var calibPanelOpen = false;
+		var calibPts = [];
 
 		function fmt(v) {
 			var n = Math.round(Number(v) * 100) / 100;
@@ -2249,6 +2267,13 @@ return view.extend({
 						refreshPreview();
 					}
 				});
+				/* Scale calibration mode: a plain click handler only. The
+				 * .zmesh-fp-calibrating class disables room hit targets via CSS
+				 * so no other click/drag handler fires while measuring. */
+				if (calibMode && typeof svg.addEventListener === 'function') {
+					svg.classList.add('zmesh-fp-calibrating');
+					svg.addEventListener('click', onCalibClick);
+				}
 			}
 			totalEl.textContent = (_('Rooms:') + ' ') + draft.length + ' · ' + _('Total area:') + ' ' + fmt(totalArea()) + ' m²';
 		}
@@ -2293,8 +2318,16 @@ return view.extend({
 					'min': '0.64', 'max': '1600', 'step': '0.1', 'value': fmt(rm.mw * rm.mh),
 					'aria-label': _('Area (m²)')
 				});
+				var matSel = E('select', { 'class': 'zmesh-input zmesh-input-sm zmesh-fp-r-mat', 'aria-label': _('Wall material') });
+				matSel.appendChild(E('option', { 'value': '' }, [ _('Not set') ]));
+				(floorplan.listWallMaterials ? floorplan.listWallMaterials() : []).forEach(function(m) {
+					var opt = E('option', { 'value': m.key }, [ wallMaterialLabel(m.key) ]);
+					if (rm.wallMaterial === m.key)
+						opt.selected = true;
+					matSel.appendChild(opt);
+				});
 				var rid = rm.id;
-				rowRefs[rid] = { w: wInput, h: hInput, a: aInput, name: nameInput };
+				rowRefs[rid] = { w: wInput, h: hInput, a: aInput, name: nameInput, mat: matSel };
 
 				nameInput.addEventListener('input', function() {
 					draft = floorplan.applyRoomChange(draft, rid, { name: nameInput.value }, planId);
@@ -2327,6 +2360,12 @@ return view.extend({
 					var cur = findRoom(rid);
 					if (cur)
 						syncRow(cur);
+					clearStatus();
+					refreshPreview();
+				});
+				matSel.addEventListener('change', function() {
+					draft = floorplan.applyRoomChange(draft, rid, { wallMaterial: matSel.value }, planId);
+					lastEditedId = rid;
 					clearStatus();
 					refreshPreview();
 				});
@@ -2386,6 +2425,10 @@ return view.extend({
 						E('label', { 'class': 'zmesh-fp-field' }, [
 							E('span', {}, _('Area (m²)')),
 							aInput
+						]),
+						E('label', { 'class': 'zmesh-fp-field' }, [
+							E('span', {}, _('Wall material')),
+							matSel
 						])
 					])
 				]));
@@ -2481,6 +2524,166 @@ return view.extend({
 			}
 		}, [ editorIso ? _('3D Isometric View') : _('2D Flat View') ]);
 
+		/* Session-level undo / redo over persisted plan state (see floorplan.js).
+		 * Restore re-reads the persisted rooms so the editor draft stays in sync. */
+		function applyRestoredPlan() {
+			draft = floorplan.getEditableRooms(planId);
+			lastEditedId = draft.length ? draft[draft.length - 1].id : null;
+			buildList();
+			refreshPreview();
+			syncUndoBtns();
+		}
+		function syncUndoBtns() {
+			undoBtn.disabled = !floorplan.planCanUndo || !floorplan.planCanUndo();
+			redoBtn.disabled = !floorplan.planCanRedo || !floorplan.planCanRedo();
+		}
+		var undoBtn = E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-undo-btn',
+			'title': _('Undo'),
+			'aria-label': _('Undo'),
+			'click': function() {
+				if (!floorplan.planCanUndo())
+					return;
+				if (floorplan.planUndo())
+					applyRestoredPlan();
+			}
+		}, [ '↶' ]);
+		var redoBtn = E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-redo-btn',
+			'title': _('Redo'),
+			'aria-label': _('Redo'),
+			'click': function() {
+				if (!floorplan.planCanRedo())
+					return;
+				if (floorplan.planRedo())
+					applyRestoredPlan();
+			}
+		}, [ '↷' ]);
+
+		/* Two-point scale calibration: click two points on the preview, enter
+		 * the real distance in metres. Replaces the template-derived ppm. */
+		var calibWrap = E('span', { 'class': 'zmesh-fp-calib-wrap' });
+		var calibPanel = E('span', { 'class': 'zmesh-fp-calib-panel', 'style': 'display:none;' });
+		var calibBtn = E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-calib-btn',
+			'title': _('Calibrate scale'),
+			'aria-label': _('Calibrate scale'),
+			'click': function() {
+				calibPanelOpen = !calibPanelOpen;
+				renderCalibPanel();
+			}
+		}, [ _('Calibrate scale') ]);
+		calibWrap.appendChild(calibBtn);
+		calibWrap.appendChild(calibPanel);
+		function renderCalibPanel() {
+			calibPanel.textContent = '';
+			calibPanel.style.display = calibPanelOpen ? 'inline-flex' : 'none';
+			if (!calibPanelOpen)
+				return;
+			if (calibMode) {
+				calibPanel.appendChild(E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-calib-stop',
+					'click': function() {
+						calibMode = false;
+						calibPts = [];
+						clearStatus();
+						renderCalibPanel();
+						refreshPreview();
+					}
+				}, [ _('Stop calibration') ]));
+				return;
+			}
+			calibPanel.appendChild(E('button', {
+				'type': 'button',
+				'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-calib-start',
+				'click': function() {
+					calibMode = true;
+					calibPts = [];
+					renderCalibPanel();
+					refreshPreview();
+					setStatus(_('Click two points on the plan to measure a known distance.') + ' (0/2)', false);
+				}
+			}, [ _('Start calibration') ]));
+			if (floorplan.getPlanCalib && floorplan.getPlanCalib(planId)) {
+				calibPanel.appendChild(E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-calib-clear',
+					'click': function() {
+						if (floorplan.clearPlanCalibration(planId))
+							ui.addTimeLimitedNotification(null, E('p', {}, _('Calibration cleared')), 3000, 'notice');
+						buildList();
+						refreshPreview();
+					}
+				}, [ _('Clear calibration') ]));
+			}
+		}
+		function promptCalibrationLength(p1, p2) {
+			var input = E('input', {
+				'type': 'number',
+				'class': 'zmesh-input zmesh-input-sm zmesh-fp-calib-input',
+				'min': '0.01',
+				'step': '0.01',
+				'aria-label': _('Enter the real length between the two points (meters)')
+			});
+			var errEl = E('div', { 'class': 'alert-message danger', 'style': 'display:none;margin:8px 0 0;' });
+			var saveBtn = E('button', {
+				'type': 'button',
+				'class': 'btn zmesh-btn zmesh-btn-primary zmesh-fp-calib-save'
+			}, _('Save'));
+			function submit() {
+				var m = parseFloat(String(input.value == null ? '' : input.value).trim());
+				if (!isFinite(m) || m <= 0 ||
+					!floorplan.setPlanCalibration(planId, p1, p2, m)) {
+					errEl.textContent = _('Invalid calibration length.');
+					errEl.style.display = '';
+					return;
+				}
+				ui.hideModal();
+				ui.addTimeLimitedNotification(null, E('p', {}, _('Calibration saved')), 3000, 'notice');
+				clearStatus();
+				buildList();
+				refreshPreview();
+			}
+			saveBtn.addEventListener('click', submit);
+			var body = E('div', { 'class': 'zmesh-modal zmesh-fp-calib-modal' }, [
+				E('div', { 'class': 'zmesh-sub' }, _('Enter the real length between the two points (meters)')),
+				input,
+				errEl,
+				E('div', { 'class': 'button-row', 'style': 'display:flex;gap:8px;justify-content:flex-end;margin-top:14px;' }, [
+					E('button', { 'type': 'button', 'class': 'zmesh-btn', 'click': ui.hideModal }, _('Cancel')),
+					saveBtn
+				])
+			]);
+			ui.showModal([ _('Calibrate scale') ], [ body ], 'cbi-modal', 'zmesh-fp-calib-modal');
+			try { input.focus(); } catch (e) {}
+		}
+		function onCalibClick(ev) {
+			if (!calibMode)
+				return;
+			var svgEl = ev.currentTarget || ev.target;
+			if (!svgEl || typeof floorplan.svgPlanPoint !== 'function')
+				return;
+			if (typeof ev.stopPropagation === 'function')
+				ev.stopPropagation();
+			var pt = floorplan.svgPlanPoint(svgEl, ev);
+			if (!pt)
+				return;
+			calibPts.push(pt);
+			if (calibPts.length < 2) {
+				setStatus(_('Click two points on the plan to measure a known distance.') + ' (1/2)', false);
+				return;
+			}
+			var p1 = calibPts[0], p2 = calibPts[1];
+			calibMode = false;
+			calibPts = [];
+			promptCalibrationLength(p1, p2);
+			renderCalibPanel();
+		}
+
 		var body = E('div', { 'class': 'zmesh-modal zmesh-fp-editor' }, [
 			E('div', { 'class': 'zmesh-fp-editor-grid' }, [
 				E('div', { 'class': 'zmesh-fp-editor-left' }, [
@@ -2490,7 +2693,7 @@ return view.extend({
 					E('div', { 'class': 'zmesh-fp-editor-note' }, _('Drag a room in the preview to reposition it; network devices stay in place. Changing width/length or area updates the room shape in real time; other rooms move aside automatically and the whole plan is rescaled to fit. Custom room names are saved and displayed as typed.'))
 				]),
 				E('div', { 'class': 'zmesh-fp-editor-right' }, [
-					E('div', { 'class': 'zmesh-fp-editor-tools' }, [ editorViewBtn, editorMergeBtn, addBtn, arrangeBtn ]),
+					E('div', { 'class': 'zmesh-fp-editor-tools' }, [ undoBtn, redoBtn, editorViewBtn, editorMergeBtn, addBtn, arrangeBtn, calibWrap ]),
 					listEl,
 					statusEl
 				])
@@ -2502,6 +2705,7 @@ return view.extend({
 		]);
 		buildList();
 		refreshPreview();
+		syncUndoBtns();
 		ui.showModal([ _('Edit Floor Plan Rooms') ], [ body ], 'cbi-modal', 'zmesh-fp-editor-modal');
 	},
 

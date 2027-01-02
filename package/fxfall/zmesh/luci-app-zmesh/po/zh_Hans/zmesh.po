@@ -2377,6 +2377,45 @@ msgstr "修改房间名称、面积与尺寸，或新增房间"
 msgid "Edit Floor Plan Rooms"
 msgstr "编辑户型房间"
 
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Redo"
+msgstr "重做"
+
+msgid "Calibrate scale"
+msgstr "比例校准"
+
+msgid "Enter the real length between the two points (meters)"
+msgstr "请输入两点之间的真实长度（米）"
+
+msgid "Calibration saved"
+msgstr "校准已保存"
+
+msgid "Calibration cleared"
+msgstr "校准已清除"
+
+msgid "Clear calibration"
+msgstr "清除校准"
+
+msgid "Start calibration"
+msgstr "开始校准"
+
+msgid "Stop calibration"
+msgstr "停止校准"
+
+msgid "Click two points on the plan to measure a known distance."
+msgstr "在户型图上点击两个点，测量一段已知距离。"
+
+msgid "Invalid calibration length."
+msgstr "校准长度无效。"
+
+msgid "Wall material"
+msgstr "墙体材质"
+
+msgid "Not set"
+msgstr "未设置"
+
 msgid "Room name"
 msgstr "房间名称"
 

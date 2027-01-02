@@ -305,12 +305,19 @@ function getPlanId() {
 }
 
 function setPlanId(id) {
+	pushPlanUndo();
 	var planId = validPlanIdOrDefault(id);
 	/* In a multi-floor layout the floor list also drives switching and import. */
-	if (storeGet(FLOORS_KEY))
-		updateFloor(getActiveFloorIndex(), { planId: planId });
-	else
+	if (storeGet(FLOORS_KEY)) {
+		UNDO_SUPPRESS++;
+		try {
+			updateFloor(getActiveFloorIndex(), { planId: planId });
+		} finally {
+			UNDO_SUPPRESS--;
+		}
+	} else {
 		storeSet(PLAN_KEY, planId);
+	}
 }
 
 function sanitizeDataUrl(url) {
@@ -369,22 +376,34 @@ function saveCustomPlan(dataUrl, name, imgW, imgH) {
 	var payload = JSON.stringify({ dataUrl: clean, name: cleanName, aspect: aspect });
 	if (payload.length > 650000)
 		throw new Error(_('Could not save the floor plan: image is too large for router storage. Try a smaller image.'));
+	pushPlanUndo();
 	storeSet(CUSTOM_KEY, payload);
-	setPlanId('custom');
-	clearDevicePositions('custom');
-	resetPlanEdits('custom');
+	UNDO_SUPPRESS++;
+	try {
+		setPlanId('custom');
+		clearDevicePositions('custom');
+		resetPlanEdits('custom', false);
+	} finally {
+		UNDO_SUPPRESS--;
+	}
 	return getCustomPlan();
 }
 
 function clearCustomPlan() {
-	storeRemove(CUSTOM_KEY);
-	/* Drop stale bindings before a different image is uploaded. */
-	if (storeGet(FLOORS_KEY))
-		saveFloors(listFloors());
-	if (storeGet(PLAN_KEY) === 'custom')
-		storeSet(PLAN_KEY, DEFAULT_TEMPLATE_ID);
-	clearDevicePositions('custom');
-	resetPlanEdits('custom');
+	pushPlanUndo();
+	UNDO_SUPPRESS++;
+	try {
+		storeRemove(CUSTOM_KEY);
+		/* Drop stale bindings before a different image is uploaded. */
+		if (storeGet(FLOORS_KEY))
+			saveFloors(listFloors());
+		if (storeGet(PLAN_KEY) === 'custom')
+			storeSet(PLAN_KEY, DEFAULT_TEMPLATE_ID);
+		clearDevicePositions('custom');
+		resetPlanEdits('custom', false);
+	} finally {
+		UNDO_SUPPRESS--;
+	}
 }
 
 function loadAllPositions() {
@@ -644,6 +663,80 @@ function templatePpm(tpl) {
 	return Math.sqrt(outer / Math.max(1, tpl.area));
 }
 
+/* ---- Two-point scale calibration ------------------------------------- */
+/* A user calibration (two clicks + the real distance between them) overrides
+ * the template-derived pixels-per-metre ratio. It is stored per plan inside
+ * the edits store under plan.calib = { ppm } so it survives room saves and
+ * configuration exports (whitelisted in sanitizeExportedEdits). */
+var CALIB_MIN_PPM = 0.05;
+var CALIB_MAX_PPM = 5000;
+
+function getPlanCalib(planId) {
+	var all = loadEdits();
+	var entry = all[String(planId || getPlanId())];
+	if (entry && entry.calib) {
+		var ppm = Number(entry.calib.ppm);
+		if (isFinite(ppm) && ppm > 0)
+			return { ppm: ppm };
+	}
+	return null;
+}
+
+function setPlanCalibration(plan, p1, p2, meters) {
+	var pid = String(typeof plan === 'string' ? plan :
+		(((plan && plan.template && plan.template.id) || (plan && plan.id)) || getPlanId()));
+	var m = Number(meters);
+	if (!p1 || !p2 || !isFinite(Number(p1.x)) || !isFinite(Number(p1.y)) ||
+		!isFinite(Number(p2.x)) || !isFinite(Number(p2.y)) ||
+		!isFinite(m) || m <= 0)
+		return null;
+	var dx = Number(p2.x) - Number(p1.x);
+	var dy = Number(p2.y) - Number(p1.y);
+	var dist = Math.sqrt(dx * dx + dy * dy);
+	if (!(dist > 0))
+		return null;
+	var ppm = Math.round((dist / m) * 10000) / 10000;
+	if (!isFinite(ppm) || ppm < CALIB_MIN_PPM || ppm > CALIB_MAX_PPM)
+		return null;
+	pushPlanUndo();
+	var all = loadEdits();
+	var entry = all[pid];
+	if (!entry || !Array.isArray(entry.rooms))
+		entry = { rooms: [] };
+	entry.calib = { ppm: ppm };
+	all[pid] = entry;
+	if (!storeSet(EDIT_KEY, JSON.stringify(all)))
+		return null;
+	return getPlanCalib(pid);
+}
+
+function clearPlanCalibration(planId) {
+	var pid = String(planId || getPlanId());
+	var all = loadEdits();
+	var entry = all[pid];
+	if (!entry || !entry.calib)
+		return false;
+	pushPlanUndo();
+	delete entry.calib;
+	if (Array.isArray(entry.rooms) && entry.rooms.length)
+		all[pid] = { rooms: entry.rooms };
+	else
+		delete all[pid];
+	storeSet(EDIT_KEY, JSON.stringify(all));
+	return true;
+}
+
+/* Pixels-per-metre actually in effect: a user calibration wins over the
+ * template-derived ratio. Every area / dimension conversion consumes this. */
+function getEffectivePpm(plan) {
+	var tpl = (plan && plan.template) ? plan.template : (plan || {});
+	var pid = String((tpl && tpl.id) || (plan && plan.id) || '');
+	var calib = pid ? getPlanCalib(pid) : null;
+	if (calib)
+		return calib.ppm;
+	return templatePpm(tpl);
+}
+
 function loadEdits() {
 	var raw = storeGet(EDIT_KEY);
 	if (!raw)
@@ -668,10 +761,19 @@ function hasPlanEdits(planId) {
 	return !!getPlanOverride(planId);
 }
 
-function resetPlanEdits(planId) {
+function resetPlanEdits(planId, keepCalib) {
+	pushPlanUndo();
 	var all = loadEdits();
 	var pid = String(planId || getPlanId());
-	if (Object.prototype.hasOwnProperty.call(all, pid)) {
+	if (!Object.prototype.hasOwnProperty.call(all, pid))
+		return;
+	/* Scale calibration describes the plan image itself, so "restore default
+	 * layout" keeps it unless the caller is replacing the whole plan. */
+	var calib = (keepCalib !== false) ? getPlanCalib(pid) : null;
+	if (calib) {
+		all[pid] = { rooms: [], calib: calib };
+		storeSet(EDIT_KEY, JSON.stringify(all));
+	} else {
 		delete all[pid];
 		storeSet(EDIT_KEY, JSON.stringify(all));
 	}
@@ -856,7 +958,7 @@ function getEditableRooms(planId) {
 	if (ov)
 		return ov.rooms.map(normalizeRoom);
 	var tpl = findTemplate(id) || findTemplate(DEFAULT_TEMPLATE_ID) || TEMPLATES[0];
-	var ppm = templatePpm(tpl);
+	var ppm = getEffectivePpm(tpl);
 	return tpl.rooms.map(function(rm) {
 		var res = {
 			id: rm.id,
@@ -885,6 +987,7 @@ function saveEditableRooms(planId, rooms, pinnedId, opts) {
 		resetPlanEdits(pid);
 		return { ok: true, rooms: [] };
 	}
+	pushPlanUndo();
 	var seen = {};
 	var clean = rooms.map(function(r, idx) {
 		var out = normalizeRoom(r, idx);
@@ -943,7 +1046,10 @@ function saveEditableRooms(planId, rooms, pinnedId, opts) {
 		});
 	}
 	var all = loadEdits();
+	var prevCalib = getPlanCalib(pid);
 	all[pid] = { rooms: clean };
+	if (prevCalib)
+		all[pid].calib = { ppm: prevCalib.ppm };
 	if (!storeSet(EDIT_KEY, JSON.stringify(all)))
 		throw new Error(_('Unable to save floor plan edits: browser storage is full.'));
 	if (remappedPos)
@@ -963,6 +1069,12 @@ function applyRoomChange(rooms, roomId, patch, planId) {
 	if (!rm)
 		return list;
 	patch = patch || {};
+	if (patch.wallMaterial !== undefined) {
+		if (patch.wallMaterial && VALID_WALL_MATERIALS[patch.wallMaterial])
+			rm.wallMaterial = patch.wallMaterial;
+		else
+			delete rm.wallMaterial;
+	}
 	if (patch.name !== undefined)
 		rm.name = String(patch.name).replace(/[\u0000-\u001f]/g, '').slice(0, 40);
 	if (patch.mw !== undefined && isFinite(Number(patch.mw)))
@@ -1192,8 +1304,7 @@ function layoutRoomsPx(roomList, W, H, pad, fixedTr) {
 function roomAreaM2(tpl, rm) {
 	if (rm && isFinite(Number(rm.areaM2)) && Number(rm.areaM2) > 0)
 		return Number(rm.areaM2);
-	var outer = totalOuterArea(tpl || { outer: [], area: 1 });
-	var ppm = Math.sqrt(outer / Math.max(1, (tpl && tpl.area) || 1));
+	var ppm = getEffectivePpm(tpl || { outer: [], area: 1, id: '' });
 	return Math.max(1, Math.round((rm.w * rm.h) / (ppm * ppm)));
 }
 
@@ -2497,6 +2608,29 @@ function resolveDraftRooms(rooms, pinnedId) {
 	return resolveRoomOverlaps(rooms || [], pinnedId || null);
 }
 
+/* Convert a mouse event to floor-plan (SVG user) coordinates via the screen
+ * CTM inverse. Falls back to a manual affine inverse so plain matrix objects
+ * work too (offline tests, older browsers). */
+function svgPlanPoint(svg, evt) {
+	if (!svg || !evt)
+		return null;
+	var x = Number(evt.clientX), y = Number(evt.clientY);
+	if (!isFinite(x) || !isFinite(y))
+		return null;
+	var ctm = (typeof svg.getScreenCTM === 'function') ? svg.getScreenCTM() : null;
+	if (!ctm || !isFinite(Number(ctm.a)) || !isFinite(Number(ctm.d)))
+		return { x: x, y: y };
+	var det = Number(ctm.a) * Number(ctm.d) - Number(ctm.b) * Number(ctm.c);
+	if (!det || !isFinite(det))
+		return { x: x, y: y };
+	var dx = x - Number(ctm.e);
+	var dy = y - Number(ctm.f);
+	return {
+		x: (Number(ctm.d) * dx - Number(ctm.c) * dy) / det,
+		y: (-Number(ctm.b) * dx + Number(ctm.a) * dy) / det
+	};
+}
+
 function attachEditorRoomDrag(svg, opts) {
 	if (!svg || !opts || typeof opts.onMove !== 'function')
 		return;
@@ -2873,6 +3007,7 @@ function getFloorMerge() {
 }
 
 function setFloorMerge(enabled, floors) {
+	pushPlanUndo();
 	var all = listFloors();
 	var clean = (Array.isArray(floors) ? floors : all.items.map(function(_, i) { return i; })).filter(function(v, pos, a) {
 		return Number.isInteger(v) && v >= 0 && v < all.items.length && a.indexOf(v) === pos;
@@ -2986,6 +3121,7 @@ function getActiveFloor() {
 }
 
 function setActiveFloor(i) {
+	pushPlanUndo();
 	var f = listFloors();
 	i = Math.floor(Number(i));
 	if (!isFinite(i) || i < 0 || i >= f.items.length)
@@ -2997,6 +3133,7 @@ function setActiveFloor(i) {
 }
 
 function addFloor(opts) {
+	pushPlanUndo();
 	var f = listFloors();
 	if (f.items.length >= FLOOR_MAX_COUNT)
 		return f;
@@ -3037,6 +3174,7 @@ function addFloor(opts) {
 }
 
 function replaceFloors(items, activeIdx) {
+	pushPlanUndo();
 	var clean = sanitizeFloors({ items: items, active: activeIdx });
 	saveFloors(clean);
 	applyFloorPlan(clean.items[clean.active]);
@@ -3044,6 +3182,7 @@ function replaceFloors(items, activeIdx) {
 }
 
 function adjustFloorCount(count) {
+	pushPlanUndo();
 	var f = listFloors();
 	var target = Math.floor(Number(count));
 	if (!isFinite(target))
@@ -3075,6 +3214,7 @@ function adjustFloorCount(count) {
 }
 
 function updateFloor(i, patch) {
+	pushPlanUndo();
 	var f = listFloors();
 	i = Math.floor(Number(i));
 	if (!isFinite(i) || i < 0 || i >= f.items.length)
@@ -3100,6 +3240,7 @@ function updateFloor(i, patch) {
 }
 
 function removeFloor(i) {
+	pushPlanUndo();
 	var f = listFloors();
 	i = Math.floor(Number(i));
 	if (f.items.length <= 1 || !isFinite(i) || i < 0 || i >= f.items.length)
@@ -3137,6 +3278,83 @@ function setCoverageEnabled(on) {
 	} catch (e) {
 		return false;
 	}
+}
+
+/* ---- Session-level undo / redo (never persisted) ---------------------- */
+/* Snapshot-based undo for explicit user changes only: every public mutation
+ * entry point pushes the pre-change exportState() JSON onto a bounded stack.
+ * Restore reuses importState() including its full rollback path; the
+ * UNDO_RESTORING guard keeps the restore itself from pushing new snapshots
+ * and from fighting the persist retry queue (flushPersist is reused as-is). */
+var UNDO_LIMIT = 25;
+var UNDO_STACK = [];
+var REDO_STACK = [];
+var UNDO_RESTORING = false;
+var UNDO_SUPPRESS = 0;
+
+function planSnapshotJson() {
+	return JSON.stringify(exportState());
+}
+
+function pushPlanUndo() {
+	if (UNDO_RESTORING || UNDO_SUPPRESS > 0)
+		return;
+	var snap = planSnapshotJson();
+	if (UNDO_STACK.length && UNDO_STACK[UNDO_STACK.length - 1] === snap)
+		return;
+	UNDO_STACK.push(snap);
+	if (UNDO_STACK.length > UNDO_LIMIT)
+		UNDO_STACK.shift();
+	REDO_STACK.length = 0;
+}
+
+function planCanUndo() {
+	return UNDO_STACK.length > 0;
+}
+
+function planCanRedo() {
+	return REDO_STACK.length > 0;
+}
+
+function applyUndoSnapshot(snap) {
+	UNDO_RESTORING = true;
+	try {
+		importState(snap);
+	} catch (e) {
+		return false;
+	} finally {
+		UNDO_RESTORING = false;
+	}
+	flushPersist();
+	return true;
+}
+
+function planUndo() {
+	if (!UNDO_STACK.length || UNDO_RESTORING)
+		return false;
+	var snap = UNDO_STACK[UNDO_STACK.length - 1];
+	var cur = planSnapshotJson();
+	if (!applyUndoSnapshot(snap))
+		return false;
+	UNDO_STACK.pop();
+	REDO_STACK.push(cur);
+	if (REDO_STACK.length > UNDO_LIMIT)
+		REDO_STACK.shift();
+	return true;
+}
+
+function planRedo() {
+	if (!REDO_STACK.length || UNDO_RESTORING)
+		return false;
+	var snap = REDO_STACK[REDO_STACK.length - 1];
+	var cur = planSnapshotJson();
+	if (!applyUndoSnapshot(snap))
+		return false;
+	REDO_STACK.pop();
+	UNDO_STACK.push(cur);
+	if (UNDO_STACK.length > UNDO_LIMIT)
+		UNDO_STACK.shift();
+	return true;
 }
 
 function exportState() {
@@ -3181,8 +3399,13 @@ function sanitizeExportedEdits(obj) {
 		if (!entry || !Array.isArray(entry.rooms) || entry.rooms.length > 60)
 			return;
 		var rooms = entry.rooms.map(function(r, idx) { return normalizeRoom(r, idx); });
+		/* Plan-level scale calibration is whitelisted here so exports keep it. */
+		var calibPpm = (entry.calib) ? Number(entry.calib.ppm) : NaN;
 		if (rooms.length)
-			out[pid] = { rooms: rooms };
+			out[pid] = (isFinite(calibPpm) && calibPpm > 0) ?
+				{ rooms: rooms, calib: { ppm: calibPpm } } : { rooms: rooms };
+		else if (isFinite(calibPpm) && calibPpm > 0)
+			out[pid] = { rooms: [], calib: { ppm: calibPpm } };
 	});
 	return out;
 }
@@ -3277,6 +3500,10 @@ function importState(obj) {
 	    totalBytes > 690000)
 		throw new Error(_('Could not save the floor plan: browser storage is full. Try a smaller image.'));
 
+	/* Batch import is an explicit user change: snapshot for undo before any
+	 * storage mutation (skipped while an undo restore is in progress). */
+	pushPlanUndo();
+
 	/* Snapshot every key this function can write (including FLOORS_KEY) plus
 	 * the pending persistence queues, so any mid-apply failure restores the
 	 * exact pre-call in-memory and pending state. */
@@ -3369,6 +3596,15 @@ return baseclass.extend({
 	safeSvgNode: safeSvgNode,
 	safeSvgHref: safeSvgHref,
 	normalizeRoom: normalizeRoom,
+	planUndo: planUndo,
+	planRedo: planRedo,
+	planCanUndo: planCanUndo,
+	planCanRedo: planCanRedo,
+	setPlanCalibration: setPlanCalibration,
+	clearPlanCalibration: clearPlanCalibration,
+	getPlanCalib: getPlanCalib,
+	getEffectivePpm: getEffectivePpm,
+	svgPlanPoint: svgPlanPoint,
 	getLayoutMode: getLayoutMode,
 	setLayoutMode: setLayoutMode,
 	getPlanId: getPlanId,
