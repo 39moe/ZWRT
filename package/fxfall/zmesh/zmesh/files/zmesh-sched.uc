@@ -139,9 +139,16 @@ function save_state() {
 }
 save_state();
 
-/* The stored LED switch is applied by nothing else after a reboot */
+/* The stored LED switch is applied by nothing else after a reboot.
+ * Root-local ubus calls bypass rpcd session ACLs, but log any failure so a
+ * missing/broken rpcd object can never fail silently. */
 const led_off = want.led || (g.led_enabled == '0' && !('--clear' in ARGV));
-const rpc = (o) => run(sprintf("ubus -t 60 call luci.zmesh sched_apply '%J'", o));
+const rpc = (o) => {
+	const ok = run(sprintf("ubus -t 60 call luci.zmesh sched_apply '%J'", o));
+	if (!ok)
+		log(sprintf('sched_apply %J failed', o));
+	return ok;
+};
 
 if (want.all != !!done.all) {
 	log(want.all ? 'Wi-Fi off by schedule' : 'Wi-Fi on again');

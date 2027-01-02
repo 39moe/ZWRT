@@ -163,3 +163,30 @@ fi
 cat "$T/backhaul.log"
 ! grep -q '^FAIL ' "$T/backhaul.log" || fail "mesh_backhaul_test.uc reported FAIL"
 pass "mesh_backhaul_test.uc passed"
+
+# 5. zmesh daemon P0 hardening:
+#    - adopt login name whitelist (option injection via ssh argv)
+#    - ssh helper secondary host/user validation
+#    - scheduler sched_apply failures must be logged, never silent
+ZPKG="$PKG/../zmesh"
+[ -f "$ZPKG/src/daemon/zmesh_rpc.c" ] || fail "zmesh daemon source missing at $ZPKG"
+USER_FN="$(sed -n '/static bool is_safe_adopt_user/,/^}/p' "$ZPKG/src/daemon/zmesh_rpc.c")"
+[ -n "$USER_FN" ] || fail "is_safe_adopt_user() missing in zmesh_rpc.c"
+printf '%s\n' "$USER_FN" | grep -q "s\[0\] == '-'" || fail "is_safe_adopt_user must reject leading '-'"
+printf '%s\n' "$USER_FN" | grep -q 'i >= 32U' || fail "is_safe_adopt_user must cap username length"
+grep -q 'is_safe_adopt_user(sc->user)' "$ZPKG/src/daemon/zmesh_rpc.c" || \
+	fail "adopt handler must validate username before launching the helper"
+grep -q 'invalid username' "$ZPKG/src/daemon/zmesh_rpc.c" || fail "adopt username rejection response missing"
+pass "adopt username whitelist enforced before ssh helper"
+
+grep -q 'case "\$USER_NAME" in' "$ZPKG/files/zmesh-ssh-adopt.sh" || \
+	fail "zmesh-ssh-adopt.sh must validate USER_NAME"
+grep -q 'case "\$HOST" in' "$ZPKG/files/zmesh-ssh-adopt.sh" || \
+	fail "zmesh-ssh-adopt.sh must validate HOST"
+grep -q "\[-\]\*" "$ZPKG/files/zmesh-ssh-adopt.sh" || \
+	fail "zmesh-ssh-adopt.sh must reject leading '-' in host/user"
+pass "zmesh-ssh-adopt.sh host/user whitelist guard present"
+
+grep -q 'sched_apply %J failed' "$ZPKG/files/zmesh-sched.uc" || \
+	fail "zmesh-sched.uc must log sched_apply failures"
+pass "zmesh-sched.uc logs sched_apply failures instead of failing silently"

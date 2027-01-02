@@ -23,6 +23,18 @@ RUN_DIR="${7:-/var/run/zmesh}"
 case "$PORT" in
 	''|*[!0-9]*|0) PORT=22 ;;
 esac
+# Defense in depth: zmeshd validates both fields, but never let a crafted
+# host/user reach ssh as an option or shell token. Dropbear's ssh shim does
+# not accept OpenSSH's -o flags, so the whitelist is the primary guard and
+# the composed destination can never start with '-'.
+case "$HOST" in
+	[-]*|*[!A-Za-z0-9_.:-]*) exit 2 ;;
+esac
+case "$USER_NAME" in
+	''|[-]*|*[!A-Za-z0-9_.-]*) exit 2 ;;
+esac
+[ "${#HOST}" -le 120 ] || exit 2
+[ "${#USER_NAME}" -le 32 ] || exit 2
 mkdir -p "$RUN_DIR"
 STATE_FILE="${RUN_DIR}/adopt-${HOST}.json"
 

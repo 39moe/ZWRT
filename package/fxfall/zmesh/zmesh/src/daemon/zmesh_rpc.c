@@ -851,6 +851,25 @@ static bool is_safe_adopt_host(const char *s)
 	return true;
 }
 
+/* SSH login names are passed to the adopt helper which hands them to ssh as
+ * "user@host"; keep them to a conservative POSIX-safe subset and never allow
+ * a leading '-' (option injection) or more than 31 chars. */
+static bool is_safe_adopt_user(const char *s)
+{
+	size_t i;
+
+	if (!s || !s[0] || s[0] == '-')
+		return false;
+	for (i = 0U; s[i]; ++i) {
+		unsigned char c = (unsigned char)s[i];
+		if (i >= 32U)
+			return false;
+		if (!isalnum(c) && c != '.' && c != '-' && c != '_')
+			return false;
+	}
+	return true;
+}
+
 ZMESH_NOINLINE
 static void rpc_handle_nodes_adopt(struct zmeshd_state *st, const char *req,
 				   char *resp, size_t resp_sz)
@@ -873,6 +892,13 @@ static void rpc_handle_nodes_adopt(struct zmeshd_state *st, const char *req,
 		zmesh_wipe_secret(sc, sizeof(*sc));
 		(void)snprintf(resp, resp_sz,
 			       "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"invalid or missing host\"}}\n");
+		return;
+	}
+
+	if (sc->user[0] && !is_safe_adopt_user(sc->user)) {
+		zmesh_wipe_secret(sc, sizeof(*sc));
+		(void)snprintf(resp, resp_sz,
+			       "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"invalid username\"}}\n");
 		return;
 	}
 
