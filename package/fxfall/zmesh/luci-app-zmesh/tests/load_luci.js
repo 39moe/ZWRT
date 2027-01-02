@@ -47,8 +47,8 @@ function loadPo(lang) {
 	return out;
 }
 
-function loadModule(path, extra) {
-	const code = fs.readFileSync(path, 'utf8');
+function loadModule(filePath, extra) {
+	const code = fs.readFileSync(filePath, 'utf8');
 	const baseclass = { extend: (o) => o };
 	const mem = {};
 	const win = global.window || {
@@ -58,6 +58,12 @@ function loadModule(path, extra) {
 			removeItem: (k) => { delete mem[k]; }
 		}
 	};
+	let floorplan_templates = (extra && extra.floorplan_templates) || null;
+	if (path.basename(filePath) === 'floorplan.js' && !floorplan_templates) {
+		const tplFile = path.join(path.dirname(filePath), 'floorplan_templates.js');
+		if (fs.existsSync(tplFile))
+			floorplan_templates = loadModule(tplFile, extra);
+	}
 	const args = {
 		baseclass,
 		_: (s) => s,
@@ -65,12 +71,13 @@ function loadModule(path, extra) {
 		document: global.document || undefined,
 		L: {},
 		rpc: {},
-		ui: {}
+		ui: {},
+		floorplan_templates: floorplan_templates
 	};
 	Object.assign(args, extra || {});
-	return new Function('baseclass', '_', 'window', 'document', 'L', 'rpc', 'ui', 'signal_ie', 'floorplan', code)(
+	return new Function('baseclass', '_', 'window', 'document', 'L', 'rpc', 'ui', 'signal_ie', 'floorplan', 'floorplan_templates', code)(
 		args.baseclass, args._, args.window, args.document, args.L, args.rpc, args.ui,
-		args.signal_ie, args.floorplan);
+		args.signal_ie, args.floorplan, args.floorplan_templates);
 }
 
 module.exports = { loadModule, loadPo };

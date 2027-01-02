@@ -3367,3 +3367,156 @@ msgstr ""
 
 msgid "Zoom in rooms (keep device size)"
 msgstr ""
+
+msgid "1-Bedroom Loft"
+msgstr ""
+
+msgid "Compact loft · split level"
+msgstr ""
+
+msgid "2-Bedroom South-North"
+msgstr ""
+
+msgid "Cross-ventilated · 2 halls"
+msgstr ""
+
+msgid "2-Bedroom Corner"
+msgstr ""
+
+msgid "Corner balcony · 2 beds"
+msgstr ""
+
+msgid "3-Bedroom 2-Bath"
+msgstr ""
+
+msgid "Master suite · 2 halls"
+msgstr ""
+
+msgid "Compact 3-Bedroom"
+msgstr ""
+
+msgid "Efficient 3 beds · 1 bath"
+msgstr ""
+
+msgid "4-Bedroom 3-Bath"
+msgstr ""
+
+msgid "Dual balconies · 3 baths"
+msgstr ""
+
+msgid "5-Bedroom Large Flat"
+msgstr ""
+
+msgid "Grand living room · 3 baths"
+msgstr ""
+
+msgid "Rural Three-Bay House"
+msgstr ""
+
+msgid "Central hall · front yard"
+msgstr ""
+
+msgid "Rural Two-Courtyard House"
+msgstr ""
+
+msgid "Front & rear yards"
+msgstr ""
+
+msgid "Rural L-Shaped Courtyard"
+msgstr ""
+
+msgid "Main house · east wing"
+msgstr ""
+
+msgid "Rural Three-Wing Courtyard"
+msgstr ""
+
+msgid "Main & side wings · central yard"
+msgstr ""
+
+msgid "Two-Story Self-Built House"
+msgstr ""
+
+msgid "Two levels · yard & terrace"
+msgstr ""
+
+msgid "Three-Story Self-Built House"
+msgstr ""
+
+msgid "Three levels · roof terrace"
+msgstr ""
+
+msgid "Front Shop & Rear Home"
+msgstr ""
+
+msgid "Street shop · rear courtyard"
+msgstr ""
+
+msgid "Small Farmhouse Yard"
+msgstr ""
+
+msgid "2 beds · kitchen garden"
+msgstr ""
+
+msgid "3-Bedroom Void Duplex"
+msgstr ""
+
+msgid "Double-height living · 3 beds"
+msgstr ""
+
+msgid "4-Bedroom Duplex"
+msgstr ""
+
+msgid "Two levels · 2 baths"
+msgstr ""
+
+msgid "1-Bedroom Loft Duplex"
+msgstr ""
+
+msgid "Open living · upper bedroom"
+msgstr ""
+
+msgid "Penthouse Duplex"
+msgstr ""
+
+msgid "Two levels · roof terrace"
+msgstr ""
+
+msgid "Townhouse"
+msgstr ""
+
+msgid "Three levels · small yard"
+msgstr ""
+
+msgid "Open Shop & Studio"
+msgstr ""
+
+msgid "Open plan · storage"
+msgstr ""
+
+msgid "Apartment"
+msgstr ""
+
+msgid "Rural & Courtyard"
+msgstr ""
+
+msgid "Special"
+msgstr ""
+
+msgid "All categories"
+msgstr ""
+
+msgid "Search templates"
+msgstr ""
+
+msgid "Sort by area"
+msgstr ""
+
+msgid "Show more"
+msgstr ""
+
+msgid "Plot"
+msgstr ""
+
+msgid "Default"
+msgstr ""

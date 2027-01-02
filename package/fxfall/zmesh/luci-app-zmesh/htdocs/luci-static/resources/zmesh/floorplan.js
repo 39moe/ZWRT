@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 'use strict';
 'require baseclass';
+'require zmesh.floorplan_templates as floorplan_templates';
 
 /*
  * Floor plan support for the ZMesh topology view.
  *
- * All built-in templates are original schematic drawings defined below as
+ * All built-in templates are original schematic drawings defined in the
+ * zmesh.floorplan_templates module as
  * plain room rectangles and rendered from scratch at runtime (walls, doors,
  * windows, schematic furniture).  No third-party drawings, photos, map data
  * or fonts are bundled or fetched, so the built-in plans are covered by this
@@ -36,132 +38,55 @@ var ROOM_MIN_AREA = ROOM_MIN_M * ROOM_MIN_M;
 var ROOM_MAX_AREA = ROOM_MAX_M * ROOM_MAX_M;
 var LAYOUT_MAX_PPM = 160;
 
-var TEMPLATES = [
-	{
-		id: 'studio',
-		name: 'Studio',
-		subtitle: 'Open-plan · 1 room',
-		area: 38,
-		width: 1000,
-		height: 680,
-		outer: [ { x: 40, y: 40, w: 920, h: 600 } ],
-		levels: [],
-		rooms: [
-			{ id: 'living', name: 'Living & Sleeping', kind: 'living', x: 40, y: 40, w: 600, h: 420 },
-			{ id: 'kitchen', name: 'Kitchen', kind: 'kitchen', x: 640, y: 40, w: 320, h: 210 },
-			{ id: 'bath', name: 'Bathroom', kind: 'bath', x: 640, y: 250, w: 320, h: 210 },
-			{ id: 'balcony', name: 'Balcony', kind: 'balcony', x: 40, y: 460, w: 600, h: 180 },
-			{ id: 'entry', name: 'Entry', kind: 'entry', x: 640, y: 460, w: 320, h: 180 }
-		]
-	},
-	{
-		id: 'onebed',
-		name: '1-Bedroom',
-		subtitle: '1 bedroom · 1 living room',
-		area: 56,
-		width: 1000,
-		height: 680,
-		outer: [ { x: 40, y: 40, w: 920, h: 600 } ],
-		levels: [],
-		rooms: [
-			{ id: 'living', name: 'Living Room', kind: 'living', x: 40, y: 40, w: 460, h: 330 },
-			{ id: 'bedroom', name: 'Bedroom', kind: 'bed', x: 500, y: 40, w: 460, h: 330 },
-			{ id: 'kitchen', name: 'Kitchen', kind: 'kitchen', x: 40, y: 370, w: 260, h: 270 },
-			{ id: 'bath', name: 'Bathroom', kind: 'bath', x: 300, y: 370, w: 220, h: 270 },
-			{ id: 'balcony', name: 'Balcony', kind: 'balcony', x: 520, y: 370, w: 440, h: 270 }
-		]
-	},
-	{
-		id: 'twobed',
-		name: '2-Bedroom',
-		subtitle: '2 bedrooms · 1 living room',
-		area: 82,
-		width: 1000,
-		height: 680,
-		outer: [ { x: 40, y: 40, w: 920, h: 600 } ],
-		levels: [],
-		rooms: [
-			{ id: 'living', name: 'Living Room', kind: 'living', x: 40, y: 40, w: 440, h: 380 },
-			{ id: 'master', name: 'Master Bedroom', kind: 'bed', x: 480, y: 40, w: 260, h: 380 },
-			{ id: 'second', name: 'Second Bedroom', kind: 'bed', x: 740, y: 40, w: 220, h: 380 },
-			{ id: 'kitchen', name: 'Kitchen', kind: 'kitchen', x: 40, y: 420, w: 260, h: 220 },
-			{ id: 'dining', name: 'Dining', kind: 'dining', x: 300, y: 420, w: 180, h: 220 },
-			{ id: 'bath', name: 'Bathroom', kind: 'bath', x: 480, y: 420, w: 200, h: 220 },
-			{ id: 'balcony', name: 'Balcony', kind: 'balcony', x: 680, y: 420, w: 280, h: 220 }
-		]
-	},
-	{
-		id: 'threebed',
-		name: '3-Bedroom',
-		subtitle: '3 bedrooms · 2 halls',
-		area: 112,
-		width: 1000,
-		height: 680,
-		outer: [ { x: 40, y: 40, w: 920, h: 600 } ],
-		levels: [],
-		rooms: [
-			{ id: 'master', name: 'Master Bedroom', kind: 'bed', x: 40, y: 40, w: 280, h: 320 },
-			{ id: 'living', name: 'Living Room', kind: 'living', x: 320, y: 40, w: 400, h: 320 },
-			{ id: 'dining', name: 'Dining', kind: 'dining', x: 720, y: 40, w: 240, h: 160 },
-			{ id: 'kitchen', name: 'Kitchen', kind: 'kitchen', x: 720, y: 200, w: 240, h: 160 },
-			{ id: 'second', name: 'Second Bedroom', kind: 'bed', x: 40, y: 360, w: 260, h: 280 },
-			{ id: 'kids', name: 'Kids Room', kind: 'bed', x: 300, y: 360, w: 240, h: 280 },
-			{ id: 'bath', name: 'Bathroom', kind: 'bath', x: 540, y: 360, w: 180, h: 280 },
-			{ id: 'balcony', name: 'Balcony', kind: 'balcony', x: 720, y: 360, w: 240, h: 280 }
-		]
-	},
-	{
-		id: 'fourbed',
-		name: '4-Bedroom',
-		subtitle: '4 bedrooms · 2 halls · 2 baths',
-		area: 136,
-		width: 1000,
-		height: 680,
-		outer: [ { x: 40, y: 40, w: 920, h: 600 } ],
-		levels: [],
-		rooms: [
-			{ id: 'master', name: 'Master Bedroom', kind: 'bed', x: 40, y: 40, w: 250, h: 270 },
-			{ id: 'living', name: 'Living Room', kind: 'living', x: 290, y: 40, w: 400, h: 270 },
-			{ id: 'second', name: 'Second Bedroom', kind: 'bed', x: 690, y: 40, w: 270, h: 270 },
-			{ id: 'elder', name: 'Guest Bedroom', kind: 'bed', x: 40, y: 310, w: 220, h: 180 },
-			{ id: 'dining', name: 'Dining', kind: 'dining', x: 260, y: 310, w: 240, h: 180 },
-			{ id: 'kitchen', name: 'Kitchen', kind: 'kitchen', x: 500, y: 310, w: 240, h: 180 },
-			{ id: 'bath', name: 'Shared Bath', kind: 'bath', x: 740, y: 310, w: 220, h: 180 },
-			{ id: 'kids', name: 'Kids Room', kind: 'bed', x: 40, y: 490, w: 250, h: 150 },
-			{ id: 'hall', name: 'Hallway', kind: 'entry', x: 290, y: 490, w: 200, h: 150 },
-			{ id: 'bath2', name: 'Master Bath', kind: 'bath', x: 490, y: 490, w: 180, h: 150 },
-			{ id: 'balcony', name: 'Balcony', kind: 'balcony', x: 670, y: 490, w: 290, h: 150 }
-		]
-	},
-	{
-		id: 'duplex',
-		name: 'Duplex',
-		subtitle: 'Two floors · living + 3 rooms',
-		area: 148,
-		width: 1000,
-		height: 680,
-		outer: [
-			{ x: 40, y: 80, w: 430, h: 560 },
-			{ x: 530, y: 80, w: 430, h: 560 }
-		],
-		levels: [
-			{ label: 'Floor 1', x: 255, y: 62 },
-			{ label: 'Floor 2', x: 745, y: 62 }
-		],
-		rooms: [
-			{ id: 'living', name: 'Living Room', kind: 'living', x: 40, y: 80, w: 430, h: 220 },
-			{ id: 'dining', name: 'Dining', kind: 'dining', x: 40, y: 300, w: 230, h: 160 },
-			{ id: 'kitchen', name: 'Kitchen', kind: 'kitchen', x: 270, y: 300, w: 200, h: 160 },
-			{ id: 'bath', name: 'Guest Bath', kind: 'bath', x: 40, y: 460, w: 170, h: 180 },
-			{ id: 'entry', name: 'Stairs & Entry', kind: 'stairs', x: 210, y: 460, w: 260, h: 180 },
-			{ id: 'master', name: 'Master Bedroom', kind: 'bed', x: 530, y: 80, w: 430, h: 220 },
-			{ id: 'second', name: 'Second Bedroom', kind: 'bed', x: 530, y: 300, w: 210, h: 170 },
-			{ id: 'study', name: 'Study', kind: 'study', x: 740, y: 300, w: 220, h: 170 },
-			{ id: 'bath2', name: 'Master Bath', kind: 'bath', x: 530, y: 470, w: 190, h: 170 },
-			{ id: 'terrace', name: 'Terrace', kind: 'balcony', x: 720, y: 470, w: 240, h: 170 }
-		]
+/* Template catalogue lives in its own LuCI module.  Legacy Node harnesses that
+ * evaluate floorplan.js with a bare Function() do not resolve LuCI 'require'
+ * lines; read the shipped sibling module directly in that Node-only case so
+ * there is still a single source of truth for all 27 templates. */
+function loadNodeTemplateModule() {
+	if (typeof process === 'undefined' || !process.versions || !process.versions.node)
+		return null;
+	var builtin = (typeof process.getBuiltinModule === 'function') ?
+		process.getBuiltinModule :
+		(process.mainModule && typeof process.mainModule.require === 'function' ?
+			process.mainModule.require.bind(process.mainModule) : null);
+	if (!builtin)
+		return null;
+	try {
+		var fs = builtin('fs');
+		var path = builtin('path');
+		var bases = [];
+		if (process.mainModule && process.mainModule.filename)
+			bases.push(path.dirname(process.mainModule.filename));
+		bases.push(process.cwd());
+		for (var i = 0; i < bases.length; i++) {
+			var candidates = [
+				path.resolve(bases[i], 'floorplan_templates.js'),
+				path.resolve(bases[i], '../htdocs/luci-static/resources/zmesh/floorplan_templates.js'),
+				path.resolve(bases[i], 'htdocs/luci-static/resources/zmesh/floorplan_templates.js'),
+				path.resolve(bases[i], 'package/fxfall/zmesh/luci-app-zmesh/htdocs/luci-static/resources/zmesh/floorplan_templates.js')
+			];
+			for (var j = 0; j < candidates.length; j++) {
+				if (!fs.existsSync(candidates[j]))
+					continue;
+				var tplSrc = fs.readFileSync(candidates[j], 'utf8');
+				return new Function(tplSrc.replace(/^\s*['"]use strict['"];?/, ''))();
+			}
+		}
+	} catch (e) {
+		return null;
 	}
-];
+	return null;
+}
+
+var TEMPLATE_MODULE = (typeof floorplan_templates !== 'undefined' && floorplan_templates &&
+	Array.isArray(floorplan_templates.TEMPLATES)) ? floorplan_templates : loadNodeTemplateModule();
+var TEMPLATES = (TEMPLATE_MODULE && Array.isArray(TEMPLATE_MODULE.TEMPLATES)) ? TEMPLATE_MODULE.TEMPLATES : [];
+var TEMPLATE_CATEGORIES = (TEMPLATE_MODULE && Array.isArray(TEMPLATE_MODULE.TEMPLATE_CATEGORIES)) ?
+	TEMPLATE_MODULE.TEMPLATE_CATEGORIES : [];
+
+function listTemplateCategories() {
+	return TEMPLATE_CATEGORIES.slice();
+}
 
 /* In-memory mirror backed by router-side /etc/zmesh/topology_ui.json (no localStorage). */
 var MEM_STORE = {};
@@ -802,6 +727,10 @@ function normalizeRoom(r, idx) {
 	out.name = cleanText(canon.name, 40);
 	out.nameNum = cleanText(canon.nameNum, 16);
 	out.kind = cleanText((r && r.kind) || 'room', 24).replace(/[^A-Za-z0-9_.:-]/g, '') || 'room';
+	if (r && VALID_ZONES[r.zone])
+		out.zone = r.zone;
+	if (r && VALID_WALL_MATERIALS[r.wallMaterial])
+		out.wallMaterial = r.wallMaterial;
 	out.mw = clampNum(isFinite(mw) ? mw : 3, ROOM_MIN_M, ROOM_MAX_M);
 	out.mh = clampNum(isFinite(mh) ? mh : 2.8, ROOM_MIN_M, ROOM_MAX_M);
 	out.mx = isFinite(mx) ? mx : 0;
@@ -929,7 +858,7 @@ function getEditableRooms(planId) {
 	var tpl = findTemplate(id) || findTemplate(DEFAULT_TEMPLATE_ID) || TEMPLATES[0];
 	var ppm = templatePpm(tpl);
 	return tpl.rooms.map(function(rm) {
-		return {
+		var res = {
 			id: rm.id,
 			name: rm.name,
 			nameNum: '',
@@ -940,6 +869,11 @@ function getEditableRooms(planId) {
 			my: round2(rm.y / ppm),
 			explicit: false
 		};
+		if (VALID_ZONES[rm.zone])
+			res.zone = rm.zone;
+		if (VALID_WALL_MATERIALS[rm.wallMaterial])
+			res.wallMaterial = rm.wallMaterial;
+		return res;
 	});
 }
 
@@ -1233,7 +1167,7 @@ function layoutRoomsPx(roomList, W, H, pad, fixedTr) {
 		return [];
 	var tr = fixedTr || editableLayoutTransform(roomList, W, H, pad);
 	return roomList.map(function(r) {
-		return {
+		var out = {
 			id: r.id,
 			name: r.name,
 			nameNum: r.nameNum || '',
@@ -1247,6 +1181,11 @@ function layoutRoomsPx(roomList, W, H, pad, fixedTr) {
 			mh: r.mh,
 			areaM2: round2(r.mw * r.mh)
 		};
+		if (VALID_ZONES[r.zone])
+			out.zone = r.zone;
+		if (VALID_WALL_MATERIALS[r.wallMaterial])
+			out.wallMaterial = r.wallMaterial;
+		return out;
 	});
 }
 
@@ -1522,8 +1461,26 @@ function roomsShareWall(a, b) {
  * tone, and the preferred hue of the room type is used as tie-breaker. */
 var KIND_TONE = {
 	living: 0, dining: 0, bed: 1, bath: 6, kitchen: 7, study: 2,
-	balcony: 4, entry: 5, stairs: 5
+	balcony: 4, entry: 5, stairs: 5,
+	yard: 2, gate: 6, annex: 1, corridor: 7
 };
+var NEW_ROOM_KINDS = { yard: 1, gate: 1, annex: 1, corridor: 1 };
+var VALID_ZONES = { indoor: 1, semi: 1, outdoor: 1 };
+var VALID_WALL_MATERIALS = { concrete: 1, brick: 1, wood: 1, glass: 1, lowe: 1 };
+
+function roomZoneOf(rm) {
+	if (rm && VALID_ZONES[rm.zone])
+		return rm.zone;
+	if (rm && rm.kind === 'balcony')
+		return 'semi';
+	if (rm && rm.kind === 'yard')
+		return 'outdoor';
+	return 'indoor';
+}
+
+function roomKindClass(rm) {
+	return (rm && NEW_ROOM_KINDS[rm.kind]) ? (' zmesh-fp-kind-' + rm.kind) : '';
+}
 
 function assignRoomTones(rooms) {
 	var list = Array.isArray(rooms) ? rooms : [];
@@ -1656,6 +1613,26 @@ function addRoomFurniture(rm, out) {
 		out.push(svgNode('circle', { 'class': 'zmesh-fp-furn-soft', cx: round1(x + w - 62), cy: round1(y + h - 26), r: 8 }));
 	} else if (rm.kind === 'entry') {
 		out.push(svgNode('rect', { 'class': 'zmesh-fp-furn', x: round1(x + 14), y: round1(y + h - 40), width: round1(Math.min(86, w * 0.42)), height: 20, rx: 6 }));
+	} else if (rm.kind === 'yard') {
+		/* Courtyard ground: garden beds and a few planting markers. */
+		var bedW = Math.min(w * 0.32, 140), bedH = Math.min(h * 0.24, 80);
+		out.push(svgNode('rect', { 'class': 'zmesh-fp-furn-soft', x: round1(x + 18), y: round1(y + 18), width: round1(bedW), height: round1(bedH), rx: 10 }));
+		out.push(svgNode('rect', { 'class': 'zmesh-fp-furn-soft', x: round1(x + w - bedW - 18), y: round1(y + h - bedH - 18), width: round1(bedW), height: round1(bedH), rx: 10 }));
+		out.push(svgNode('circle', { 'class': 'zmesh-fp-furn-soft', cx: round1(x + w * 0.5), cy: round1(y + h * 0.5), r: 12 }));
+	} else if (rm.kind === 'gate') {
+		/* Gatehouse: two jambs flanking a doorway opening. */
+		var jambW = Math.min(22, w * 0.14);
+		out.push(svgNode('rect', { 'class': 'zmesh-fp-furn', x: round1(x + w / 2 - 38 - jambW), y: round1(y + h - 30), width: round1(jambW), height: 20, rx: 4 }));
+		out.push(svgNode('rect', { 'class': 'zmesh-fp-furn', x: round1(x + w / 2 + 38), y: round1(y + h - 30), width: round1(jambW), height: 20, rx: 4 }));
+		out.push(svgNode('line', { 'class': 'zmesh-fp-furn-line', x1: round1(x + w / 2 - 38), y1: round1(y + h - 20), x2: round1(x + w / 2 + 38), y2: round1(y + h - 20) }));
+	} else if (rm.kind === 'annex') {
+		out.push(svgNode('rect', { 'class': 'zmesh-fp-furn', x: round1(x + 16), y: round1(y + 16), width: round1(Math.min(110, w * 0.44)), height: 24, rx: 6 }));
+	} else if (rm.kind === 'corridor') {
+		out.push(svgNode('line', {
+			'class': 'zmesh-fp-furn-line',
+			x1: round1(x + 16), y1: round1(y + h / 2), x2: round1(x + w - 16), y2: round1(y + h / 2),
+			'stroke-dasharray': '6 8'
+		}));
 	}
 }
 
@@ -1813,12 +1790,14 @@ function buildTemplateArtwork(tpl) {
 	tpl.rooms.forEach(function(rm, i) {
 		var inset = Math.min(FLOOR_CORRIDOR_INSET, Math.min(rm.w, rm.h) * 0.12);
 		out.push(svgNode('rect', {
-			'class': 'zmesh-fp-roomfill zmesh-fp-tone' + tones[i],
+			'class': 'zmesh-fp-roomfill' + roomKindClass(rm) + ' zmesh-fp-tone' + tones[i],
 			x: round1(rm.x + inset), y: round1(rm.y + inset),
 			width: round1(Math.max(8, rm.w - inset * 2)),
 			height: round1(Math.max(8, rm.h - inset * 2)),
 			rx: 12,
-			'data-room-id': rm.id
+			'data-room-id': rm.id,
+			'data-kind': rm.kind || 'room',
+			'data-zone': roomZoneOf(rm)
 		}));
 	});
 	tpl.rooms.forEach(function(rm) {
@@ -2070,12 +2049,24 @@ function buildIsoWalls(plan, m) {
 			if (seen[k1] || seen[k2])
 				return;
 			seen[k1] = true;
-			var mat = (rm.wallMaterial && ({ concrete: 1, brick: 1, wood: 1, glass: 1, lowe: 1 })[rm.wallMaterial]) ? rm.wallMaterial : 'concrete';
+			var mat = (rm.wallMaterial && VALID_WALL_MATERIALS[rm.wallMaterial]) ? rm.wallMaterial : 'concrete';
 			/* Vary facade materials slightly along different outer faces for legibility:
 			 * exterior load-bearing concrete by default; balcony-adjacent glass facades. */
 			if (rm.kind === 'balcony')
 				mat = 'glass';
-			edges.push({ x0: p[0], y0: p[1], x1: p[2], y1: p[3], mat: mat, sortY: p[1] + p[3], idx: idx });
+			/* Courtyard / corridor rooms are open ground with no tall extrusion;
+			 * gatehouses get a low wall with a doorway; annexes extrude normally. */
+			var hFactor = 1;
+			if (rm.kind === 'corridor')
+				hFactor = 0;
+			else if (rm.kind === 'yard')
+				hFactor = 0.15;
+			else if (rm.kind === 'gate')
+				hFactor = 0.38;
+			else if (rm.zone === 'outdoor')
+				hFactor = 0.15;
+			edges.push({ x0: p[0], y0: p[1], x1: p[2], y1: p[3], mat: mat, hFactor: hFactor,
+				sortY: p[1] + p[3], idx: idx });
 		});
 	});
 	edges.sort(function(a, b) { return a.sortY - b.sortY; });
@@ -2086,16 +2077,19 @@ function buildIsoWalls(plan, m) {
 	var hWall = m.wallH;
 	edges.forEach(function(e) {
 		var spans = spansAroundDoor(e.x0, e.y0, e.x1, e.y1, 0.42, 0.58);
+		var h = hWall * (e.hFactor != null ? e.hFactor : 1);
+		if (h < 1)
+			return;
 		var t = thickness(e.mat);
 		var ang = Math.atan2(e.y1 - e.y0, e.x1 - e.x0);
 		var nx = -Math.sin(ang) * (t / 2), ny = Math.cos(ang) * (t / 2);
 		spans.forEach(function(p) {
 			var sx0 = p[0], sy0 = p[1], sx1 = p[2], sy1 = p[3];
 			var a0 = projectPoint(m, sx0 - nx, sy0 - ny, 0), a1 = projectPoint(m, sx1 - nx, sy1 - ny, 0);
-			var a0h = projectPoint(m, sx0 - nx, sy0 - ny, hWall), a1h = projectPoint(m, sx1 - nx, sy1 - ny, hWall);
+			var a0h = projectPoint(m, sx0 - nx, sy0 - ny, h), a1h = projectPoint(m, sx1 - nx, sy1 - ny, hWall);
 			var b0 = projectPoint(m, sx0 + nx, sy0 + ny, 0), b1 = projectPoint(m, sx1 + nx, sy1 + ny, 0);
-			var b0h = projectPoint(m, sx0 + nx, sy0 + ny, hWall), b1h = projectPoint(m, sx1 + nx, sy1 + ny, hWall);
-			g.appendChild(svgNode('g', { 'class': 'zmesh-fp-iso-wall', 'data-mat': e.mat }, [
+			var b0h = projectPoint(m, sx0 + nx, sy0 + ny, h), b1h = projectPoint(m, sx1 + nx, sy1 + ny, hWall);
+			g.appendChild(svgNode('g', { 'class': 'zmesh-fp-iso-wall', 'data-mat': e.mat, 'data-h': round1(h) }, [
 				poly([ a0h, a1h, b1h, b0h ], 'zmesh-fp-iso-wall-top'),
 				poly([ a0, a1, a1h, a0h ], 'zmesh-fp-iso-wall-side'),
 				poly([ b0, b1, b1h, b0h ], 'zmesh-fp-iso-wall-inner')
@@ -2552,8 +2546,10 @@ function buildEditorIsoPreviewSvg(pxList, base, baseSvg, opts) {
 	pxList.forEach(function(rm, i) {
 		var inset = Math.min(FLOOR_CORRIDOR_INSET, Math.min(rm.w, rm.h) * 0.12);
 		plane.appendChild(svgNode('rect', {
-			'class': 'zmesh-fp-roomfill zmesh-fp-tone' + tones[i],
+			'class': 'zmesh-fp-roomfill' + roomKindClass(rm) + ' zmesh-fp-tone' + tones[i],
 			'data-room-id': rm.id,
+			'data-kind': rm.kind || 'room',
+			'data-zone': roomZoneOf(rm),
 			x: round1(rm.x + inset), y: round1(rm.y + inset),
 			width: round1(Math.max(8, rm.w - inset * 2)),
 			height: round1(Math.max(8, rm.h - inset * 2)),
@@ -3127,6 +3123,7 @@ return baseclass.extend({
 	listSlabOptions: listSlabOptions,
 	listWallMaterials: listWallMaterials,
 	importState: importState,
+	listTemplateCategories: listTemplateCategories,
 	listTemplates: listTemplates,
 	getTemplate: getTemplate,
 	safeSvgNode: safeSvgNode,

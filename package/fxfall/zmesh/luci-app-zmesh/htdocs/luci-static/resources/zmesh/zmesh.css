@@ -56,6 +56,8 @@
 	--zmesh-fp-tint5: #e4daf2;
 	--zmesh-fp-tint6: #e9cfaf;
 	--zmesh-fp-tint7: #cbe7df;
+	--zmesh-fp-yard: #d7e8c9;
+	--zmesh-fp-yard-edge: rgba(74, 130, 76, 0.55);
 	--zmesh-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	color: var(--zmesh-text);
 }
@@ -123,6 +125,8 @@ body.dark .zmesh-modal {
 	--zmesh-fp-tint5: #3b3350;
 	--zmesh-fp-tint6: #4d3e2d;
 	--zmesh-fp-tint7: #29473f;
+	--zmesh-fp-yard: #2d4735;
+	--zmesh-fp-yard-edge: rgba(110, 189, 126, 0.55);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -185,6 +189,8 @@ body.dark .zmesh-modal {
 		--zmesh-fp-tint5: #3b3350;
 		--zmesh-fp-tint6: #4d3e2d;
 		--zmesh-fp-tint7: #29473f;
+		--zmesh-fp-yard: #2d4735;
+		--zmesh-fp-yard-edge: rgba(110, 189, 126, 0.55);
 	}
 }
 
@@ -1297,6 +1303,20 @@ body.dark .zmesh-modal {
 	transition: fill 0.16s ease;
 }
 
+/* Optional courtyard tint hints for v4 room kinds. floorplan.js owns the
+ * primary tone table; these apply only when a kind class/attribute is set. */
+.zmesh-fp-roomfill[data-kind="yard"],
+.zmesh-fp-kind-yard {
+	fill: var(--zmesh-fp-yard);
+	stroke: var(--zmesh-fp-yard-edge);
+	stroke-dasharray: 6 4;
+}
+
+.zmesh-fp-roomfill[data-kind="corridor"],
+.zmesh-fp-kind-corridor {
+	stroke-dasharray: 4 3;
+}
+
 .zmesh-fp-roomhit.is-drop-target {
 	fill: var(--zmesh-accent-soft);
 	stroke: var(--zmesh-accent);
@@ -1373,6 +1393,127 @@ body.dark .zmesh-modal {
 	font-weight: 700;
 	color: var(--zmesh-text);
 	margin-bottom: 2px;
+}
+
+/* v4 template picker: category tabs + search + area sort */
+.zmesh-fp-tpl-controls,
+.zmesh-fp-tpl-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 10px;
+	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.zmesh-fp-tpl-tabs {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 6px;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: thin;
+	-webkit-overflow-scrolling: touch;
+	padding-bottom: 2px;
+}
+
+.zmesh-fp-tpl-tab {
+	flex: 0 0 auto;
+	white-space: nowrap;
+	min-height: 36px;
+	padding: 6px 12px;
+	border: 1px solid var(--zmesh-border-strong);
+	background: var(--zmesh-surface-alt);
+	color: var(--zmesh-muted);
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.zmesh-fp-tpl-tab:hover {
+	color: var(--zmesh-text);
+	border-color: var(--zmesh-accent);
+}
+
+.zmesh-fp-tpl-tab.is-active {
+	background: var(--zmesh-accent-soft);
+	border-color: var(--zmesh-accent);
+	color: var(--zmesh-accent);
+}
+
+.zmesh-fp-tpl-tab:focus-visible,
+.zmesh-fp-tpl-search:focus-visible,
+.zmesh-fp-tpl-sort:focus-visible,
+.zmesh-fp-tpl-more:focus-visible {
+	outline: 2px solid var(--zmesh-accent);
+	outline-offset: 1px;
+}
+
+.zmesh-fp-tpl-search {
+	flex: 1 1 170px;
+	min-width: 130px;
+	max-width: 100%;
+	box-sizing: border-box;
+	min-height: 36px;
+	padding: 6px 10px;
+	font-size: 12.5px;
+	border: 1px solid var(--zmesh-border-strong);
+	border-radius: var(--zmesh-radius-sm);
+	background: var(--zmesh-surface);
+	color: var(--zmesh-text);
+}
+
+.zmesh-fp-tpl-search::placeholder {
+	color: var(--zmesh-muted);
+	opacity: 0.9;
+}
+
+.zmesh-fp-tpl-sort {
+	flex: 0 1 180px;
+	min-width: 130px;
+	max-width: 100%;
+	box-sizing: border-box;
+	min-height: 36px;
+	padding: 6px 10px;
+	font-size: 12.5px;
+	border: 1px solid var(--zmesh-border-strong);
+	border-radius: var(--zmesh-radius-sm);
+	background: var(--zmesh-surface);
+	color: var(--zmesh-text);
+}
+
+.zmesh-fp-tpl-grid {
+	min-width: 0;
+}
+
+.zmesh-fp-tpl-more {
+	display: flex;
+	margin: 12px auto 4px;
+	min-height: 36px;
+	padding: 7px 18px;
+	font-size: 12.5px;
+	font-weight: 600;
+	border-radius: 999px;
+	background: var(--zmesh-surface-alt);
+	color: var(--zmesh-text);
+}
+
+.zmesh-fp-tpl-more:hover {
+	border-color: var(--zmesh-accent);
+	color: var(--zmesh-accent);
+}
+
+.zmesh-fp-tpl-selected {
+	font-size: 11px;
+	color: var(--zmesh-muted);
+	margin-top: 4px;
 }
 
 .zmesh-fp-grid {
@@ -1471,6 +1612,26 @@ body.dark .zmesh-modal {
 	color: var(--zmesh-text-sec, var(--zmesh-muted));
 	border: 1px solid var(--zmesh-border);
 	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+	pointer-events: none;
+}
+
+.zmesh-fp-card-cat {
+	position: absolute;
+	top: 13px;
+	left: 13px;
+	max-width: calc(100% - 96px);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 10px;
+	font-weight: 600;
+	padding: 2px 7px;
+	border-radius: 999px;
+	background: var(--zmesh-surface);
+	color: var(--zmesh-muted);
+	border: 1px solid var(--zmesh-border);
+	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+	pointer-events: none;
 }
 
 .zmesh-fp-upload-card {
@@ -2201,6 +2362,16 @@ body.dark .zmesh-fp-merge-src-label { fill: #93c5fd; stroke: rgba(15,23,42,0.85)
 	.zmesh-fp-floor-modal .zmesh-btn, .zmesh-fp-editor .zmesh-btn, .zmesh-fp-editor-foot .zmesh-btn { min-height: 36px; }
 	.zmesh-fp-floor-rows { max-height: none; overflow: visible; }
 	.zmesh-fp-merge-chips { flex-basis: 100%; display: flex; max-height: 88px; overflow-y: auto; }
+	.zmesh-fp-tpl-controls, .zmesh-fp-tpl-filters { gap: 7px; }
+	.zmesh-fp-tpl-tabs { flex: 1 0 100%; }
+	.zmesh-fp-tpl-tab { min-height: 38px; padding: 7px 12px; }
+	.zmesh-fp-tpl-search, .zmesh-fp-tpl-sort {
+		flex: 1 1 calc(50% - 4px);
+		min-width: 0;
+		min-height: 38px;
+		font-size: 12px;
+	}
+	.zmesh-fp-tpl-more { min-height: 38px; }
 }
 
 @media (pointer: coarse) {
@@ -2208,6 +2379,7 @@ body.dark .zmesh-fp-merge-src-label { fill: #93c5fd; stroke: rgba(15,23,42,0.85)
 	.zmesh-fp-merge-btn, .zmesh-fp-merge-device-btn, .zmesh-fp-merge-chip, .zmesh-fp-cov-toggle {
 		min-height: 40px;
 	}
+.zmesh-fp-tpl-tab, .zmesh-fp-tpl-search, .zmesh-fp-tpl-sort, .zmesh-fp-tpl-more { min-height: 40px; }
 }
 
 @media (max-width: 560px) {

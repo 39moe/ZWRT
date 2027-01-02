@@ -1464,6 +1464,9 @@ return view.extend({
 		var self = this;
 		var activeId = floorplan.getPlanId();
 		var templates = floorplan.listTemplates();
+		var categories = floorplan.listTemplateCategories ? floorplan.listTemplateCategories() : [];
+		var catById = {};
+		categories.forEach(function(c) { catById[c.id] = c; });
 		var custom = floorplan.getCustomPlan();
 		var statusEl = E('div', { 'class': 'zmesh-fp-upload-status' });
 		var fileInput = E('input', {
@@ -1483,8 +1486,30 @@ return view.extend({
 			self.mountContent(container, data);
 		}
 
-		var cards = templates.map(function(tpl) {
+		function categoryLabel(tpl) {
+			var cat = tpl && catById[tpl.category];
+			return cat ? _(cat.label) : '';
+		}
+
+		var PAGE_SIZE = 8;
+		var filterState = { category: 'all', query: '', sort: 'default', limit: PAGE_SIZE };
+
+		function matchesFilter(tpl) {
+			if (filterState.category !== 'all' && tpl.category !== filterState.category)
+				return false;
+			if (!filterState.query)
+				return true;
+			var tags = Array.isArray(tpl.tags) ? tpl.tags.join(' ') : String(tpl.tags || '');
+			var hay = [ _(tpl.name), _(tpl.subtitle), tags, String(tpl.area || '') ].join(' ').toLowerCase();
+			return hay.indexOf(filterState.query) >= 0;
+		}
+
+		function buildCard(tpl) {
 			var active = (activeId === tpl.id);
+			var catLbl = categoryLabel(tpl);
+			var badgeTxt = Math.round(tpl.area) + ' m²';
+			if (tpl.plotArea)
+				badgeTxt += ' · ' + _('Plot') + ' ' + Math.round(tpl.plotArea) + ' m²';
 			return E('button', {
 				'type': 'button',
 				'class': 'zmesh-fp-card' + (active ? ' is-active' : ''),
@@ -1492,13 +1517,96 @@ return view.extend({
 				'aria-pressed': active ? 'true' : 'false',
 				'click': function() { applyPlan(tpl.id, false); }
 			}, [
+				catLbl ? E('span', { 'class': 'zmesh-fp-card-cat' }, [ catLbl ]) : '',
 				E('div', { 'class': 'zmesh-fp-card-preview' }, [ floorplan.buildPreviewForId(tpl.id) ]),
 				E('div', { 'class': 'zmesh-fp-card-meta' }, [
 					E('div', { 'class': 'zmesh-fp-card-name' }, [ _(tpl.name) ]),
 					E('div', { 'class': 'zmesh-fp-card-sub' }, [ _(tpl.subtitle) ])
 				]),
-				E('div', { 'class': 'zmesh-fp-card-badge' }, [ Math.round(tpl.area) + ' m²' ])
+				E('div', { 'class': 'zmesh-fp-card-badge' }, [ badgeTxt ])
 			]);
+		}
+
+		var tplTabs = [ { id: 'all', label: _('All categories') } ].concat(categories.map(function(c) {
+			return { id: c.id, label: _(c.label) };
+		}));
+		var tabBar = E('div', { 'class': 'zmesh-fp-tpl-tabs zmesh-filter-tabs' }, tplTabs.map(function(c) {
+			var on = (filterState.category === c.id);
+			return E('button', {
+				'type': 'button',
+				'class': 'zmesh-fp-tpl-tab zmesh-filter-tab' + (on ? ' is-active' : ''),
+				'data-category': c.id,
+				'aria-pressed': on ? 'true' : 'false',
+				'click': function() {
+					filterState.category = c.id;
+					filterState.limit = PAGE_SIZE;
+					Array.prototype.forEach.call(tabBar.querySelectorAll('.zmesh-fp-tpl-tab'), function(btn) {
+						var activeTab = btn.getAttribute('data-category') === c.id;
+						btn.classList.toggle('is-active', activeTab);
+						btn.setAttribute('aria-pressed', activeTab ? 'true' : 'false');
+					});
+					renderCards();
+				}
+			}, [ c.label ]);
+		}));
+
+		var searchInput = E('input', {
+			'type': 'search',
+			'class': 'zmesh-fp-tpl-search zmesh-input',
+			'placeholder': _('Search templates'),
+			'aria-label': _('Search templates')
+		});
+		var sortSelect = E('select', {
+			'class': 'zmesh-fp-tpl-sort zmesh-input',
+			'aria-label': _('Sort by area')
+		}, [
+			E('option', { 'value': 'default' }, [ _('Default') ]),
+			E('option', { 'value': 'asc' }, [ _('Sort by area') + ' ↑' ]),
+			E('option', { 'value': 'desc' }, [ _('Sort by area') + ' ↓' ])
+		]);
+
+		var filterBar = E('div', { 'class': 'zmesh-fp-tpl-filters' }, [ tabBar, searchInput, sortSelect ]);
+		var gridEl = E('div', { 'class': 'zmesh-fp-grid zmesh-fp-tpl-grid' });
+		var moreBtn = E('button', {
+			'type': 'button',
+			'class': 'zmesh-btn zmesh-fp-tpl-more',
+			'click': function() {
+				filterState.limit += PAGE_SIZE;
+				renderCards();
+			}
+		}, _('Show more'));
+		var selHint = E('div', { 'class': 'zmesh-fp-tpl-selected', 'style': 'font-size:11px;color:var(--zmesh-muted);margin-top:4px;' });
+
+		function renderCards() {
+			var filtered = templates.filter(matchesFilter);
+			if (filterState.sort === 'asc')
+				filtered.sort(function(a, b) { return a.area - b.area; });
+			else if (filterState.sort === 'desc')
+				filtered.sort(function(a, b) { return b.area - a.area; });
+
+			var batch = filtered.slice(0, filterState.limit);
+			if (batch.length && filtered.length > filterState.limit && !batch.some(function(t) { return t.id === activeId; })) {
+				var activeTpl = filtered.filter(function(t) { return t.id === activeId; })[0];
+				if (activeTpl)
+					batch[batch.length - 1] = activeTpl;
+			}
+			dom.content(gridEl, batch.map(buildCard));
+			moreBtn.style.display = (filtered.length > filterState.limit) ? '' : 'none';
+
+			var curTpl = templates.filter(function(t) { return t.id === activeId; })[0];
+			selHint.textContent = curTpl ? ('✓ ' + _(curTpl.name)) : ((activeId === 'custom' && custom) ? ('✓ ' + custom.name) : '');
+			selHint.style.display = selHint.textContent ? '' : 'none';
+		}
+
+		searchInput.addEventListener('input', function() {
+			filterState.query = String(searchInput.value || '').trim().toLowerCase();
+			filterState.limit = PAGE_SIZE;
+			renderCards();
+		});
+		sortSelect.addEventListener('change', function() {
+			filterState.sort = sortSelect.value;
+			filterState.limit = PAGE_SIZE;
+			renderCards();
 		});
 
 		var uploadTile = E('button', {
@@ -1638,9 +1746,12 @@ return view.extend({
 		var body = E('div', { 'class': 'zmesh-modal zmesh-fp-picker' }, [
 			E('div', { 'class': 'zmesh-fp-picker-head' }, [
 				E('div', { 'class': 'zmesh-fp-picker-title' }, _('Built-in Floor Plans')),
-				E('div', { 'class': 'zmesh-sub' }, _('Original templates drawn by ZMesh. Click a plan to apply it and place devices into rooms automatically; drag devices afterwards to fine-tune.'))
+				E('div', { 'class': 'zmesh-sub' }, _('Original templates drawn by ZMesh. Click a plan to apply it and place devices into rooms automatically; drag devices afterwards to fine-tune.')),
+				selHint
 			]),
-			E('div', { 'class': 'zmesh-fp-grid' }, cards),
+			filterBar,
+			gridEl,
+			moreBtn,
 			E('div', { 'class': 'zmesh-fp-picker-head', 'style': 'margin-top:18px;' }, [
 				E('div', { 'class': 'zmesh-fp-picker-title' }, _('Custom Floor Plan')),
 				E('div', { 'class': 'zmesh-sub' }, [ _('Upload your own floor plan image. It is resized in this browser and saved in this router configuration (shared with ZMesh admins), never uploaded to external servers. Please make sure you have the right to use the image.') ])
@@ -1654,6 +1765,7 @@ return view.extend({
 				E('button', { 'type': 'button', 'class': 'zmesh-btn', 'click': ui.hideModal }, _('Close'))
 			])
 		]);
+		renderCards();
 		ui.showModal([ _('Choose Floor Plan') ], [ body ], 'cbi-modal', 'zmesh-fp-picker-modal');
 	},
 
@@ -1698,11 +1810,35 @@ return view.extend({
 
 		function makePlanSelect(currentPlan) {
 			var sel = E('select', { 'data-f': 'plan', 'class': 'zmesh-input zmesh-fp-mini-input' });
+			var categories = floorplan.listTemplateCategories ? floorplan.listTemplateCategories() : [];
+			var byCat = {};
+			var uncategorized = [];
 			templates.forEach(function(t) {
+				if (t.category)
+					(byCat[t.category] = byCat[t.category] || []).push(t);
+				else
+					uncategorized.push(t);
+			});
+			function appendOption(parent, t) {
 				var opt = E('option', { 'value': t.id }, [ _(t.name || t.id) ]);
 				if (t.id === currentPlan) opt.selected = true;
-				sel.appendChild(opt);
+				parent.appendChild(opt);
+			}
+			categories.forEach(function(cat) {
+				var list = byCat[cat.id] || [];
+				delete byCat[cat.id];
+				if (!list.length)
+					return;
+				var grp = E('optgroup', { 'label': _(cat.label) });
+				list.forEach(function(t) { appendOption(grp, t); });
+				sel.appendChild(grp);
 			});
+			Object.keys(byCat).forEach(function(key) {
+				var grp = E('optgroup', { 'label': _(key) });
+				byCat[key].forEach(function(t) { appendOption(grp, t); });
+				sel.appendChild(grp);
+			});
+			uncategorized.forEach(function(t) { appendOption(sel, t); });
 			var cp = floorplan.getCustomPlan ? floorplan.getCustomPlan() : null;
 			if (cp) {
 				var co = E('option', { 'value': 'custom' }, [ _('Custom Floor Plan') ]);
