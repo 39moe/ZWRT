@@ -1045,6 +1045,8 @@ return view.extend({
 						(' / TX ' + Number(n.onu_tx_dbm).toFixed(1) + ' dBm') : '';
 					parts.push('RX ' + Number(n.onu_rx_dbm).toFixed(1) + ' dBm' + txS);
 				}
+				if (n.olt_rx_dbm !== undefined && n.olt_rx_dbm !== null)
+					parts.push((_('OLT RX power') + ' ') + Number(n.olt_rx_dbm).toFixed(1) + ' dBm');
 				if (n.distance_m !== undefined && n.distance_m !== null)
 					parts.push(Number(n.distance_m).toFixed(1) + ' m');
 				fttrMetaLine = parts.join(' · ');

@@ -3611,3 +3611,42 @@ msgstr "用地"
 
 msgid "Default"
 msgstr "默认"
+
+msgid "Copy layout from floor above"
+msgstr "复制上一层布局"
+
+msgid "Rooms and device positions of the currently shown floor are copied to the new floor"
+msgstr "新楼层将复制当前显示楼层的房间与设备位置"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "Monotonic time since boot (HH:MM:SS)"
+msgstr "开机以来的单调时间（时:分:秒）"
+
+msgid "SNR"
+msgstr "信噪比"
+
+msgid "Noise floor"
+msgstr "底噪"
+
+msgid "OLT RX power"
+msgstr "OLT 收光功率"
+
+msgid "Weak coverage"
+msgstr "弱覆盖"
+
+msgid "Blind zone"
+msgstr "盲区"
+
+msgid "Suggested AP positions"
+msgstr "建议摆放位置"
+
+msgid "Move routers or add nodes to improve coverage"
+msgstr "建议调整路由器位置或增加节点，以改善覆盖效果"
+
+msgid "No available candidates"
+msgstr "暂无可用候选"
+
+msgid "Floor plan applied"
+msgstr "户型模板已应用"

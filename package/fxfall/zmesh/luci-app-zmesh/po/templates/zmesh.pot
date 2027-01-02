@@ -3451,6 +3451,8 @@ msgid "Unable to save 3D view preference."
 msgstr ""
 
 msgid "Expand or collapse 3D view height"
+msgstr ""
+
 msgid "1-Bedroom Loft"
 msgstr ""
 
@@ -3602,4 +3604,43 @@ msgid "Plot"
 msgstr ""
 
 msgid "Default"
+msgstr ""
+
+msgid "Copy layout from floor above"
+msgstr ""
+
+msgid "Rooms and device positions of the currently shown floor are copied to the new floor"
+msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "Monotonic time since boot (HH:MM:SS)"
+msgstr ""
+
+msgid "SNR"
+msgstr ""
+
+msgid "Noise floor"
+msgstr ""
+
+msgid "OLT RX power"
+msgstr ""
+
+msgid "Weak coverage"
+msgstr ""
+
+msgid "Blind zone"
+msgstr ""
+
+msgid "Suggested AP positions"
+msgstr ""
+
+msgid "Move routers or add nodes to improve coverage"
+msgstr ""
+
+msgid "No available candidates"
+msgstr ""
+
+msgid "Floor plan applied"
 msgstr ""

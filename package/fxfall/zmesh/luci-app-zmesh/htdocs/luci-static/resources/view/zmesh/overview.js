@@ -379,6 +379,39 @@ function renderFloorMergePanelSvg(panelIdx, plan, baseNodes, allState) {
 	return svg;
 }
 
+/* Roam trace ts_ms is a daemon-monotonic millisecond value; render it as a
+ * fixed-width HH:MM:SS uptime stamp. Missing/invalid data renders an em dash. */
+function pad2(n) {
+	return (n < 10 ? '0' : '') + n;
+}
+function formatRoamTs(ts) {
+	var n = Number(ts);
+	if (!isFinite(n) || n <= 0)
+		return '\u2014';
+	return pad2(Math.floor(n / 3600000)) + ':' +
+		pad2(Math.floor(n / 60000) % 60) + ':' +
+		pad2(Math.floor(n / 1000) % 60);
+}
+
+/* SNR / noise-floor sub-line for client cards. The whole line is omitted when
+ * neither assoc_snr nor noise_dbm telemetry is present. */
+function clientSnrLine(c) {
+	var hasSnr = !!(c && c.assoc_snr !== null && c.assoc_snr !== undefined && isFinite(Number(c.assoc_snr)));
+	var hasNoise = !!(c && c.noise_dbm !== null && c.noise_dbm !== undefined && isFinite(Number(c.noise_dbm)));
+	if (!hasSnr && !hasNoise)
+		return null;
+	var bits = [];
+	if (hasSnr)
+		bits.push(_('SNR') + ' ' + Number(c.assoc_snr) + ' dB');
+	if (hasNoise)
+		bits.push(_('Noise floor') + ' ' + Number(c.noise_dbm) + ' dBm');
+	return E('div', {
+		'class': 'zmesh-cli-snr-line',
+		'data-cli-snr': '1',
+		'style': 'color:var(--zmesh-muted);font-size:11.5px;'
+	}, [ bits.join(' \u00b7 ') ]);
+}
+
 function renderCoverageBar(svg, plan, nodes, viewCtx) {
 	var enabled = floorplan.coverageEnabled();
 	var id = 'zmesh-fp-cov-toggle-' + (++covToggleSeq);
@@ -397,6 +430,100 @@ function renderCoverageBar(svg, plan, nodes, viewCtx) {
 
 	var covReqToken = 0;
 	var activeSvg = svg;
+	/* Placement suggestion (read-only) + weak-coverage badge. Both derive from
+	 * the existing coverage raster helpers; they never move any AP and are
+	 * recomputed only when the coverage refresh actually runs. */
+	var covWarnEl = E('span', {
+		'class': 'zmesh-fp-cov-warn',
+		'data-cov-warn': '1',
+		'style': 'display:none;',
+		'title': _('Move routers or add nodes to improve coverage')
+	});
+	var covSuggestEl = E('span', {
+		'class': 'zmesh-fp-cov-suggest',
+		'data-suggest': '1',
+		'style': 'display:none;',
+		'title': _('Move routers or add nodes to improve coverage')
+	});
+	function removeSuggestGhosts(curSvg) {
+		if (!curSvg || typeof curSvg.querySelectorAll !== 'function')
+			return;
+		Array.prototype.slice.call(curSvg.querySelectorAll('.zmesh-fp-cov-suggest-ghosts')).forEach(function(el) {
+			if (el && el.parentNode)
+				el.parentNode.removeChild(el);
+		});
+	}
+	function hideSuggestions(curSvg) {
+		covWarnEl.style.display = 'none';
+		covSuggestEl.style.display = 'none';
+		removeSuggestGhosts(curSvg || activeSvg);
+	}
+	function drawSuggestGhosts(curSvg, pts) {
+		removeSuggestGhosts(curSvg);
+		if (!curSvg || typeof curSvg.appendChild !== 'function' || !pts.length)
+			return;
+		var g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+		g.setAttribute('class', 'zmesh-fp-cov-suggest-ghosts');
+		g.setAttribute('data-suggest', 'ghosts');
+		g.setAttribute('pointer-events', 'none');
+		pts.forEach(function(p) {
+			var circ = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+			circ.setAttribute('cx', String(Math.round(p.x * 10) / 10));
+			circ.setAttribute('cy', String(Math.round(p.y * 10) / 10));
+			circ.setAttribute('r', '22');
+			circ.setAttribute('fill', 'rgba(168,85,247,0.10)');
+			circ.setAttribute('stroke', '#a855f7');
+			circ.setAttribute('stroke-width', '1.6');
+			circ.setAttribute('stroke-dasharray', '5 4');
+			g.appendChild(circ);
+		});
+		curSvg.appendChild(g);
+	}
+	function updateSuggestions(covMod, inputs, curSvg) {
+		var sources = [];
+		try {
+			sources = (covMod && typeof covMod.extractSources === 'function') ?
+				(covMod.extractSources(inputs.nodes, inputs.placements, plan) || []) : [];
+		} catch (e) {
+			sources = [];
+		}
+		if (!sources.length) {
+			hideSuggestions(curSvg);
+			return;
+		}
+		var weakPct = 0, blindPct = 0, ppm = 70, sugg = [];
+		try {
+			if (covMod && typeof covMod.blindZoneRatio === 'function') {
+				weakPct = Math.round(covMod.blindZoneRatio(plan, sources, -70) * 100);
+				blindPct = Math.round(covMod.blindZoneRatio(plan, sources, -95) * 100);
+			}
+			if (covMod && typeof covMod.planPpm === 'function')
+				ppm = covMod.planPpm(plan) || 70;
+			if (floorplan.suggestRouterCenters)
+				sugg = floorplan.suggestRouterCenters(plan, 3) || [];
+		} catch (e) { /* best-effort: keep defaults */ }
+		covWarnEl.textContent = _('Weak coverage') + ' ' + weakPct + '%';
+		covWarnEl.className = 'zmesh-fp-cov-warn' +
+			(weakPct >= 30 ? ' is-bad' : (weakPct > 0 ? ' is-warn' : ' is-ok'));
+		covWarnEl.title = _('Move routers or add nodes to improve coverage');
+		covWarnEl.style.display = '';
+		var fmtM = function(v) { return String(Math.round(v * 10) / 10); };
+		var ptsTxt = sugg.map(function(s) {
+			return '(' + fmtM(s.x * plan.width / ppm) + ', ' + fmtM(s.y * plan.height / ppm) + ' m)';
+		}).join(' ');
+		covSuggestEl.textContent = _('Blind zone') + ' ' + blindPct + '%' +
+			(ptsTxt ? (' \u00b7 ' + _('Suggested AP positions') + ': ' + ptsTxt) : '');
+		covSuggestEl.title = _('Move routers or add nodes to improve coverage');
+		covSuggestEl.style.display = '';
+		var W = Number(plan.width) || 1000, H = Number(plan.height) || 680;
+		var ghostPts = sugg.map(function(s) {
+			var x = s.x * W, y = s.y * H;
+			var p = (curSvg._zmeshIsoMatrix && floorplan.projectPoint) ?
+				floorplan.projectPoint(curSvg._zmeshIsoMatrix, x, y) : { x: x, y: y };
+			return (p && isFinite(p.x) && isFinite(p.y)) ? p : null;
+		}).filter(Boolean);
+		drawSuggestGhosts(curSvg, ghostPts);
+	}
 	function refresh() {
 		var curSvg = activeSvg;
 		if (!curSvg || curSvg.isConnected === false)
@@ -413,6 +540,16 @@ function renderCoverageBar(svg, plan, nodes, viewCtx) {
 				_('No paired router power or signal strength data available'));
 			hint.classList.toggle('is-warn', enabled && !active);
 			label.classList.toggle('is-empty', enabled && !active);
+			if (!enabled || !active)
+				hideSuggestions(curSvg);
+			else
+				api.loadCoverage().then(function(covMod) {
+					if (myToken !== covReqToken || curSvg.isConnected === false || !covMod)
+						return;
+					updateSuggestions(covMod, inputs, curSvg);
+				}).catch(function() {
+					/* Suggestion info is best-effort only. */
+				});
 		});
 	}
 
@@ -751,7 +888,9 @@ function renderCoverageBar(svg, plan, nodes, viewCtx) {
 			floorBar,
 			E('div', { 'class': 'zmesh-fp-cov-bar' }, [
 				E('span', { 'class': 'zmesh-fp-cov-count' }, [ _('Placed devices: %d').format(nodes.length) ]),
-				E('span', { 'class': 'zmesh-fp-cov-ctrl' }, [ label, hint ])
+				E('span', { 'class': 'zmesh-fp-cov-ctrl' }, [ label, hint ]),
+				covWarnEl,
+				covSuggestEl
 			])
 		])
 	};
@@ -923,6 +1062,7 @@ return view.extend({
 			traceBlock = evs.length ? E('div', { 'class': 'zmesh-table-wrap', 'style': 'margin-top:10px;' }, [
 				E('table', { 'class': 'zmesh-table' }, [
 					E('thead', {}, E('tr', {}, [
+						E('th', { 'data-roam-time': '1', 'title': _('Monotonic time since boot (HH:MM:SS)') }, _('Time')),
 						E('th', {}, _('Event')),
 						E('th', {}, _('Client MAC')),
 						E('th', {}, _('Source BSSID')),
@@ -934,6 +1074,7 @@ return view.extend({
 						var tone = (act === 'btm_reject') ? 'warn' : ((act === 'hard_btm') ? 'accent' : 'ok');
 						var rssiTxt = (ev.rssi_dbm !== undefined && Number(ev.rssi_dbm) > -120) ? (String(ev.rssi_dbm) + ' dBm') : '-';
 						return E('tr', {}, [
+							E('td', { 'data-roam-time': '1', 'style': 'font-family:var(--zmesh-mono);' }, [ formatRoamTs(ev.ts_ms) ]),
 							E('td', {}, api.pill(tone, act)),
 							E('td', { 'style': 'font-family:var(--zmesh-mono);' }, [ api.safeMac(ev.sta_mac) || '-' ]),
 							E('td', { 'style': 'font-family:var(--zmesh-mono);' }, [ api.safeMac(ev.src_bssid) || '-' ]),
@@ -1600,7 +1741,8 @@ return view.extend({
 				E('td', {}, E('div', { 'style': 'display:flex;gap:4px;flex-wrap:wrap;' }, api.renderClientBandPills(c))),
 				E('td', { 'style': 'font-family:var(--zmesh-mono);font-size:12px;' }, [
 					E('div', {}, [ sig !== '-' ? ((_('Signal') + ' ') + sig) : rateTxt ]),
-					sig !== '-' && rateTxt !== '-' ? E('div', { 'style': 'color:var(--zmesh-muted);' }, [ rateTxt ]) : ''
+					sig !== '-' && rateTxt !== '-' ? E('div', { 'style': 'color:var(--zmesh-muted);' }, [ rateTxt ]) : '',
+					clientSnrLine(c)
 				]),
 				E('td', {}, c.mac ? E('button', {
 					'type': 'button',
@@ -1665,6 +1807,7 @@ return view.extend({
 			floorplan.setLayoutMode('floorplan');
 			ui.hideModal();
 			self.mountContent(container, data);
+			ui.addTimeLimitedNotification(null, E('p', {}, _('Floor plan applied')), 2600, 'notice');
 		}
 
 		function categoryLabel(tpl) {
@@ -1927,6 +2070,14 @@ return view.extend({
 		var body = E('div', { 'class': 'zmesh-modal zmesh-fp-picker' }, [
 			E('div', { 'class': 'zmesh-fp-picker-head' }, [
 				E('div', { 'class': 'zmesh-fp-picker-title' }, _('Built-in Floor Plans')),
+				E('button', {
+					'type': 'button',
+					'class': 'zmesh-btn zmesh-btn-sm zmesh-fp-picker-close',
+					'aria-label': _('Close'),
+					'title': _('Close'),
+					'style': 'float:right;margin-left:8px;line-height:1;',
+					'click': ui.hideModal
+				}, '×'),
 				E('div', { 'class': 'zmesh-sub' }, _('Original templates drawn by ZMesh. Click a plan to apply it and place devices into rooms automatically; drag devices afterwards to fine-tune.')),
 				selHint
 			]),
@@ -2094,10 +2245,24 @@ return view.extend({
 			'click': function() { resizeDraft(countInput.value, false); }
 		}, _('Apply'));
 
+		var addCopyChk = E('input', { 'type': 'checkbox', 'data-f': 'copy', 'class': 'zmesh-fp-copy-chk' });
+		var addCopyLbl = E('label', {
+			'class': 'zmesh-sub zmesh-fp-copy-lbl',
+			'style': 'display:inline-flex;align-items:center;gap:5px;margin-left:10px;cursor:pointer;',
+			'title': _('Rooms and device positions of the currently shown floor are copied to the new floor')
+		}, [ addCopyChk, _('Copy layout from floor above') ]);
 		var addBtn = E('button', {
 			'type': 'button', 'class': 'zmesh-btn zmesh-btn-sm',
 			'click': function() {
 				if (draftItems.length >= 16) return;
+				if (addCopyChk.checked) {
+					/* Checked: persist immediately through addFloor so rooms and
+					 * device positions are copied from the active floor. */
+					floorplan.addFloor({ copyFromActive: true });
+					ui.hideModal();
+					self.mountContent(container, data);
+					return;
+				}
 				resizeDraft(draftItems.length + 1, true);
 			}
 		}, _('Add Floor'));
@@ -2120,6 +2285,7 @@ return view.extend({
 					countInput,
 					applyCountBtn,
 					addBtn,
+					addCopyLbl,
 					E('span', { 'class': 'zmesh-sub' }, [ _('1 – 16 floors supported') ])
 				]),
 				E('div', { 'class': 'zmesh-sub' }, [ _('Each floor can be named and given its own height, slab material and plan template. Radio selects which floor is shown now.') ])
@@ -2128,7 +2294,7 @@ return view.extend({
 			rowsHost,
 			buildMaterialSection(),
 			E('div', { 'class': 'button-row zmesh-fp-modal-foot', 'style': 'display:flex;gap:8px;justify-content:flex-end;margin-top:14px;' }, [
-				E('button', { 'type': 'button', 'class': 'zmesh-btn zmesh-btn-sm', 'data-dismiss': 'modal', 'click': ui.hideModal }, [ _('Close') ]),
+				E('button', { 'type': 'button', 'class': 'zmesh-btn zmesh-btn-sm', 'data-dismiss': 'modal', 'click': ui.hideModal }, [ _('Cancel') ]),
 				saveBtn
 			])
 		]);
@@ -2607,7 +2773,7 @@ return view.extend({
 				]),
 				E('td', {}, [ pLabel ]),
 				E('td', {}, E('div', { 'style': 'display:flex;gap:4px;flex-wrap:wrap;' }, api.renderClientBandPills(c))),
-				E('td', {}, [ sig ]),
+				E('td', {}, [ sig, clientSnrLine(c) ]),
 				E('td', {}, [ rate ]),
 				E('td', {}, c.mac ? E('button', {
 					'type': 'button',
@@ -3131,7 +3297,11 @@ return view.extend({
 						var fPlan = floorplan.buildPlanById(flObj.planId);
 						if (!fPlan || !(fPlan.width > 0)) return;
 						var pTitle = flObj.name + (fi === stAll.active ? (' (' + _('Current Floor') + ')') : '');
-						var btnEdit = E('button', { 'type': 'button', 'class': 'zmesh-btn zmesh-btn-sm' }, [ _('编辑房间') ]);
+						var btnEdit = E('button', {
+							'type': 'button',
+							'class': 'zmesh-btn zmesh-btn-sm',
+							'title': flObj.name + (fi === stAll.active ? (' (' + _('Current Floor') + ')') : '')
+						}, [ _('编辑房间') ]);
 						btnEdit.addEventListener('click', function() {
 							floorplan.setActiveFloor(fi);
 							self.mountContent(container, d);

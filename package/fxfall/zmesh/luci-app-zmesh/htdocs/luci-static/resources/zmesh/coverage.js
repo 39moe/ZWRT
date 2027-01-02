@@ -1083,7 +1083,7 @@ var coverageApi = {
 	getEnabled: getEnabled, setEnabled: setEnabled,
 	extractSources: extractSources, prepare: prepare,
 	refreshSvg: refreshSvg, signature: signature, signalAt: signalAt,
-	blindZoneRatio: blindZoneRatio
+	blindZoneRatio: blindZoneRatio, planPpm: planPpm
 };
 
 if (typeof module !== 'undefined' && module.exports)

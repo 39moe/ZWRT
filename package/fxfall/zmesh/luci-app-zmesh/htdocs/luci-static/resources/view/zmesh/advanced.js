@@ -421,9 +421,13 @@ return view.extend({
 				statusPills.push(api.pill((info.tp_dec_fail || 0) > 0 ? 'warn' : 'ok',
 					(_('Encrypted tunnel packets: OK') + ' ') + (info.tp_dec_ok || 0) + (' ' + _('/ Fragmented') + ' ') + (info.tp_dec_frag_ok || 0) + (' ' + _('/ Failed') + ' ') + (info.tp_dec_fail || 0)));
 			}
-			if ((info.btm_report_ok || 0) > 0 || (info.btm_report_reject || 0) > 0) {
+			/* get_diag still reports a static btm_report_reject of 0; map the real
+			 * counter from the roam engine steering stats (dashboard) instead. */
+			var steerRej = (roamSt && roamSt.steering) ? Number(roamSt.steering.btm_rejected || 0) : 0;
+			var btmRejCount = (steerRej > 0) ? steerRej : (info.btm_report_reject || 0);
+			if ((info.btm_report_ok || 0) > 0 || btmRejCount > 0) {
 				statusPills.push(api.pill('cyan',
-					(_('802.11v roaming responses: Accepted') + ' ') + (info.btm_report_ok || 0) + (' ' + _('/ Rejected') + ' ') + (info.btm_report_reject || 0)));
+					(_('802.11v roaming responses: Accepted') + ' ') + (info.btm_report_ok || 0) + (' ' + _('/ Rejected') + ' ') + btmRejCount));
 			}
 
 			var frameBlock = entries.length ? E('div', { 'class': 'zmesh-table-wrap', 'style': 'margin-top:10px;' }, [
@@ -469,7 +473,7 @@ return view.extend({
 						]);
 					}))
 				])
-			]) : E('div', { 'class': 'zmesh-sub', 'style': 'margin-top:8px;' }, _('No nearby Mesh device beacons in pairing mode detected.'));
+			]) : E('div', { 'class': 'zmesh-sub', 'style': 'margin-top:8px;' }, _('No available candidates'));
 
 			dom.content(diagHost, E('div', {}, [
 				E('div', { 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, statusPills),
